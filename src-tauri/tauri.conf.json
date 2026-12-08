@@ -44,7 +44,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg1NEYyRDAwM0Q5NEM4RkYKUldUL3lKUTlBQzFQaGVOU1RDSkVNUEk4cXRaY2pUSDBDeTE5T1pXU0FMVE82ZTFnTFRCaVNwT1UK",
       "endpoints": [
         "https://github.com/mehdiAberkane/tayori/releases/latest/download/latest.json"
       ],
