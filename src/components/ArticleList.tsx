@@ -18,6 +18,10 @@ interface Props {
   onLoadMore: () => void;
   onOpen: (article: Article) => void;
   onToggleRead: (article: Article) => void;
+  /** Ouvre l'article d'origine dans le navigateur du système (touche v). */
+  onOpenOriginal?: (article: Article) => void;
+  /** Article affiché dans le lecteur. */
+  readingId?: number | null;
   /** Affiche le nom de la source sur chaque ligne (vue « Tous »). */
   showSource: boolean;
 }
@@ -35,7 +39,8 @@ function isTyping(target: EventTarget | null): boolean {
 /**
  * Liste virtualisée des articles. Tout ce qui vient du flux est affiché comme
  * du texte (React échappe les chaînes) : jamais de HTML interprété.
- * Clavier : j / k pour se déplacer, Entrée pour ouvrir, m pour lu / non lu.
+ * Clavier : j / k pour se déplacer, Entrée pour lire, v pour l'article
+ * d'origine, m pour lu / non lu.
  */
 export function ArticleList({
   articles,
@@ -44,6 +49,8 @@ export function ArticleList({
   onLoadMore,
   onOpen,
   onToggleRead,
+  onOpenOriginal,
+  readingId = null,
   showSource,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -109,6 +116,10 @@ export function ArticleList({
           event.preventDefault();
           if (article) onToggleRead(article);
           break;
+        case "v":
+          event.preventDefault();
+          if (article) onOpenOriginal?.(article);
+          break;
       }
     }
     window.addEventListener("keydown", onKey);
@@ -139,6 +150,7 @@ export function ArticleList({
               role="option"
               aria-selected={isSelected}
               data-read={article.isRead}
+              aria-current={article.id === readingId ? "true" : undefined}
               onClick={() => {
                 setSelected(index);
                 onOpen(article);

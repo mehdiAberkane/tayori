@@ -102,6 +102,17 @@ export function SettingsPanel({ sources, onChanged }: Props) {
           <p className="text-xs text-zinc-500">
             Les articles gardés « à lire plus tard » ne sont jamais supprimés.
           </p>
+          <label className="flex items-center justify-between gap-4 text-sm">
+            Charger les images des articles
+            <input
+              type="checkbox"
+              checked={settings.loadImages}
+              onChange={(e) => save({ ...settings, loadImages: e.target.checked })}
+            />
+          </label>
+          <p className="text-xs text-zinc-500">
+            Désactivé, aucune image n'est demandée aux sites : ils ne voient pas ce que vous lisez.
+          </p>
           <p role="status" className="text-xs text-emerald-600">
             {saved ? "Réglages enregistrés." : ""}
           </p>

@@ -1,0 +1,252 @@
+import {
+  createElement,
+  useEffect,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { openArticle } from "../services/articles";
+import {
+  loadArticleImage,
+  openArticleLink,
+  type ArticleView,
+  type ReaderNode,
+} from "../services/reader";
+import { errorMessage } from "../services/sources";
+import { formatRelative } from "../utils/format";
+
+/**
+ * Balises que la fenêtre accepte de construire : la même liste blanche que
+ * côté Rust. Une balise inconnue n'est jamais créée, seul son contenu passe.
+ */
+const TAGS = new Set([
+  "p",
+  "br",
+  "hr",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "ul",
+  "ol",
+  "li",
+  "dl",
+  "dt",
+  "dd",
+  "blockquote",
+  "pre",
+  "code",
+  "em",
+  "strong",
+  "u",
+  "s",
+  "sub",
+  "sup",
+  "small",
+  "mark",
+  "figure",
+  "figcaption",
+  "table",
+  "thead",
+  "tbody",
+  "tfoot",
+  "tr",
+  "th",
+  "td",
+  "caption",
+  "div",
+]);
+const VOID_TAGS = new Set(["br", "hr"]);
+
+/** Seules les adresses http(s) sont montrées au survol (Rust les a déjà filtrées). */
+function safeHref(href: string): string | undefined {
+  return /^https?:\/\//i.test(href) ? href : undefined;
+}
+
+function ReaderImage({
+  articleId,
+  index,
+  alt,
+  enabled,
+}: {
+  articleId: number;
+  index: number;
+  alt: string;
+  enabled: boolean;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    loadArticleImage(articleId, index)
+      .then((data) => {
+        // Rust ne rend que des images reconnues, en data: (seule forme permise par la CSP).
+        if (!cancelled && data.startsWith("data:image/")) setSrc(data);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [articleId, index, enabled]);
+
+  if (src)
+    return (
+      <img src={src} alt={alt} className="my-2 h-auto max-w-full rounded" />
+    );
+  return (
+    <span
+      className="my-1 inline-block rounded border border-dashed border-zinc-300 px-2 py-1 text-xs text-zinc-500 dark:border-zinc-700"
+      data-testid="image-placeholder"
+    >
+      {!enabled
+        ? `Image non chargée${alt ? ` : ${alt}` : ""}`
+        : failed
+          ? `Image indisponible${alt ? ` : ${alt}` : ""}`
+          : `Image${alt ? ` : ${alt}` : ""}…`}
+    </span>
+  );
+}
+
+function render(
+  nodes: ReaderNode[],
+  ctx: {
+    articleId: number;
+    loadImages: boolean;
+    onLinkError: (msg: string) => void;
+  },
+): ReactNode[] {
+  return nodes.map((node, i) => {
+    switch (node.type) {
+      case "text":
+        return node.text;
+      case "image":
+        return (
+          <ReaderImage
+            key={i}
+            articleId={ctx.articleId}
+            index={node.index}
+            alt={node.alt}
+            enabled={ctx.loadImages}
+          />
+        );
+      case "link": {
+        const open = (e: MouseEvent) => {
+          // La fenêtre ne navigue jamais : le lien part dans le navigateur du système.
+          e.preventDefault();
+          openArticleLink(ctx.articleId, node.index).catch((err) =>
+            ctx.onLinkError(errorMessage(err)),
+          );
+        };
+        return (
+          <a
+            key={i}
+            href={safeHref(node.href)}
+            title={node.href}
+            onClick={open}
+            onAuxClick={(e) => e.preventDefault()}
+            className="text-sky-600 underline decoration-sky-300 hover:decoration-sky-600 dark:text-sky-400"
+          >
+            {render(node.children, ctx)}
+          </a>
+        );
+      }
+      case "element": {
+        if (!TAGS.has(node.tag))
+          return <span key={i}>{render(node.children, ctx)}</span>;
+        if (VOID_TAGS.has(node.tag)) return createElement(node.tag, { key: i });
+        return createElement(
+          node.tag,
+          { key: i },
+          ...render(node.children, ctx),
+        );
+      }
+      default:
+        return null;
+    }
+  });
+}
+
+interface Props {
+  view: ArticleView;
+  sourceName: string | undefined;
+  onClose: () => void;
+}
+
+/** Panneau de lecture : titre, source, date, contenu nettoyé. */
+export function Reader({ view, sourceName, onClose }: Props) {
+  const { article } = view;
+  const [error, setError] = useState<string | null>(null);
+
+  async function openOriginal() {
+    setError(null);
+    try {
+      await openArticle(article.id);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <article className="flex h-full flex-col" aria-label="Lecteur">
+      <header className="space-y-1 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
+        <div className="flex items-start justify-between gap-4">
+          <h2 className="text-lg font-semibold leading-snug">
+            {article.title || "(sans titre)"}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer le lecteur"
+            className="shrink-0 rounded px-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+          >
+            ✕
+          </button>
+        </div>
+        <p className="text-xs text-zinc-500">
+          {[
+            sourceName,
+            article.author,
+            formatRelative(article.publishedAt ?? article.receivedAt),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+        {article.url && (
+          <button
+            type="button"
+            onClick={openOriginal}
+            title={article.url}
+            className="text-xs text-sky-600 hover:underline"
+          >
+            Ouvrir l'article d'origine
+          </button>
+        )}
+        {error && (
+          <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+            {error}
+          </p>
+        )}
+      </header>
+      <div className="reader-content flex-1 overflow-y-auto px-6 py-4 text-sm leading-relaxed">
+        {view.content.length > 0 ? (
+          render(view.content, {
+            articleId: article.id,
+            loadImages: view.loadImages,
+            onLinkError: setError,
+          })
+        ) : (
+          <p className="text-zinc-500">
+            {article.summary ??
+              "Le flux ne donne pas le contenu de cet article."}
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}

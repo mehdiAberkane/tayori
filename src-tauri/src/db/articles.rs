@@ -289,6 +289,29 @@ impl Database {
         Ok(n as u64)
     }
 
+    pub fn get_article(&self, article_id: i64) -> DbResult<Option<Article>> {
+        Ok(self
+            .conn
+            .prepare_cached(&format!(
+                "SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?1"
+            ))?
+            .query_row(params![article_id], article_from_row)
+            .optional()?)
+    }
+
+    /// Contenu HTML brut (non fiable) et adresse d'un article ; `None` s'il
+    /// n'existe pas.
+    pub fn article_content(
+        &self,
+        article_id: i64,
+    ) -> DbResult<Option<(Option<String>, Option<String>)>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT content, url FROM articles WHERE id = ?1")?
+            .query_row(params![article_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?)
+    }
+
     /// Adresse d'un article, telle qu'enregistrée.
     pub fn article_url(&self, article_id: i64) -> DbResult<Option<Option<String>>> {
         Ok(self

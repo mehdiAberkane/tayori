@@ -37,9 +37,14 @@ const art = (id: number, isRead = false): Article => ({
 });
 
 function routes(articles: Article[]) {
-  invokeMock.mockImplementation(async (cmd: string) => {
+  invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
     if (cmd === "list_articles") return articles;
     if (cmd === "open_article" || cmd === "set_article_read") return true;
+    if (cmd === "read_article") {
+      const id = (args as { id: number }).id;
+      const a = articles.find((x) => x.id === id)!;
+      return { article: { ...a, isRead: true }, content: [], loadImages: true };
+    }
     if (cmd === "mark_all_read") return articles.length;
     throw new Error(`commande inattendue : ${cmd}`);
   });
@@ -79,13 +84,27 @@ describe("ArticleFeed", () => {
     });
   });
 
-  it("ouvrir un article passe par Rust et le marque lu", async () => {
+  it("un clic lit l'article dans le lecteur et le marque lu", async () => {
     routes([art(7)]);
     const onReadChanged = setup();
     fireEvent.click(await screen.findByText("Article 7"));
     await waitFor(() => expect(onReadChanged).toHaveBeenCalled());
-    expect(invokeMock).toHaveBeenCalledWith("open_article", { id: 7 });
+    expect(invokeMock).toHaveBeenCalledWith("read_article", { id: 7 });
+    expect(screen.getByRole("article", { name: "Lecteur" })).toBeTruthy();
     expect(screen.queryByLabelText("non lu")).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalledWith("open_article", expect.anything());
+
+    fireEvent.click(screen.getByRole("button", { name: "Fermer le lecteur" }));
+    expect(screen.queryByRole("article", { name: "Lecteur" })).toBeNull();
+  });
+
+  it("v ouvre l'article d'origine dans le navigateur du système", async () => {
+    routes([art(4)]);
+    const onReadChanged = setup();
+    await screen.findByText("Article 4");
+    fireEvent.keyDown(window, { key: "v" });
+    await waitFor(() => expect(onReadChanged).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledWith("open_article", { id: 4 });
   });
 
   it("m bascule lu / non lu", async () => {
@@ -143,7 +162,8 @@ describe("ArticleFeed", () => {
       if (cmd === "open_article") throw "seules les adresses http et https sont ouvertes";
       return [art(1)];
     });
-    fireEvent.click(await screen.findByText("Article 1"));
+    await screen.findByText("Article 1");
+    fireEvent.keyDown(window, { key: "v" });
     expect((await screen.findByRole("alert")).textContent).toBe(
       "seules les adresses http et https sont ouvertes",
     );

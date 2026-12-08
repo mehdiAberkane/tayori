@@ -29,6 +29,9 @@
     "allow-get-settings",
     "allow-update-settings",
     "allow-set-source-interval",
-    "allow-set-online"
+    "allow-set-online",
+    "allow-read-article",
+    "allow-load-article-image",
+    "allow-open-article-link"
   ]
 }
