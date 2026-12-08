@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-article-link"
+description = "Enables the open_article_link command without any pre-configured scope."
+commands.allow = ["open_article_link"]
+
+[[permission]]
+identifier = "deny-open-article-link"
+description = "Denies the open_article_link command without any pre-configured scope."
+commands.deny = ["open_article_link"]

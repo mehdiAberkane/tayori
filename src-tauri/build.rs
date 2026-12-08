@@ -25,6 +25,9 @@ fn main() {
         "update_settings",
         "set_source_interval",
         "set_online",
+        "read_article",
+        "load_article_image",
+        "open_article_link",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

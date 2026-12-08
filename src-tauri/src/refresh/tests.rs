@@ -717,6 +717,7 @@ async fn les_reglages_par_defaut_puis_enregistres_sont_relus() {
     let s = crate::db::Settings {
         refresh_interval_minutes: 60,
         keep_read_days: 0,
+        load_images: false,
     };
     db.save_settings(&s).unwrap();
     assert_eq!(db.settings().unwrap(), s);

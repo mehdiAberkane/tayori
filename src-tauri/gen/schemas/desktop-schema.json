@@ -405,6 +405,12 @@
           "markdownDescription": "Enables the list_sources command without any pre-configured scope."
         },
         {
+          "description": "Enables the load_article_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-load-article-image",
+          "markdownDescription": "Enables the load_article_image command without any pre-configured scope."
+        },
+        {
           "description": "Enables the mark_all_read command without any pre-configured scope.",
           "type": "string",
           "const": "allow-mark-all-read",
@@ -415,6 +421,18 @@
           "type": "string",
           "const": "allow-open-article",
           "markdownDescription": "Enables the open_article command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_article_link command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-article-link",
+          "markdownDescription": "Enables the open_article_link command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_article command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-article",
+          "markdownDescription": "Enables the read_article command without any pre-configured scope."
         },
         {
           "description": "Enables the refresh_all_sources command without any pre-configured scope.",
@@ -543,6 +561,12 @@
           "markdownDescription": "Denies the list_sources command without any pre-configured scope."
         },
         {
+          "description": "Denies the load_article_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-load-article-image",
+          "markdownDescription": "Denies the load_article_image command without any pre-configured scope."
+        },
+        {
           "description": "Denies the mark_all_read command without any pre-configured scope.",
           "type": "string",
           "const": "deny-mark-all-read",
@@ -553,6 +577,18 @@
           "type": "string",
           "const": "deny-open-article",
           "markdownDescription": "Denies the open_article command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_article_link command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-article-link",
+          "markdownDescription": "Denies the open_article_link command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_article command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-article",
+          "markdownDescription": "Denies the read_article command without any pre-configured scope."
         },
         {
           "description": "Denies the refresh_all_sources command without any pre-configured scope.",

@@ -2,6 +2,7 @@ pub mod commands;
 pub mod db;
 pub mod feeds;
 pub mod net;
+pub mod reader;
 pub mod refresh;
 
 use std::sync::{Arc, Mutex};
@@ -82,6 +83,9 @@ pub fn run() {
             commands::update_settings,
             commands::set_source_interval,
             commands::set_online,
+            commands::read_article,
+            commands::load_article_image,
+            commands::open_article_link,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Tayori");

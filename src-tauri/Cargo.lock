@@ -4136,6 +4136,7 @@ dependencies = [
 name = "tayori"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "feed-rs",
  "futures-util",
  "httpdate",

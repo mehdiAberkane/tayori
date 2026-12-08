@@ -4,7 +4,7 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
@@ -15,6 +15,7 @@ use crate::db::{
 };
 use crate::feeds::{self, FeedPreview, clean_text};
 use crate::net::{AddressPolicy, Fetcher, check_url};
+use crate::reader::{self, Node};
 use crate::refresh::schedule::{MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES};
 use crate::refresh::scheduler::Scheduler;
 use crate::refresh::{self, RefreshReport, SourceReport};
@@ -335,6 +336,98 @@ pub fn set_source_category(
         .map_err(|_| "cette catégorie n'existe plus".to_owned())
 }
 
+/// Article prêt pour le lecteur : contenu nettoyé en arbre de nœuds.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArticleView {
+    pub article: Article,
+    pub content: Vec<Node>,
+    pub load_images: bool,
+}
+
+fn base_url(url: Option<&str>) -> Option<Url> {
+    url.and_then(|u| Url::parse(u).ok())
+}
+
+/// Contenu nettoyé d'un article enregistré.
+fn sanitized(db: &Database, id: i64) -> Result<reader::Sanitized, String> {
+    let (content, url) = db
+        .article_content(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "cet article n'existe plus".to_owned())?;
+    let base = base_url(url.as_deref());
+    Ok(reader::sanitize(
+        content.as_deref().unwrap_or(""),
+        base.as_ref(),
+    ))
+}
+
+/// Ouvre un article dans le lecteur et le marque comme lu.
+#[tauri::command]
+pub fn read_article(db: State<'_, AppDb>, id: i64) -> Result<ArticleView, String> {
+    let db = lock(&db)?;
+    let content = sanitized(&db, id)?.nodes;
+    db.set_read(id, true).map_err(|e| e.to_string())?;
+    let article = db
+        .get_article(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "cet article n'existe plus".to_owned())?;
+    let load_images = db.settings().map_err(|e| e.to_string())?.load_images;
+    Ok(ArticleView {
+        article,
+        content,
+        load_images,
+    })
+}
+
+/// Charge la n-ième image d'un article (adresse relue dans son contenu) et la
+/// rend en adresse `data:`. Refusé si le chargement des images est coupé.
+#[tauri::command]
+pub async fn load_article_image(
+    db: State<'_, AppDb>,
+    net: State<'_, AppNet>,
+    article_id: i64,
+    index: usize,
+) -> Result<String, String> {
+    let url = {
+        let db = lock(&db)?;
+        if !db.settings().map_err(|e| e.to_string())?.load_images {
+            return Err("chargement des images désactivé".to_owned());
+        }
+        sanitized(&db, article_id)?
+            .images
+            .get(index)
+            .cloned()
+            .ok_or_else(|| "image introuvable".to_owned())?
+    };
+    let fetcher = net.0.clone();
+    reader::load_image(&fetcher, &url)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Ouvre le n-ième lien d'un article dans le navigateur du système.
+#[tauri::command]
+pub fn open_article_link(
+    app: AppHandle,
+    db: State<'_, AppDb>,
+    article_id: i64,
+    index: usize,
+) -> Result<(), String> {
+    let url = {
+        let db = lock(&db)?;
+        sanitized(&db, article_id)?
+            .links
+            .get(index)
+            .cloned()
+            .ok_or_else(|| "lien introuvable".to_owned())?
+    };
+    let url = validate_open_url(url.as_str())?;
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|_| "impossible d'ouvrir le navigateur".to_owned())
+}
+
 /// Actualise toutes les sources ; une source en erreur n'arrête pas les autres.
 #[tauri::command]
 pub async fn refresh_all_sources(
@@ -393,10 +486,12 @@ pub fn update_settings(
     scheduler: State<'_, AppScheduler>,
     refresh_interval_minutes: u32,
     keep_read_days: u32,
+    load_images: bool,
 ) -> Result<Settings, String> {
     let settings = Settings {
         refresh_interval_minutes: validate_interval(refresh_interval_minutes)?,
         keep_read_days: validate_keep_read_days(keep_read_days)?,
+        load_images,
     };
     lock(&db)?
         .save_settings(&settings)
@@ -431,6 +526,50 @@ pub fn set_online(scheduler: State<'_, AppScheduler>, online: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_contenu_enregistre_est_nettoye_et_ses_liens_relus_par_numero() {
+        use crate::db::{NewArticle, NewSource};
+        let mut db = Database::open_in_memory().unwrap();
+        let source = db
+            .insert_source(
+                &NewSource {
+                    feed_url: "https://exemple.fr/feed".into(),
+                    site_url: None,
+                    title: "Exemple".into(),
+                    category_id: None,
+                },
+                0,
+            )
+            .unwrap();
+        db.insert_articles(
+            source,
+            &[NewArticle {
+                guid: Some("1".into()),
+                url: Some("https://exemple.fr/billets/1".into()),
+                title: "Piège".into(),
+                content: Some(
+                    r#"<p onclick="x()">a <a href="../doc">doc</a> <a href="javascript:x()">non</a></p>
+                       <img src="img.png" onerror="x()"><script>x()</script>"#
+                        .into(),
+                ),
+                ..NewArticle::default()
+            }],
+            0,
+        )
+        .unwrap();
+        let id = db.list_articles(None, 1).unwrap()[0].id;
+
+        let s = sanitized(&db, id).unwrap();
+        assert_eq!(s.links.len(), 1);
+        assert_eq!(s.links[0].as_str(), "https://exemple.fr/doc");
+        assert_eq!(s.images[0].as_str(), "https://exemple.fr/billets/img.png");
+        let json = serde_json::to_string(&s.nodes).unwrap();
+        assert!(
+            !json.contains("onclick") && !json.contains("javascript") && !json.contains("script")
+        );
+        assert!(sanitized(&db, 9999).is_err());
+    }
 
     #[test]
     fn les_reglages_hors_limites_sont_refuses() {

@@ -13,6 +13,8 @@ pub struct Settings {
     pub refresh_interval_minutes: u32,
     /// Durée de conservation des articles lus, en jours ; 0 : pour toujours.
     pub keep_read_days: u32,
+    /// Charger les images des articles (sinon, rien n'est demandé aux sites).
+    pub load_images: bool,
 }
 
 impl Default for Settings {
@@ -20,12 +22,14 @@ impl Default for Settings {
         Self {
             refresh_interval_minutes: 30,
             keep_read_days: 30,
+            load_images: true,
         }
     }
 }
 
 const KEY_INTERVAL: &str = "refresh_interval_minutes";
 const KEY_KEEP_READ: &str = "keep_read_days";
+const KEY_LOAD_IMAGES: &str = "load_images";
 
 /// Ce qu'il faut à la planification pour une source.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -74,6 +78,9 @@ impl Database {
         Ok(Settings {
             refresh_interval_minutes: read(KEY_INTERVAL, defaults.refresh_interval_minutes)?,
             keep_read_days: read(KEY_KEEP_READ, defaults.keep_read_days)?,
+            load_images: self
+                .setting(KEY_LOAD_IMAGES)?
+                .map_or(defaults.load_images, |v| v != "0"),
         })
     }
 
@@ -81,6 +88,10 @@ impl Database {
     pub fn save_settings(&self, settings: &Settings) -> DbResult<()> {
         self.set_setting(KEY_INTERVAL, &settings.refresh_interval_minutes.to_string())?;
         self.set_setting(KEY_KEEP_READ, &settings.keep_read_days.to_string())?;
+        self.set_setting(
+            KEY_LOAD_IMAGES,
+            if settings.load_images { "1" } else { "0" },
+        )?;
         Ok(())
     }
 
