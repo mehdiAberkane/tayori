@@ -1,7 +1,11 @@
+pub mod commands;
 pub mod db;
+pub mod feeds;
+pub mod net;
 
 use std::sync::Mutex;
 
+use commands::{AppDb, AppNet};
 use serde::Serialize;
 use tauri::Manager;
 
@@ -26,18 +30,23 @@ fn get_app_info() -> AppInfo {
     app_info()
 }
 
-/// Base partagée par les commandes ; une seule connexion, protégée par un verrou.
-pub struct AppDb(pub Mutex<db::Database>);
-
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let path = app.path().app_data_dir()?.join(db::DB_FILE_NAME);
             let database = db::Database::open(&path)?;
             app.manage(AppDb(Mutex::new(database)));
+            app.manage(AppNet(net::Fetcher::new()?));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_app_info])
+        .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            commands::discover_feeds,
+            commands::add_source,
+            commands::list_sources,
+            commands::rename_source,
+            commands::delete_source,
+        ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Tayori");
 }

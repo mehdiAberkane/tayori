@@ -1,16 +1,32 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string) => {
     if (cmd === "get_app_info") return { name: "Tayori", version: "0.1.0" };
+    if (cmd === "list_sources")
+      return [
+        {
+          id: 1,
+          feedUrl: "https://exemple.fr/feed",
+          siteUrl: null,
+          title: "Exemple",
+          categoryId: null,
+          lastFetchedAt: null,
+          lastError: null,
+          createdAt: 0,
+        },
+      ];
     throw new Error(`commande inattendue : ${cmd}`);
   }),
 }));
 
 describe("App", () => {
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
 
   it("affiche le nom de l'application", () => {
     render(<App />);
@@ -20,5 +36,11 @@ describe("App", () => {
   it("affiche la version lue côté Rust", async () => {
     render(<App />);
     expect((await screen.findByTestId("version")).textContent).toBe("v0.1.0");
+  });
+
+  it("liste les sources suivies et propose d'en ajouter", async () => {
+    render(<App />);
+    expect(await screen.findByText("Exemple")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Ajouter une source" })).toBeTruthy();
   });
 });

@@ -1,0 +1,136 @@
+import { useState, type FormEvent } from "react";
+import { deleteSource, errorMessage, renameSource, type Source } from "../services/sources";
+import { hostOf } from "../utils/format";
+
+interface Props {
+  sources: Source[];
+  onChanged: () => void;
+}
+
+/** Colonne de gauche : les sources suivies, à renommer ou supprimer. */
+export function SourceList({ sources, onChanged }: Props) {
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const [confirming, setConfirming] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function startRename(source: Source) {
+    setConfirming(null);
+    setEditing(source.id);
+    setDraft(source.title);
+    setError(null);
+  }
+
+  async function saveRename(event: FormEvent, id: number) {
+    event.preventDefault();
+    try {
+      await renameSource(id, draft);
+      setEditing(null);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function confirmDelete(id: number) {
+    try {
+      await deleteSource(id);
+      setConfirming(null);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  if (sources.length === 0) {
+    return <p className="p-4 text-sm text-zinc-500">Aucune source pour l'instant.</p>;
+  }
+
+  return (
+    <div className="p-2">
+      {error && (
+        <p role="alert" className="px-2 pb-2 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+      <ul className="space-y-1">
+        {sources.map((source) => (
+          <li
+            key={source.id}
+            className="rounded-md px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+          >
+            {editing === source.id ? (
+              <form onSubmit={(e) => saveRename(e, source.id)} className="flex gap-1">
+                <label htmlFor={`rename-${source.id}`} className="sr-only">
+                  Nouveau nom
+                </label>
+                <input
+                  id={`rename-${source.id}`}
+                  autoFocus
+                  value={draft}
+                  maxLength={200}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setEditing(null);
+                  }}
+                  className="min-w-0 flex-1 rounded border border-zinc-300 bg-transparent px-2 py-0.5 text-sm dark:border-zinc-700"
+                />
+                <button type="submit" className="text-xs text-sky-600">
+                  OK
+                </button>
+              </form>
+            ) : confirming === source.id ? (
+              <div className="space-y-1 text-sm">
+                <p>Supprimer « {source.title} » et tous ses articles ?</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => confirmDelete(source.id)}
+                    className="rounded bg-red-600 px-2 py-0.5 text-xs text-white"
+                  >
+                    Confirmer la suppression
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirming(null)}
+                    className="rounded px-2 py-0.5 text-xs text-zinc-500"
+                  >
+                    Annuler
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="group flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm">{source.title}</p>
+                  <p className="truncate text-xs text-zinc-500">{hostOf(source.feedUrl)}</p>
+                </div>
+                <div className="flex shrink-0 gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                  <button
+                    type="button"
+                    onClick={() => startRename(source)}
+                    aria-label={`Renommer ${source.title}`}
+                    className="rounded px-1 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+                  >
+                    Renommer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(null);
+                      setConfirming(source.id);
+                    }}
+                    aria-label={`Supprimer ${source.title}`}
+                    className="rounded px-1 text-xs text-red-600 hover:text-red-500"
+                  >
+                    Supprimer
+                  </button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

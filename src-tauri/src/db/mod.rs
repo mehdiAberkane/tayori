@@ -30,6 +30,8 @@ pub enum DbError {
         found: u32,
         supported: u32,
     },
+    /// Une source avec la même adresse de flux est déjà suivie.
+    SourceAlreadyExists,
 }
 
 impl fmt::Display for DbError {
@@ -41,6 +43,7 @@ impl fmt::Display for DbError {
                 f,
                 "la base est en version {found}, cette version de Tayori ne connaît que la version {supported} : mettez l'application à jour"
             ),
+            DbError::SourceAlreadyExists => write!(f, "cette source est déjà suivie"),
         }
     }
 }
@@ -50,7 +53,7 @@ impl std::error::Error for DbError {
         match self {
             DbError::Sqlite(e) => Some(e),
             DbError::Io(e) => Some(e),
-            DbError::SchemaTooNew { .. } => None,
+            DbError::SchemaTooNew { .. } | DbError::SourceAlreadyExists => None,
         }
     }
 }

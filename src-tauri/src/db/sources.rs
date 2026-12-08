@@ -1,7 +1,7 @@
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
-use super::{Database, DbResult};
+use super::{Database, DbError, DbResult};
 
 /// Source à enregistrer. Les adresses sont supposées déjà validées
 /// (http(s), pas d'adresse interne) par l'appelant.
@@ -57,7 +57,17 @@ impl Database {
                 source.title,
                 source.category_id,
                 now
-            ])?;
+            ])
+            .map_err(|e| match &e {
+                // Seule l'unicité de feed_url : une catégorie inconnue (clé
+                // étrangère) reste une erreur SQLite ordinaire.
+                rusqlite::Error::SqliteFailure(err, _)
+                    if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+                {
+                    DbError::SourceAlreadyExists
+                }
+                _ => e.into(),
+            })?;
         Ok(self.conn.last_insert_rowid())
     }
 
@@ -89,6 +99,15 @@ impl Database {
             )?
             .execute(params![source_id, at, error])?;
         Ok(())
+    }
+
+    /// Renomme une source ; `false` si elle n'existe pas.
+    pub fn rename_source(&self, source_id: i64, title: &str) -> DbResult<bool> {
+        let n = self
+            .conn
+            .prepare_cached("UPDATE sources SET title = ?2 WHERE id = ?1")?
+            .execute(params![source_id, title])?;
+        Ok(n > 0)
     }
 
     /// Supprime une source et, en cascade, tous ses articles.
