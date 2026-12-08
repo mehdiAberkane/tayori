@@ -6,13 +6,15 @@ import {
   setArticleRead,
   PAGE_SIZE,
   type Article,
+  type Scope,
 } from "../services/articles";
 import { errorMessage, type Source } from "../services/sources";
 import { ArticleList } from "./ArticleList";
 
 interface Props {
-  /** Source choisie, ou `null` pour « Tous ». */
-  sourceId: number | null;
+  scope: Scope;
+  /** Titre affiché en tête du fil. */
+  title: string;
   sources: Source[];
   /** Change quand il faut recharger la liste (après une actualisation). */
   reloadKey: number;
@@ -21,7 +23,7 @@ interface Props {
 }
 
 /** Le fil de lecture : charge les articles page par page et gère lu / non lu. */
-export function ArticleFeed({ sourceId, sources, reloadKey, onReadChanged }: Props) {
+export function ArticleFeed({ scope, title, sources, reloadKey, onReadChanged }: Props) {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [articles, setArticles] = useState<Article[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -32,8 +34,14 @@ export function ArticleFeed({ sourceId, sources, reloadKey, onReadChanged }: Pro
   const loadingMore = useRef(false);
 
   const sourceNames = useMemo(() => new Map(sources.map((s) => [s.id, s.title])), [sources]);
-  const source = sources.find((s) => s.id === sourceId) ?? null;
-  const filter = useMemo(() => ({ sourceId, unreadOnly }), [sourceId, unreadOnly]);
+  const source =
+    scope.kind === "source" ? (sources.find((s) => s.id === scope.id) ?? null) : null;
+  // Le périmètre est comparé par valeur : un objet recréé ne recharge pas la liste.
+  const scopeKey = JSON.stringify(scope);
+  const filter = useMemo(
+    () => ({ scope: JSON.parse(scopeKey) as Scope, unreadOnly }),
+    [scopeKey, unreadOnly],
+  );
 
   useEffect(() => {
     const gen = ++generation.current;
@@ -100,7 +108,7 @@ export function ArticleFeed({ sourceId, sources, reloadKey, onReadChanged }: Pro
 
   async function markAll() {
     try {
-      await markAllRead(sourceId);
+      await markAllRead(filter.scope);
       setArticles((prev) => prev.map((a) => ({ ...a, isRead: true })));
       onReadChanged();
     } catch (err) {
@@ -111,7 +119,7 @@ export function ArticleFeed({ sourceId, sources, reloadKey, onReadChanged }: Pro
   return (
     <section className="flex h-full flex-col" aria-label="Fil de lecture">
       <header className="flex items-center justify-between gap-2 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
-        <h2 className="truncate text-sm font-semibold">{source ? source.title : "Tous les articles"}</h2>
+        <h2 className="truncate text-sm font-semibold">{title}</h2>
         <div className="flex shrink-0 items-center gap-3 text-xs">
           <label className="flex items-center gap-1">
             <input
@@ -158,7 +166,7 @@ export function ArticleFeed({ sourceId, sources, reloadKey, onReadChanged }: Pro
             onLoadMore={loadMore}
             onOpen={open}
             onToggleRead={toggleRead}
-            showSource={sourceId === null}
+            showSource={scope.kind !== "source"}
           />
         )}
       </div>

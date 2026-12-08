@@ -6,6 +6,7 @@
 //! coupée en pleine écriture.
 
 mod articles;
+mod categories;
 mod migrations;
 mod sources;
 
@@ -14,7 +15,10 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-pub use articles::{Article, ArticleQuery, InsertReport, NewArticle, UnreadCount, UnreadCounts};
+pub use articles::{
+    Article, ArticleQuery, ArticleScope, InsertReport, NewArticle, UnreadCount, UnreadCounts,
+};
+pub use categories::Category;
 pub use migrations::SCHEMA_VERSION;
 pub use sources::{FetchState, NewSource, Source};
 
@@ -32,6 +36,8 @@ pub enum DbError {
     },
     /// Une source avec la même adresse de flux est déjà suivie.
     SourceAlreadyExists,
+    /// Une catégorie porte déjà ce nom.
+    CategoryAlreadyExists,
 }
 
 impl fmt::Display for DbError {
@@ -44,6 +50,7 @@ impl fmt::Display for DbError {
                 "la base est en version {found}, cette version de Tayori ne connaît que la version {supported} : mettez l'application à jour"
             ),
             DbError::SourceAlreadyExists => write!(f, "cette source est déjà suivie"),
+            DbError::CategoryAlreadyExists => write!(f, "une catégorie porte déjà ce nom"),
         }
     }
 }
@@ -53,7 +60,9 @@ impl std::error::Error for DbError {
         match self {
             DbError::Sqlite(e) => Some(e),
             DbError::Io(e) => Some(e),
-            DbError::SchemaTooNew { .. } | DbError::SourceAlreadyExists => None,
+            DbError::SchemaTooNew { .. }
+            | DbError::SourceAlreadyExists
+            | DbError::CategoryAlreadyExists => None,
         }
     }
 }

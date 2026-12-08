@@ -7,6 +7,7 @@ import {
   type Source,
 } from "../services/sources";
 import { formatDate, hostOf } from "../utils/format";
+import { setSourceCategory, type Category } from "../services/categories";
 
 interface Props {
   sources: Source[];
@@ -16,10 +17,25 @@ interface Props {
   onSelect?: (id: number) => void;
   /** Non lus par source. */
   unread?: Map<number, number>;
+  /** Catégories proposées dans le menu « Catégorie » de chaque source. */
+  categories?: Category[];
+  /** Texte quand la liste est vide. */
+  emptyText?: string;
 }
 
+/** Type des données glissées : l'identifiant d'une source. */
+export const SOURCE_DRAG_TYPE = "application/x-tayori-source";
+
 /** Colonne de gauche : les sources suivies, à renommer ou supprimer. */
-export function SourceList({ sources, onChanged, selectedId = null, onSelect, unread }: Props) {
+export function SourceList({
+  sources,
+  onChanged,
+  selectedId = null,
+  onSelect,
+  unread,
+  categories,
+  emptyText = "Aucune source pour l'instant.",
+}: Props) {
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
   const [confirming, setConfirming] = useState<number | null>(null);
@@ -57,6 +73,15 @@ export function SourceList({ sources, onChanged, selectedId = null, onSelect, un
     }
   }
 
+  async function moveTo(sourceId: number, categoryId: number | null) {
+    try {
+      await setSourceCategory(sourceId, categoryId);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   async function confirmDelete(id: number) {
     try {
       await deleteSource(id);
@@ -68,7 +93,7 @@ export function SourceList({ sources, onChanged, selectedId = null, onSelect, un
   }
 
   if (sources.length === 0) {
-    return <p className="p-4 text-sm text-zinc-500">Aucune source pour l'instant.</p>;
+    return <p className="px-4 py-2 text-sm text-zinc-500">{emptyText}</p>;
   }
 
   return (
@@ -82,6 +107,11 @@ export function SourceList({ sources, onChanged, selectedId = null, onSelect, un
         {sources.map((source) => (
           <li
             key={source.id}
+            draggable={categories !== undefined}
+            onDragStart={(e) => {
+              e.dataTransfer.setData(SOURCE_DRAG_TYPE, String(source.id));
+              e.dataTransfer.effectAllowed = "move";
+            }}
             className={`rounded-md px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
               selectedId === source.id ? "bg-zinc-100 dark:bg-zinc-900" : ""
             }`}
@@ -162,6 +192,23 @@ export function SourceList({ sources, onChanged, selectedId = null, onSelect, un
                   )}
                 </button>
                 <div className="flex shrink-0 gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                  {categories && (
+                    <select
+                      aria-label={`Catégorie de ${source.title}`}
+                      value={source.categoryId ?? ""}
+                      onChange={(e) =>
+                        moveTo(source.id, e.target.value ? Number(e.target.value) : null)
+                      }
+                      className="max-w-20 rounded bg-transparent text-xs text-zinc-500"
+                    >
+                      <option value="">Sans catégorie</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <button
                     type="button"
                     onClick={() => refreshOne(source.id)}

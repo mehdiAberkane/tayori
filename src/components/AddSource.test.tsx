@@ -54,6 +54,7 @@ describe("AddSource", () => {
       feedUrl: blog.feedUrl,
       title: blog.title,
       siteUrl: blog.siteUrl,
+      categoryId: null,
     });
     expect(screen.queryByText("Premier article")).toBeNull();
   });
@@ -102,5 +103,20 @@ describe("AddSource", () => {
     expect(
       (screen.getByRole("button", { name: "Chercher" }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+
+  it("range la source dans la catégorie choisie à l'ajout", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "discover_feeds") return [blog];
+      if (cmd === "add_source") return { id: 7, title: blog.title };
+      throw new Error(cmd);
+    });
+    render(<AddSource onAdded={vi.fn()} categories={[{ id: 4, name: "IA", color: null }]} />);
+    fireEvent.change(screen.getByLabelText("Catégorie"), { target: { value: "4" } });
+    search("exemple.fr");
+    fireEvent.click(await screen.findByRole("button", { name: "Ajouter Blog d'exemple" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("add_source", expect.objectContaining({ categoryId: 4 })),
+    );
   });
 });

@@ -19,6 +19,12 @@
     "allow-unread-counts",
     "allow-set-article-read",
     "allow-mark-all-read",
-    "allow-open-article"
+    "allow-open-article",
+    "allow-list-categories",
+    "allow-create-category",
+    "allow-rename-category",
+    "allow-set-category-color",
+    "allow-delete-category",
+    "allow-set-source-category"
   ]
 }

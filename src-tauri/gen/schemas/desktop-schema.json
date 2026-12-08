@@ -351,6 +351,18 @@
           "markdownDescription": "Enables the add_source command without any pre-configured scope."
         },
         {
+          "description": "Enables the create_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-category",
+          "markdownDescription": "Enables the create_category command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-category",
+          "markdownDescription": "Enables the delete_category command without any pre-configured scope."
+        },
+        {
           "description": "Enables the delete_source command without any pre-configured scope.",
           "type": "string",
           "const": "allow-delete-source",
@@ -373,6 +385,12 @@
           "type": "string",
           "const": "allow-list-articles",
           "markdownDescription": "Enables the list_articles command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_categories command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-categories",
+          "markdownDescription": "Enables the list_categories command without any pre-configured scope."
         },
         {
           "description": "Enables the list_sources command without any pre-configured scope.",
@@ -405,6 +423,12 @@
           "markdownDescription": "Enables the refresh_source command without any pre-configured scope."
         },
         {
+          "description": "Enables the rename_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-rename-category",
+          "markdownDescription": "Enables the rename_category command without any pre-configured scope."
+        },
+        {
           "description": "Enables the rename_source command without any pre-configured scope.",
           "type": "string",
           "const": "allow-rename-source",
@@ -417,6 +441,18 @@
           "markdownDescription": "Enables the set_article_read command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_category_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-category-color",
+          "markdownDescription": "Enables the set_category_color command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_source_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-source-category",
+          "markdownDescription": "Enables the set_source_category command without any pre-configured scope."
+        },
+        {
           "description": "Enables the unread_counts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-unread-counts",
@@ -427,6 +463,18 @@
           "type": "string",
           "const": "deny-add-source",
           "markdownDescription": "Denies the add_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the create_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-category",
+          "markdownDescription": "Denies the create_category command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-category",
+          "markdownDescription": "Denies the delete_category command without any pre-configured scope."
         },
         {
           "description": "Denies the delete_source command without any pre-configured scope.",
@@ -451,6 +499,12 @@
           "type": "string",
           "const": "deny-list-articles",
           "markdownDescription": "Denies the list_articles command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_categories command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-categories",
+          "markdownDescription": "Denies the list_categories command without any pre-configured scope."
         },
         {
           "description": "Denies the list_sources command without any pre-configured scope.",
@@ -483,6 +537,12 @@
           "markdownDescription": "Denies the refresh_source command without any pre-configured scope."
         },
         {
+          "description": "Denies the rename_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-rename-category",
+          "markdownDescription": "Denies the rename_category command without any pre-configured scope."
+        },
+        {
           "description": "Denies the rename_source command without any pre-configured scope.",
           "type": "string",
           "const": "deny-rename-source",
@@ -493,6 +553,18 @@
           "type": "string",
           "const": "deny-set-article-read",
           "markdownDescription": "Denies the set_article_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_category_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-category-color",
+          "markdownDescription": "Denies the set_category_color command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_source_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-source-category",
+          "markdownDescription": "Denies the set_source_category command without any pre-configured scope."
         },
         {
           "description": "Denies the unread_counts command without any pre-configured scope.",

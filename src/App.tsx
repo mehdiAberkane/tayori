@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddSource } from "./components/AddSource";
 import { ArticleFeed } from "./components/ArticleFeed";
-import { SourceList } from "./components/SourceList";
+import { Sidebar } from "./components/Sidebar";
 import { getAppInfo, type AppInfo } from "./services/appInfo";
-import { unreadCounts, type UnreadCounts } from "./services/articles";
+import { unreadCounts, type Scope, type UnreadCounts } from "./services/articles";
+import { listCategories, type Category } from "./services/categories";
 import {
   describeRefresh,
   errorMessage,
@@ -21,8 +22,9 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshStatus, setRefreshStatus] = useState<string | null>(null);
   const [counts, setCounts] = useState<UnreadCounts>({ total: 0, bySource: [] });
-  /** Source affichée dans le fil, ou `null` pour « Tous ». */
-  const [selected, setSelected] = useState<number | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  /** Périmètre affiché dans le fil. */
+  const [selected, setSelected] = useState<Scope>({ kind: "all" });
   const [adding, setAdding] = useState(false);
   /** Incrémenté pour recharger le fil (après une actualisation). */
   const [reloadKey, setReloadKey] = useState(0);
@@ -41,10 +43,27 @@ export default function App() {
         setSources(list);
         setError(null);
         // Une source supprimée ne reste pas choisie.
-        setSelected((current) => (list.some((s) => s.id === current) ? current : null));
+        setSelected((current) =>
+          current.kind === "source" && !list.some((s) => s.id === current.id)
+            ? { kind: "all" }
+            : current,
+        );
       })
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setLoaded(true));
+    listCategories()
+      .then((list) => {
+        setCategories(list);
+        // Une catégorie supprimée ne reste pas choisie.
+        setSelected((current) =>
+          current.kind === "category" &&
+          current.id !== null &&
+          !list.some((c) => c.id === current.id)
+            ? { kind: "all" }
+            : current,
+        );
+      })
+      .catch((err) => setError(errorMessage(err)));
     loadCounts();
   }, [loadCounts]);
 
@@ -74,6 +93,15 @@ export default function App() {
     [counts],
   );
 
+  const feedTitle =
+    selected.kind === "source"
+      ? (sources.find((s) => s.id === selected.id)?.title ?? "Source")
+      : selected.kind === "category"
+        ? selected.id === null
+          ? "Sans catégorie"
+          : (categories.find((c) => c.id === selected.id)?.name ?? "Catégorie")
+        : "Tous les articles";
+
   const showAdd = adding || (loaded && !error && sources.length === 0);
 
   return (
@@ -87,26 +115,6 @@ export default function App() {
             </p>
           )}
         </header>
-        <div className="px-2">
-          <button
-            type="button"
-            onClick={() => {
-              setSelected(null);
-              setAdding(false);
-            }}
-            aria-current={selected === null && !showAdd ? "true" : undefined}
-            className={`flex w-full items-baseline justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
-              selected === null && !showAdd ? "bg-zinc-100 dark:bg-zinc-900" : ""
-            }`}
-          >
-            <span>Tous</span>
-            {counts.total > 0 && (
-              <span className="text-xs text-sky-600" aria-label={`${counts.total} non lus`}>
-                {counts.total}
-              </span>
-            )}
-          </button>
-        </div>
         <div className="flex items-center justify-between px-4 pt-3">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Sources</h2>
           <button
@@ -127,18 +135,20 @@ export default function App() {
               {error}
             </p>
           ) : (
-            <SourceList
+            <Sidebar
               sources={sources}
+              categories={categories}
+              unread={unread}
+              total={counts.total}
+              selection={showAdd ? null : selected}
+              onSelect={(scope) => {
+                setSelected(scope);
+                setAdding(false);
+              }}
               onChanged={() => {
                 refresh();
                 setReloadKey((k) => k + 1);
               }}
-              selectedId={showAdd ? null : selected}
-              onSelect={(id) => {
-                setSelected(id);
-                setAdding(false);
-              }}
-              unread={unread}
             />
           )}
         </nav>
@@ -161,9 +171,10 @@ export default function App() {
               </p>
             )}
             <AddSource
+              categories={categories}
               onAdded={(source) => {
                 setAdding(false);
-                setSelected(source.id);
+                setSelected({ kind: "source", id: source.id });
                 refresh();
                 // Premiers articles de la nouvelle source, sans attendre « Tout actualiser ».
                 refreshSource(source.id)
@@ -179,7 +190,8 @@ export default function App() {
           </div>
         ) : (
           <ArticleFeed
-            sourceId={selected}
+            scope={selected}
+            title={feedTitle}
             sources={sources}
             reloadKey={reloadKey}
             onReadChanged={loadCounts}

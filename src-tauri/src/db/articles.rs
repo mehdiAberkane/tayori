@@ -36,11 +36,20 @@ pub struct Article {
     pub sort_at: i64,
 }
 
+/// Quels articles : tous, ceux d'une source, ou ceux d'une catégorie
+/// (`Category(None)` : les sources sans catégorie).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ArticleScope {
+    #[default]
+    All,
+    Source(i64),
+    Category(Option<i64>),
+}
+
 /// Une page d'articles, du plus récent au plus ancien.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ArticleQuery {
-    /// Une seule source, ou toutes.
-    pub source_id: Option<i64>,
+    pub scope: ArticleScope,
     pub unread_only: bool,
     /// Articles strictement après ce curseur `(sort_at, id)` dans l'ordre de la liste.
     pub before: Option<(i64, i64)>,
@@ -166,7 +175,7 @@ impl Database {
     /// Articles du plus récent au plus ancien, toutes sources ou une seule.
     pub fn list_articles(&self, source_id: Option<i64>, limit: u32) -> DbResult<Vec<Article>> {
         self.list_articles_page(&ArticleQuery {
-            source_id,
+            scope: source_id.map_or(ArticleScope::All, ArticleScope::Source),
             limit,
             ..ArticleQuery::default()
         })
@@ -178,8 +187,8 @@ impl Database {
     pub fn list_articles_page(&self, query: &ArticleQuery) -> DbResult<Vec<Article>> {
         let (before_sort, before_id) = query.before.unwrap_or((i64::MAX, i64::MAX));
         let unread_only = i64::from(query.unread_only);
-        let rows = match query.source_id {
-            None => {
+        let rows = match query.scope {
+            ArticleScope::All => {
                 let mut stmt = self.conn.prepare_cached(&format!(
                     "SELECT {ARTICLE_COLUMNS} FROM articles
                      WHERE (sort_at, id) < (?1, ?2) AND (?3 = 0 OR is_read = 0)
@@ -191,7 +200,26 @@ impl Database {
                 )?
                 .collect::<Result<Vec<_>, _>>()?
             }
-            Some(source_id) => {
+            ArticleScope::Category(category_id) => {
+                let mut stmt = self.conn.prepare_cached(&format!(
+                    "SELECT {ARTICLE_COLUMNS} FROM articles
+                     WHERE source_id IN (SELECT id FROM sources WHERE category_id IS ?5)
+                       AND (sort_at, id) < (?1, ?2) AND (?3 = 0 OR is_read = 0)
+                     ORDER BY sort_at DESC, id DESC LIMIT ?4"
+                ))?;
+                stmt.query_map(
+                    params![
+                        before_sort,
+                        before_id,
+                        unread_only,
+                        query.limit,
+                        category_id
+                    ],
+                    article_from_row,
+                )?
+                .collect::<Result<Vec<_>, _>>()?
+            }
+            ArticleScope::Source(source_id) => {
                 let mut stmt = self.conn.prepare_cached(&format!(
                     "SELECT {ARTICLE_COLUMNS} FROM articles
                      WHERE source_id = ?5 AND (sort_at, id) < (?1, ?2)
@@ -229,16 +257,32 @@ impl Database {
         })
     }
 
-    /// Marque comme lus les articles d'une source (ou de toutes) reçus au plus
-    /// tard à `received_before` : ceux arrivés après n'ont pas encore été vus.
-    pub fn mark_all_read(&self, source_id: Option<i64>, received_before: i64) -> DbResult<u64> {
-        let n = self
-            .conn
-            .prepare_cached(
-                "UPDATE articles SET is_read = 1
-                 WHERE is_read = 0 AND received_at <= ?2 AND (?1 IS NULL OR source_id = ?1)",
-            )?
-            .execute(params![source_id, received_before])?;
+    /// Marque comme lus les articles du périmètre reçus au plus tard à
+    /// `received_before` : ceux arrivés après n'ont pas encore été vus.
+    pub fn mark_all_read(&self, scope: ArticleScope, received_before: i64) -> DbResult<u64> {
+        let n = match scope {
+            ArticleScope::All => self
+                .conn
+                .prepare_cached(
+                    "UPDATE articles SET is_read = 1 WHERE is_read = 0 AND received_at <= ?1",
+                )?
+                .execute(params![received_before])?,
+            ArticleScope::Source(source_id) => self
+                .conn
+                .prepare_cached(
+                    "UPDATE articles SET is_read = 1
+                     WHERE is_read = 0 AND received_at <= ?1 AND source_id = ?2",
+                )?
+                .execute(params![received_before, source_id])?,
+            ArticleScope::Category(category_id) => self
+                .conn
+                .prepare_cached(
+                    "UPDATE articles SET is_read = 1
+                     WHERE is_read = 0 AND received_at <= ?1
+                       AND source_id IN (SELECT id FROM sources WHERE category_id IS ?2)",
+                )?
+                .execute(params![received_before, category_id])?,
+        };
         Ok(n as u64)
     }
 
