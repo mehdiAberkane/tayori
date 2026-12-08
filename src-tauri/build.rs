@@ -15,6 +15,12 @@ fn main() {
         "set_article_read",
         "mark_all_read",
         "open_article",
+        "list_categories",
+        "create_category",
+        "rename_category",
+        "set_category_color",
+        "delete_category",
+        "set_source_category",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

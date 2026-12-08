@@ -542,9 +542,9 @@ fn une_page_filtre_par_source_et_par_non_lus() {
     let premier = db.list_articles(Some(a), 1).unwrap().remove(0);
     db.set_read(premier.id, true).unwrap();
 
-    let page = |source_id, unread_only| {
+    let page = |source_id: Option<i64>, unread_only| {
         db.list_articles_page(&ArticleQuery {
-            source_id,
+            scope: source_id.map_or(ArticleScope::All, ArticleScope::Source),
             unread_only,
             before: None,
             limit: 100,
@@ -598,11 +598,11 @@ fn tout_marquer_comme_lu_respecte_la_source_et_les_arrivees_recentes() {
     db.insert_articles(a, &[article(Some("tardif"), None, "tardif")], NOW + 60)
         .unwrap();
 
-    assert_eq!(db.mark_all_read(Some(a), NOW).unwrap(), 3);
+    assert_eq!(db.mark_all_read(ArticleScope::Source(a), NOW).unwrap(), 3);
     let counts = db.unread_counts().unwrap();
     assert_eq!(counts.total, 3, "b intact, l'article tardif reste non lu");
 
-    assert_eq!(db.mark_all_read(None, NOW + 60).unwrap(), 3);
+    assert_eq!(db.mark_all_read(ArticleScope::All, NOW + 60).unwrap(), 3);
     assert_eq!(db.unread_counts().unwrap().total, 0);
 }
 
@@ -653,4 +653,130 @@ fn les_pages_et_les_compteurs_utilisent_leurs_index() {
     assert!(page.contains("idx_articles_sort"), "{page}");
     assert!(!page.contains("TEMP B-TREE"), "{page}");
     assert!(compte.contains("idx_articles_unread"), "{compte}");
+}
+
+// --- Catégories -----------------------------------------------------------
+
+#[test]
+fn une_categorie_est_creee_renommee_coloree_puis_listee() {
+    let db = Database::open_in_memory().unwrap();
+    let ia = db.insert_category("IA", Some("#3a86ff")).unwrap();
+    let anime = db.insert_category("Anime", None).unwrap();
+
+    assert!(db.rename_category(ia, "Intelligence artificielle").unwrap());
+    assert!(db.set_category_color(anime, Some("#ff006e")).unwrap());
+    assert!(!db.rename_category(999, "x").unwrap());
+
+    let noms: Vec<_> = db
+        .list_categories()
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.name, c.color))
+        .collect();
+    assert_eq!(
+        noms,
+        [
+            ("Anime".to_owned(), Some("#ff006e".to_owned())),
+            (
+                "Intelligence artificielle".to_owned(),
+                Some("#3a86ff".to_owned())
+            ),
+        ]
+    );
+}
+
+#[test]
+fn deux_categories_ne_peuvent_pas_avoir_le_meme_nom() {
+    let db = Database::open_in_memory().unwrap();
+    let ia = db.insert_category("IA", None).unwrap();
+    let secu = db.insert_category("Sécurité", None).unwrap();
+    assert!(matches!(
+        db.insert_category("ia", None),
+        Err(DbError::CategoryAlreadyExists)
+    ));
+    assert!(matches!(
+        db.rename_category(secu, "Ia"),
+        Err(DbError::CategoryAlreadyExists)
+    ));
+    let _ = ia;
+}
+
+#[test]
+fn une_categorie_supprimee_garde_ses_sources_et_leurs_articles() {
+    let mut db = Database::open_in_memory().unwrap();
+    let ia = db.insert_category("IA", None).unwrap();
+    let secu = db.insert_category("Sécurité", None).unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    let c = db.insert_source(&source("https://c.fr/feed"), NOW).unwrap();
+    db.set_source_category(a, Some(ia)).unwrap();
+    db.set_source_category(b, Some(ia)).unwrap();
+    db.set_source_category(c, Some(secu)).unwrap();
+    remplir(&mut db, a, 3);
+    remplir(&mut db, b, 2);
+
+    assert!(db.delete_category(ia).unwrap());
+
+    let sources = db.list_sources().unwrap();
+    assert_eq!(sources.len(), 3, "aucune source supprimée");
+    let cat = |id| sources.iter().find(|s| s.id == id).unwrap().category_id;
+    assert_eq!(cat(a), None);
+    assert_eq!(cat(b), None);
+    assert_eq!(cat(c), Some(secu), "les autres catégories ne bougent pas");
+    assert_eq!(db.count_articles(None).unwrap(), 5, "les articles restent");
+    assert_eq!(db.unread_counts().unwrap().total, 5);
+    assert!(!db.delete_category(ia).unwrap(), "déjà supprimée");
+}
+
+#[test]
+fn une_source_change_de_categorie_et_une_categorie_inconnue_est_refusee() {
+    let db = Database::open_in_memory().unwrap();
+    let ia = db.insert_category("IA", None).unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    assert!(db.set_source_category(a, Some(ia)).unwrap());
+    assert_eq!(db.get_source(a).unwrap().unwrap().category_id, Some(ia));
+    assert!(db.set_source_category(a, None).unwrap());
+    assert_eq!(db.get_source(a).unwrap().unwrap().category_id, None);
+    assert!(db.set_source_category(a, Some(999)).is_err());
+    assert!(!db.set_source_category(999, None).unwrap());
+}
+
+#[test]
+fn le_fil_d_une_categorie_ne_montre_que_ses_sources() {
+    let mut db = Database::open_in_memory().unwrap();
+    let ia = db.insert_category("IA", None).unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    let c = db.insert_source(&source("https://c.fr/feed"), NOW).unwrap();
+    db.set_source_category(a, Some(ia)).unwrap();
+    db.set_source_category(b, Some(ia)).unwrap();
+    remplir(&mut db, a, 3);
+    remplir(&mut db, b, 2);
+    remplir(&mut db, c, 4);
+
+    let page = |scope: ArticleScope| {
+        db.list_articles_page(&ArticleQuery {
+            scope,
+            limit: 100,
+            ..ArticleQuery::default()
+        })
+        .unwrap()
+    };
+    let ia_page = page(ArticleScope::Category(Some(ia)));
+    assert_eq!(ia_page.len(), 5);
+    assert!(ia_page.iter().all(|x| x.source_id == a || x.source_id == b));
+    let sans = page(ArticleScope::Category(None));
+    assert_eq!(sans.len(), 4);
+    assert!(sans.iter().all(|x| x.source_id == c));
+
+    assert_eq!(
+        db.mark_all_read(ArticleScope::Category(Some(ia)), NOW)
+            .unwrap(),
+        5
+    );
+    assert_eq!(
+        db.unread_counts().unwrap().total,
+        4,
+        "« Sans catégorie » intact"
+    );
 }

@@ -47,7 +47,8 @@ function setup(props: Partial<Parameters<typeof ArticleFeed>[0]> = {}) {
   const onReadChanged = vi.fn();
   render(
     <ArticleFeed
-      sourceId={null}
+      scope={{ kind: "all" }}
+      title="Tous les articles"
       sources={[source]}
       reloadKey={0}
       onReadChanged={onReadChanged}
@@ -69,7 +70,7 @@ describe("ArticleFeed", () => {
     expect(await screen.findByText("Article 1")).toBeTruthy();
     expect(screen.getAllByText("Exemple").length).toBeGreaterThan(0);
     expect(invokeMock).toHaveBeenCalledWith("list_articles", {
-      sourceId: null,
+      scope: { kind: "all" },
       unreadOnly: false,
       before: null,
       limit: 200,
@@ -110,11 +111,11 @@ describe("ArticleFeed", () => {
 
   it("tout marquer comme lu pour la source affichée", async () => {
     routes([art(1), art(2)]);
-    const onReadChanged = setup({ sourceId: 1 });
+    const onReadChanged = setup({ scope: { kind: "source", id: 1 }, title: "Exemple" });
     await screen.findByText("Article 1");
     fireEvent.click(screen.getByRole("button", { name: "Tout marquer comme lu" }));
     await waitFor(() => expect(onReadChanged).toHaveBeenCalled());
-    expect(invokeMock).toHaveBeenCalledWith("mark_all_read", { sourceId: 1 });
+    expect(invokeMock).toHaveBeenCalledWith("mark_all_read", { scope: { kind: "source", id: 1 } });
     expect(screen.queryAllByLabelText("non lu")).toHaveLength(0);
   });
 
@@ -128,7 +129,7 @@ describe("ArticleFeed", () => {
 
   it("signale une source en erreur et une erreur de chargement", async () => {
     invokeMock.mockRejectedValue("la base est indisponible : relancez l'application");
-    setup({ sourceId: 1, sources: [{ ...source, lastError: "délai dépassé" }] });
+    setup({ scope: { kind: "source", id: 1 }, sources: [{ ...source, lastError: "délai dépassé" }] });
     expect(await screen.findByText(/Dernière actualisation en échec : délai dépassé/)).toBeTruthy();
     expect((await screen.findByRole("alert")).textContent).toContain("base est indisponible");
   });

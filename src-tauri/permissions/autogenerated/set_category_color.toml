@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-category-color"
+description = "Enables the set_category_color command without any pre-configured scope."
+commands.allow = ["set_category_color"]
+
+[[permission]]
+identifier = "deny-set-category-color"
+description = "Denies the set_category_color command without any pre-configured scope."
+commands.deny = ["set_category_color"]

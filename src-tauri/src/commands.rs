@@ -9,7 +9,9 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
-use crate::db::{Article, ArticleQuery, Database, NewSource, Source, UnreadCounts};
+use crate::db::{
+    Article, ArticleQuery, ArticleScope, Category, Database, NewSource, Source, UnreadCounts,
+};
 use crate::feeds::{self, FeedPreview, clean_text};
 use crate::net::{AddressPolicy, Fetcher, check_url};
 use crate::refresh::{self, RefreshReport, SourceReport};
@@ -86,12 +88,13 @@ pub fn add_source(
     feed_url: String,
     title: String,
     site_url: Option<String>,
+    category_id: Option<i64>,
 ) -> Result<Source, String> {
     let source = NewSource {
         feed_url: validate_feed_url(&feed_url)?.into(),
         site_url: validate_site_url(site_url.as_deref()),
         title: validate_title(&title)?,
-        category_id: None,
+        category_id,
     };
     let db = lock(&db)?;
     let id = db
@@ -127,6 +130,64 @@ pub fn delete_source(db: State<'_, AppDb>, id: i64) -> Result<bool, String> {
 /// Taille maximale d'une page d'articles.
 pub const MAX_PAGE_SIZE: u32 = 500;
 
+/// Périmètre du fil, tel qu'envoyé par la fenêtre.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Scope {
+    All,
+    Source {
+        id: i64,
+    },
+    /// `id` absent : les sources sans catégorie.
+    Category {
+        id: Option<i64>,
+    },
+}
+
+impl From<Scope> for ArticleScope {
+    fn from(scope: Scope) -> Self {
+        match scope {
+            Scope::All => ArticleScope::All,
+            Scope::Source { id } => ArticleScope::Source(id),
+            Scope::Category { id } => ArticleScope::Category(id),
+        }
+    }
+}
+
+/// Longueur maximale d'un nom de catégorie.
+pub const MAX_CATEGORY_NAME_CHARS: usize = 60;
+
+/// Nom de catégorie : texte brut, non vide, longueur bornée.
+pub fn validate_category_name(name: &str) -> Result<String, String> {
+    let clean: String = clean_text(name)
+        .chars()
+        .take(MAX_CATEGORY_NAME_CHARS)
+        .collect();
+    if clean.is_empty() {
+        Err("le nom de la catégorie ne peut pas être vide".to_owned())
+    } else {
+        Ok(clean)
+    }
+}
+
+/// Couleur : `#rrggbb` seulement (elle finit dans un style de la fenêtre).
+pub fn validate_color(color: Option<&str>) -> Result<Option<String>, String> {
+    match color {
+        None => Ok(None),
+        Some(c) => {
+            let c = c.trim();
+            let valid = c.len() == 7
+                && c.starts_with('#')
+                && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+            if valid {
+                Ok(Some(c.to_ascii_lowercase()))
+            } else {
+                Err("couleur invalide (attendu : #rrggbb)".to_owned())
+            }
+        }
+    }
+}
+
 /// Curseur de pagination : le dernier article de la page précédente.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -151,13 +212,13 @@ pub fn validate_open_url(raw: &str) -> Result<Url, String> {
 #[tauri::command]
 pub fn list_articles(
     db: State<'_, AppDb>,
-    source_id: Option<i64>,
+    scope: Scope,
     unread_only: bool,
     before: Option<Cursor>,
     limit: u32,
 ) -> Result<Vec<Article>, String> {
     let query = ArticleQuery {
-        source_id,
+        scope: scope.into(),
         unread_only,
         before: before.map(|c| (c.sort_at, c.id)),
         limit: limit.clamp(1, MAX_PAGE_SIZE),
@@ -179,9 +240,9 @@ pub fn set_article_read(db: State<'_, AppDb>, id: i64, read: bool) -> Result<boo
 
 /// Marque comme lus les articles d'une source, ou de toutes, déjà reçus.
 #[tauri::command]
-pub fn mark_all_read(db: State<'_, AppDb>, source_id: Option<i64>) -> Result<u64, String> {
+pub fn mark_all_read(db: State<'_, AppDb>, scope: Scope) -> Result<u64, String> {
     lock(&db)?
-        .mark_all_read(source_id, now())
+        .mark_all_read(scope.into(), now())
         .map_err(|e| e.to_string())
 }
 
@@ -204,6 +265,65 @@ pub fn open_article(app: AppHandle, db: State<'_, AppDb>, id: i64) -> Result<(),
     app.opener()
         .open_url(url.as_str(), None::<&str>)
         .map_err(|_| "impossible d'ouvrir le navigateur".to_owned())
+}
+
+#[tauri::command]
+pub fn list_categories(db: State<'_, AppDb>) -> Result<Vec<Category>, String> {
+    lock(&db)?.list_categories().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn create_category(
+    db: State<'_, AppDb>,
+    name: String,
+    color: Option<String>,
+) -> Result<Category, String> {
+    let name = validate_category_name(&name)?;
+    let color = validate_color(color.as_deref())?;
+    let db = lock(&db)?;
+    let id = db
+        .insert_category(&name, color.as_deref())
+        .map_err(|e| e.to_string())?;
+    db.get_category(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "catégorie introuvable après l'ajout".to_owned())
+}
+
+#[tauri::command]
+pub fn rename_category(db: State<'_, AppDb>, id: i64, name: String) -> Result<bool, String> {
+    let name = validate_category_name(&name)?;
+    lock(&db)?
+        .rename_category(id, &name)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_category_color(
+    db: State<'_, AppDb>,
+    id: i64,
+    color: Option<String>,
+) -> Result<bool, String> {
+    let color = validate_color(color.as_deref())?;
+    lock(&db)?
+        .set_category_color(id, color.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+/// Supprime une catégorie ; ses sources passent « Sans catégorie ».
+#[tauri::command]
+pub fn delete_category(db: State<'_, AppDb>, id: i64) -> Result<bool, String> {
+    lock(&db)?.delete_category(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_source_category(
+    db: State<'_, AppDb>,
+    source_id: i64,
+    category_id: Option<i64>,
+) -> Result<bool, String> {
+    lock(&db)?
+        .set_source_category(source_id, category_id)
+        .map_err(|_| "cette catégorie n'existe plus".to_owned())
 }
 
 /// Actualise toutes les sources ; une source en erreur n'arrête pas les autres.
@@ -230,6 +350,55 @@ pub async fn refresh_source(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_nom_de_categorie_est_nettoye_et_borne() {
+        assert_eq!(validate_category_name("  IA  ").unwrap(), "IA");
+        assert_eq!(validate_category_name("<i>Anime</i>").unwrap(), "Anime");
+        assert_eq!(
+            validate_category_name(&"x".repeat(200))
+                .unwrap()
+                .chars()
+                .count(),
+            MAX_CATEGORY_NAME_CHARS
+        );
+        assert!(validate_category_name("  ").is_err());
+    }
+
+    #[test]
+    fn seule_une_couleur_rrggbb_est_acceptee() {
+        assert_eq!(validate_color(None).unwrap(), None);
+        assert_eq!(
+            validate_color(Some("#3A86FF")).unwrap().as_deref(),
+            Some("#3a86ff")
+        );
+        for refusee in [
+            "red",
+            "#fff",
+            "#12345g",
+            "url(javascript:alert(1))",
+            "#123456; background:url(x)",
+            "",
+        ] {
+            assert!(validate_color(Some(refusee)).is_err(), "{refusee}");
+        }
+    }
+
+    #[test]
+    fn le_perimetre_envoye_par_la_fenetre_est_lu() {
+        let lu = |json: &str| ArticleScope::from(serde_json::from_str::<Scope>(json).unwrap());
+        assert_eq!(lu(r#"{"kind":"all"}"#), ArticleScope::All);
+        assert_eq!(lu(r#"{"kind":"source","id":3}"#), ArticleScope::Source(3));
+        assert_eq!(
+            lu(r#"{"kind":"category","id":2}"#),
+            ArticleScope::Category(Some(2))
+        );
+        assert_eq!(
+            lu(r#"{"kind":"category","id":null}"#),
+            ArticleScope::Category(None)
+        );
+        assert!(serde_json::from_str::<Scope>(r#"{"kind":"autre"}"#).is_err());
+    }
 
     #[test]
     fn seules_les_adresses_http_s_sont_ouvertes() {

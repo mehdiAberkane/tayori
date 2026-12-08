@@ -7,9 +7,12 @@ import {
   type Source,
 } from "../services/sources";
 import { formatDate, hostOf } from "../utils/format";
+import type { Category } from "../services/categories";
 
 interface Props {
   onAdded: (source: Source) => void;
+  /** Catégories proposées à l'ajout. */
+  categories?: Category[];
 }
 
 type State =
@@ -19,8 +22,9 @@ type State =
   | { kind: "error"; message: string };
 
 /** Champ « Ajouter une source » : adresse d'un site ou d'un flux, aperçu, puis ajout. */
-export function AddSource({ onAdded }: Props) {
+export function AddSource({ onAdded, categories = [] }: Props) {
   const [address, setAddress] = useState("");
+  const [categoryId, setCategoryId] = useState<number | null>(null);
   const [state, setState] = useState<State>({ kind: "idle" });
   const [adding, setAdding] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
@@ -42,7 +46,7 @@ export function AddSource({ onAdded }: Props) {
     setAdding(preview.feedUrl);
     setAddError(null);
     try {
-      const source = await addSource(preview, preview.title);
+      const source = await addSource(preview, preview.title, categoryId);
       setAddress("");
       setState({ kind: "idle" });
       onAdded(source);
@@ -79,6 +83,23 @@ export function AddSource({ onAdded }: Props) {
           {state.kind === "searching" ? "Recherche…" : "Chercher"}
         </button>
       </form>
+      {categories.length > 0 && (
+        <label className="flex items-center gap-2 text-sm text-zinc-500">
+          Catégorie
+          <select
+            value={categoryId ?? ""}
+            onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
+            className="rounded border border-zinc-300 bg-transparent px-2 py-1 text-sm dark:border-zinc-700"
+          >
+            <option value="">Sans catégorie</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {state.kind === "error" && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">

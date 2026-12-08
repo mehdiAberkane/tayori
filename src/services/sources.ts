@@ -31,11 +31,16 @@ export function discoverFeeds(url: string): Promise<FeedPreview[]> {
   return invoke<FeedPreview[]>("discover_feeds", { url });
 }
 
-export function addSource(preview: FeedPreview, title: string): Promise<Source> {
+export function addSource(
+  preview: FeedPreview,
+  title: string,
+  categoryId: number | null = null,
+): Promise<Source> {
   return invoke<Source>("add_source", {
     feedUrl: preview.feedUrl,
     title,
     siteUrl: preview.siteUrl,
+    categoryId,
   });
 }
 

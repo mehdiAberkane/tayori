@@ -20,6 +20,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       ];
     if (cmd === "unread_counts") return { total: 4, bySource: [{ sourceId: 1, count: 4 }] };
     if (cmd === "list_articles") return [];
+    if (cmd === "list_categories") return [];
     if (cmd === "refresh_all_sources")
       return {
         sources: [{ sourceId: 1, status: "failed", error: "délai dépassé" }],

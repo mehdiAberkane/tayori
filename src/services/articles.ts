@@ -23,9 +23,14 @@ export interface UnreadCounts {
   bySource: { sourceId: number; count: number }[];
 }
 
+/** Périmètre du fil. Une catégorie `null` : les sources sans catégorie. */
+export type Scope =
+  | { kind: "all" }
+  | { kind: "source"; id: number }
+  | { kind: "category"; id: number | null };
+
 export interface ArticleFilter {
-  /** Une source, ou toutes (`null`). */
-  sourceId: number | null;
+  scope: Scope;
   unreadOnly: boolean;
 }
 
@@ -38,7 +43,7 @@ export function listArticles(
   limit = PAGE_SIZE,
 ): Promise<Article[]> {
   return invoke<Article[]>("list_articles", {
-    sourceId: filter.sourceId,
+    scope: filter.scope,
     unreadOnly: filter.unreadOnly,
     before: after ? { sortAt: after.sortAt, id: after.id } : null,
     limit,
@@ -53,8 +58,8 @@ export function setArticleRead(id: number, read: boolean): Promise<boolean> {
   return invoke<boolean>("set_article_read", { id, read });
 }
 
-export function markAllRead(sourceId: number | null): Promise<number> {
-  return invoke<number>("mark_all_read", { sourceId });
+export function markAllRead(scope: Scope): Promise<number> {
+  return invoke<number>("mark_all_read", { scope });
 }
 
 /** Ouvre l'article dans le navigateur du système (adresse vérifiée côté Rust) et le marque lu. */
