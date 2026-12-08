@@ -14,7 +14,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-pub use articles::{Article, InsertReport, NewArticle};
+pub use articles::{Article, ArticleQuery, InsertReport, NewArticle, UnreadCount, UnreadCounts};
 pub use migrations::SCHEMA_VERSION;
 pub use sources::{FetchState, NewSource, Source};
 

@@ -480,3 +480,177 @@ fn la_base_survit_a_une_coupure_pendant_une_ecriture() {
         "rien de la transaction interrompue n'a été gardé"
     );
 }
+
+// --- Fil de lecture : pages, non lus, marquage -------------------------------
+
+/// `n` articles numérotés, un par seconde, le plus récent ayant le plus grand numéro.
+fn remplir(db: &mut Database, source_id: i64, n: usize) {
+    let articles: Vec<NewArticle> = (0..n)
+        .map(|i| NewArticle {
+            guid: Some(format!("{source_id}-{i}")),
+            title: format!("article {i}"),
+            published_at: Some(NOW - 100_000 + i as i64),
+            ..NewArticle::default()
+        })
+        .collect();
+    db.insert_articles(source_id, &articles, NOW).unwrap();
+}
+
+#[test]
+fn les_pages_parcourent_dix_mille_articles_sans_trou_ni_doublon() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    remplir(&mut db, a, 6_000);
+    remplir(&mut db, b, 4_000);
+
+    let mut vus = std::collections::HashSet::new();
+    let mut before = None;
+    let mut precedent = (i64::MAX, i64::MAX);
+    let debut = std::time::Instant::now();
+    loop {
+        let page = db
+            .list_articles_page(&ArticleQuery {
+                before,
+                limit: 200,
+                ..ArticleQuery::default()
+            })
+            .unwrap();
+        let Some(last) = page.last() else { break };
+        for art in &page {
+            assert!((art.sort_at, art.id) < precedent, "ordre décroissant");
+            precedent = (art.sort_at, art.id);
+            assert!(vus.insert(art.id), "doublon {}", art.id);
+        }
+        before = Some((last.sort_at, last.id));
+    }
+    assert_eq!(vus.len(), 10_000);
+    assert!(
+        debut.elapsed() < std::time::Duration::from_secs(5),
+        "50 pages en {:?}",
+        debut.elapsed()
+    );
+}
+
+#[test]
+fn une_page_filtre_par_source_et_par_non_lus() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    remplir(&mut db, a, 5);
+    remplir(&mut db, b, 3);
+    let premier = db.list_articles(Some(a), 1).unwrap().remove(0);
+    db.set_read(premier.id, true).unwrap();
+
+    let page = |source_id, unread_only| {
+        db.list_articles_page(&ArticleQuery {
+            source_id,
+            unread_only,
+            before: None,
+            limit: 100,
+        })
+        .unwrap()
+    };
+    assert_eq!(page(Some(a), false).len(), 5);
+    assert_eq!(page(Some(a), true).len(), 4);
+    assert!(page(Some(a), true).iter().all(|x| !x.is_read));
+    assert_eq!(page(None, true).len(), 7);
+    assert!(page(Some(b), false).iter().all(|x| x.source_id == b));
+}
+
+#[test]
+fn les_non_lus_sont_comptes_par_source() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    let c = db.insert_source(&source("https://c.fr/feed"), NOW).unwrap();
+    remplir(&mut db, a, 4);
+    remplir(&mut db, b, 2);
+    let _ = c;
+    let un = db.list_articles(Some(b), 1).unwrap().remove(0);
+    db.set_read(un.id, true).unwrap();
+
+    let counts = db.unread_counts().unwrap();
+    assert_eq!(counts.total, 5);
+    assert_eq!(
+        counts.by_source,
+        [
+            UnreadCount {
+                source_id: a,
+                count: 4
+            },
+            UnreadCount {
+                source_id: b,
+                count: 1
+            },
+        ]
+    );
+}
+
+#[test]
+fn tout_marquer_comme_lu_respecte_la_source_et_les_arrivees_recentes() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    remplir(&mut db, a, 3);
+    remplir(&mut db, b, 2);
+    // Un article arrivé après l'affichage de la liste n'est pas marqué.
+    db.insert_articles(a, &[article(Some("tardif"), None, "tardif")], NOW + 60)
+        .unwrap();
+
+    assert_eq!(db.mark_all_read(Some(a), NOW).unwrap(), 3);
+    let counts = db.unread_counts().unwrap();
+    assert_eq!(counts.total, 3, "b intact, l'article tardif reste non lu");
+
+    assert_eq!(db.mark_all_read(None, NOW + 60).unwrap(), 3);
+    assert_eq!(db.unread_counts().unwrap().total, 0);
+}
+
+#[test]
+fn l_adresse_d_un_article_est_relue() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    db.insert_articles(
+        a,
+        &[
+            article(None, Some("https://a.fr/1"), "avec"),
+            article(Some("x"), None, "sans"),
+        ],
+        NOW,
+    )
+    .unwrap();
+    let arts = db.list_articles(Some(a), 10).unwrap();
+    let avec = arts.iter().find(|x| x.title == "avec").unwrap();
+    let sans = arts.iter().find(|x| x.title == "sans").unwrap();
+    assert_eq!(
+        db.article_url(avec.id).unwrap(),
+        Some(Some("https://a.fr/1".into()))
+    );
+    assert_eq!(db.article_url(sans.id).unwrap(), Some(None));
+    assert_eq!(db.article_url(9999).unwrap(), None);
+}
+
+#[test]
+fn les_pages_et_les_compteurs_utilisent_leurs_index() {
+    let db = Database::open_in_memory().unwrap();
+    let plan = |sql: &str| -> String {
+        let mut stmt = db
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        stmt.query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join(" | ")
+    };
+    let page = plan(
+        "SELECT id FROM articles WHERE (sort_at, id) < (5, 5) AND (0 = 0 OR is_read = 0)
+         ORDER BY sort_at DESC, id DESC LIMIT 50",
+    );
+    let compte =
+        plan("SELECT source_id, COUNT(*) FROM articles WHERE is_read = 0 GROUP BY source_id");
+    assert!(page.contains("idx_articles_sort"), "{page}");
+    assert!(!page.contains("TEMP B-TREE"), "{page}");
+    assert!(compte.contains("idx_articles_unread"), "{compte}");
+}

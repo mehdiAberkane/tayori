@@ -11,10 +11,15 @@ import { formatDate, hostOf } from "../utils/format";
 interface Props {
   sources: Source[];
   onChanged: () => void;
+  /** Source affichée dans le fil. */
+  selectedId?: number | null;
+  onSelect?: (id: number) => void;
+  /** Non lus par source. */
+  unread?: Map<number, number>;
 }
 
 /** Colonne de gauche : les sources suivies, à renommer ou supprimer. */
-export function SourceList({ sources, onChanged }: Props) {
+export function SourceList({ sources, onChanged, selectedId = null, onSelect, unread }: Props) {
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
   const [confirming, setConfirming] = useState<number | null>(null);
@@ -77,7 +82,9 @@ export function SourceList({ sources, onChanged }: Props) {
         {sources.map((source) => (
           <li
             key={source.id}
-            className="rounded-md px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+            className={`rounded-md px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
+              selectedId === source.id ? "bg-zinc-100 dark:bg-zinc-900" : ""
+            }`}
           >
             {editing === source.id ? (
               <form onSubmit={(e) => saveRename(e, source.id)} className="flex gap-1">
@@ -121,8 +128,23 @@ export function SourceList({ sources, onChanged }: Props) {
               </div>
             ) : (
               <div className="group flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate text-sm">{source.title}</p>
+                <button
+                  type="button"
+                  onClick={() => onSelect?.(source.id)}
+                  aria-current={selectedId === source.id ? "true" : undefined}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p className="flex items-baseline justify-between gap-2 text-sm">
+                    <span className="truncate">{source.title}</span>
+                    {(unread?.get(source.id) ?? 0) > 0 && (
+                      <span
+                        className="shrink-0 text-xs text-sky-600"
+                        aria-label={`${unread?.get(source.id)} non lus`}
+                      >
+                        {unread?.get(source.id)}
+                      </span>
+                    )}
+                  </p>
                   <p className="truncate text-xs text-zinc-500">{hostOf(source.feedUrl)}</p>
                   {source.lastError ? (
                     <p
@@ -138,7 +160,7 @@ export function SourceList({ sources, onChanged }: Props) {
                       </p>
                     )
                   )}
-                </div>
+                </button>
                 <div className="flex shrink-0 gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                   <button
                     type="button"

@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { formatRelative } from "./format";
+
+const NOW = Date.UTC(2026, 11, 8, 12, 0, 0);
+const s = NOW / 1000;
+
+describe("formatRelative", () => {
+  it("dit « à l'instant » pour moins d'une minute", () => {
+    expect(formatRelative(s - 30, NOW)).toBe("à l'instant");
+  });
+
+  it("compte en minutes, heures puis jours", () => {
+    expect(formatRelative(s - 5 * 60, NOW)).toBe("il y a 5 minutes");
+    expect(formatRelative(s - 3 * 3600, NOW)).toBe("il y a 3 heures");
+    expect(formatRelative(s - 86400, NOW)).toBe("hier");
+    expect(formatRelative(s - 4 * 86400, NOW)).toBe("il y a 4 jours");
+  });
+
+  it("donne une date au-delà d'un mois, rien si inconnue", () => {
+    expect(formatRelative(s - 60 * 86400, NOW)).toMatch(/2026/);
+    expect(formatRelative(null, NOW)).toBe("");
+  });
+});

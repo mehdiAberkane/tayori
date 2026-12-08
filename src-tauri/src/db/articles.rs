@@ -1,4 +1,4 @@
-use rusqlite::{Row, params};
+use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
 use super::{Database, DbResult};
@@ -32,6 +32,34 @@ pub struct Article {
     pub received_at: i64,
     pub is_read: bool,
     pub is_kept: bool,
+    /// Date de classement : avec `id`, sert de curseur pour la page suivante.
+    pub sort_at: i64,
+}
+
+/// Une page d'articles, du plus récent au plus ancien.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ArticleQuery {
+    /// Une seule source, ou toutes.
+    pub source_id: Option<i64>,
+    pub unread_only: bool,
+    /// Articles strictement après ce curseur `(sort_at, id)` dans l'ordre de la liste.
+    pub before: Option<(i64, i64)>,
+    pub limit: u32,
+}
+
+/// Nombre de non lus d'une source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnreadCount {
+    pub source_id: i64,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnreadCounts {
+    pub total: u64,
+    pub by_source: Vec<UnreadCount>,
 }
 
 /// Bilan d'un enregistrement groupé.
@@ -67,8 +95,7 @@ pub(super) fn sort_at(published_at: Option<i64>, received_at: i64) -> i64 {
     published_at.map_or(received_at, |p| p.min(received_at))
 }
 
-const ARTICLE_COLUMNS: &str =
-    "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept";
+const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept, sort_at";
 
 fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
     Ok(Article {
@@ -83,6 +110,7 @@ fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
         received_at: row.get(8)?,
         is_read: row.get(9)?,
         is_kept: row.get(10)?,
+        sort_at: row.get(11)?,
     })
 }
 
@@ -136,27 +164,91 @@ impl Database {
     }
 
     /// Articles du plus récent au plus ancien, toutes sources ou une seule.
-    /// Deux requêtes distinctes pour que chacune utilise son index.
     pub fn list_articles(&self, source_id: Option<i64>, limit: u32) -> DbResult<Vec<Article>> {
-        let rows = match source_id {
+        self.list_articles_page(&ArticleQuery {
+            source_id,
+            limit,
+            ..ArticleQuery::default()
+        })
+    }
+
+    /// Une page d'articles. La pagination par curseur `(sort_at, id)` garde un
+    /// coût constant quelle que soit la profondeur, et deux requêtes distinctes
+    /// (toutes sources / une source) utilisent chacune leur index.
+    pub fn list_articles_page(&self, query: &ArticleQuery) -> DbResult<Vec<Article>> {
+        let (before_sort, before_id) = query.before.unwrap_or((i64::MAX, i64::MAX));
+        let unread_only = i64::from(query.unread_only);
+        let rows = match query.source_id {
             None => {
                 let mut stmt = self.conn.prepare_cached(&format!(
                     "SELECT {ARTICLE_COLUMNS} FROM articles
-                     ORDER BY sort_at DESC, id DESC LIMIT ?1"
+                     WHERE (sort_at, id) < (?1, ?2) AND (?3 = 0 OR is_read = 0)
+                     ORDER BY sort_at DESC, id DESC LIMIT ?4"
                 ))?;
-                stmt.query_map(params![limit], article_from_row)?
-                    .collect::<Result<Vec<_>, _>>()?
+                stmt.query_map(
+                    params![before_sort, before_id, unread_only, query.limit],
+                    article_from_row,
+                )?
+                .collect::<Result<Vec<_>, _>>()?
             }
-            Some(id) => {
+            Some(source_id) => {
                 let mut stmt = self.conn.prepare_cached(&format!(
-                    "SELECT {ARTICLE_COLUMNS} FROM articles WHERE source_id = ?1
-                     ORDER BY sort_at DESC, id DESC LIMIT ?2"
+                    "SELECT {ARTICLE_COLUMNS} FROM articles
+                     WHERE source_id = ?5 AND (sort_at, id) < (?1, ?2)
+                       AND (?3 = 0 OR is_read = 0)
+                     ORDER BY sort_at DESC, id DESC LIMIT ?4"
                 ))?;
-                stmt.query_map(params![id, limit], article_from_row)?
-                    .collect::<Result<Vec<_>, _>>()?
+                stmt.query_map(
+                    params![before_sort, before_id, unread_only, query.limit, source_id],
+                    article_from_row,
+                )?
+                .collect::<Result<Vec<_>, _>>()?
             }
         };
         Ok(rows)
+    }
+
+    /// Non lus, au total et par source (les sources sans non lu sont omises).
+    pub fn unread_counts(&self) -> DbResult<UnreadCounts> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT source_id, COUNT(*) FROM articles WHERE is_read = 0
+             GROUP BY source_id ORDER BY source_id",
+        )?;
+        let by_source = stmt
+            .query_map([], |row| {
+                let count: i64 = row.get(1)?;
+                Ok(UnreadCount {
+                    source_id: row.get(0)?,
+                    count: count.unsigned_abs(),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(UnreadCounts {
+            total: by_source.iter().map(|c| c.count).sum(),
+            by_source,
+        })
+    }
+
+    /// Marque comme lus les articles d'une source (ou de toutes) reçus au plus
+    /// tard à `received_before` : ceux arrivés après n'ont pas encore été vus.
+    pub fn mark_all_read(&self, source_id: Option<i64>, received_before: i64) -> DbResult<u64> {
+        let n = self
+            .conn
+            .prepare_cached(
+                "UPDATE articles SET is_read = 1
+                 WHERE is_read = 0 AND received_at <= ?2 AND (?1 IS NULL OR source_id = ?1)",
+            )?
+            .execute(params![source_id, received_before])?;
+        Ok(n as u64)
+    }
+
+    /// Adresse d'un article, telle qu'enregistrée.
+    pub fn article_url(&self, article_id: i64) -> DbResult<Option<Option<String>>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT url FROM articles WHERE id = ?1")?
+            .query_row(params![article_id], |row| row.get(0))
+            .optional()?)
     }
 
     pub fn count_articles(&self, source_id: Option<i64>) -> DbResult<u64> {
