@@ -1,0 +1,183 @@
+use rusqlite::{Row, params};
+use serde::Serialize;
+
+use super::{Database, DbResult};
+
+/// Article tel que lu dans un flux, avant enregistrement.
+#[derive(Debug, Clone, Default)]
+pub struct NewArticle {
+    /// Identifiant donné par le flux (guid RSS, id Atom ou JSON Feed).
+    pub guid: Option<String>,
+    pub url: Option<String>,
+    pub title: String,
+    pub summary: Option<String>,
+    pub author: Option<String>,
+    /// Date de publication annoncée par le flux (secondes Unix).
+    pub published_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Article {
+    pub id: i64,
+    pub source_id: i64,
+    pub guid: Option<String>,
+    pub url: Option<String>,
+    pub title: String,
+    pub summary: Option<String>,
+    pub author: Option<String>,
+    pub published_at: Option<i64>,
+    pub received_at: i64,
+    pub is_read: bool,
+    pub is_kept: bool,
+}
+
+/// Bilan d'un enregistrement groupé.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InsertReport {
+    /// Articles nouveaux.
+    pub inserted: usize,
+    /// Articles déjà connus, laissés tels quels (lu / gardé conservés).
+    pub already_known: usize,
+    /// Articles sans identifiant ni adresse : impossibles à reconnaître, ignorés.
+    pub without_identity: usize,
+}
+
+fn non_blank(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|v| !v.is_empty())
+}
+
+/// Clé qui reconnaît un article d'une même source : son identifiant de flux,
+/// ou à défaut son adresse. Les deux espaces de noms sont séparés par un préfixe
+/// pour qu'un guid ne puisse pas se confondre avec une adresse.
+pub(super) fn dedup_key(article: &NewArticle) -> Option<String> {
+    if let Some(guid) = non_blank(article.guid.as_deref()) {
+        return Some(format!("guid:{guid}"));
+    }
+    non_blank(article.url.as_deref()).map(|url| format!("url:{url}"))
+}
+
+/// Date de classement : la date de publication, sans dépasser la date de
+/// réception (un flux qui annonce une date future ne reste pas en tête), ou la
+/// date de réception quand le flux n'en donne pas.
+pub(super) fn sort_at(published_at: Option<i64>, received_at: i64) -> i64 {
+    published_at.map_or(received_at, |p| p.min(received_at))
+}
+
+const ARTICLE_COLUMNS: &str =
+    "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept";
+
+fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
+    Ok(Article {
+        id: row.get(0)?,
+        source_id: row.get(1)?,
+        guid: row.get(2)?,
+        url: row.get(3)?,
+        title: row.get(4)?,
+        summary: row.get(5)?,
+        author: row.get(6)?,
+        published_at: row.get(7)?,
+        received_at: row.get(8)?,
+        is_read: row.get(9)?,
+        is_kept: row.get(10)?,
+    })
+}
+
+impl Database {
+    /// Enregistre les articles d'une source en une seule transaction : soit tous
+    /// les nouveaux sont écrits, soit aucun. Un article déjà connu n'est pas
+    /// dupliqué et garde son état lu / gardé.
+    pub fn insert_articles(
+        &mut self,
+        source_id: i64,
+        articles: &[NewArticle],
+        received_at: i64,
+    ) -> DbResult<InsertReport> {
+        let mut report = InsertReport::default();
+        let tx = self.conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO articles
+                    (source_id, dedup_key, guid, url, title, summary, author,
+                     published_at, received_at, sort_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 ON CONFLICT (source_id, dedup_key) DO NOTHING",
+            )?;
+            for article in articles {
+                let Some(key) = dedup_key(article) else {
+                    report.without_identity += 1;
+                    continue;
+                };
+                let written = stmt.execute(params![
+                    source_id,
+                    key,
+                    non_blank(article.guid.as_deref()),
+                    non_blank(article.url.as_deref()),
+                    article.title,
+                    article.summary,
+                    article.author,
+                    article.published_at,
+                    received_at,
+                    sort_at(article.published_at, received_at),
+                ])?;
+                if written == 0 {
+                    report.already_known += 1;
+                } else {
+                    report.inserted += 1;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(report)
+    }
+
+    /// Articles du plus récent au plus ancien, toutes sources ou une seule.
+    /// Deux requêtes distinctes pour que chacune utilise son index.
+    pub fn list_articles(&self, source_id: Option<i64>, limit: u32) -> DbResult<Vec<Article>> {
+        let rows = match source_id {
+            None => {
+                let mut stmt = self.conn.prepare_cached(&format!(
+                    "SELECT {ARTICLE_COLUMNS} FROM articles
+                     ORDER BY sort_at DESC, id DESC LIMIT ?1"
+                ))?;
+                stmt.query_map(params![limit], article_from_row)?
+                    .collect::<Result<Vec<_>, _>>()?
+            }
+            Some(id) => {
+                let mut stmt = self.conn.prepare_cached(&format!(
+                    "SELECT {ARTICLE_COLUMNS} FROM articles WHERE source_id = ?1
+                     ORDER BY sort_at DESC, id DESC LIMIT ?2"
+                ))?;
+                stmt.query_map(params![id, limit], article_from_row)?
+                    .collect::<Result<Vec<_>, _>>()?
+            }
+        };
+        Ok(rows)
+    }
+
+    pub fn count_articles(&self, source_id: Option<i64>) -> DbResult<u64> {
+        let count: i64 = self
+            .conn
+            .prepare_cached("SELECT COUNT(*) FROM articles WHERE ?1 IS NULL OR source_id = ?1")?
+            .query_row(params![source_id], |row| row.get(0))?;
+        // COUNT(*) n'est jamais négatif.
+        Ok(count.unsigned_abs())
+    }
+
+    pub fn set_read(&self, article_id: i64, read: bool) -> DbResult<bool> {
+        let n = self
+            .conn
+            .prepare_cached("UPDATE articles SET is_read = ?2 WHERE id = ?1")?
+            .execute(params![article_id, read])?;
+        Ok(n > 0)
+    }
+
+    pub fn set_kept(&self, article_id: i64, kept: bool) -> DbResult<bool> {
+        let n = self
+            .conn
+            .prepare_cached("UPDATE articles SET is_kept = ?2 WHERE id = ?1")?
+            .execute(params![article_id, kept])?;
+        Ok(n > 0)
+    }
+}

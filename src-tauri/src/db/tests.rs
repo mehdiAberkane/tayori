@@ -1,0 +1,452 @@
+use std::path::Path;
+use std::process::Command;
+
+use rusqlite::Connection;
+
+use super::articles::{dedup_key, sort_at};
+use super::migrations::{self, MIGRATIONS};
+use super::*;
+
+const NOW: i64 = 1_765_000_000;
+
+fn source(feed_url: &str) -> NewSource {
+    NewSource {
+        feed_url: feed_url.to_owned(),
+        site_url: Some("https://exemple.fr".to_owned()),
+        title: "Exemple".to_owned(),
+        category_id: None,
+    }
+}
+
+fn article(guid: Option<&str>, url: Option<&str>, title: &str) -> NewArticle {
+    NewArticle {
+        guid: guid.map(str::to_owned),
+        url: url.map(str::to_owned),
+        title: title.to_owned(),
+        ..NewArticle::default()
+    }
+}
+
+fn table_names(conn: &Connection) -> Vec<String> {
+    let mut stmt = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap();
+    stmt.query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+// --- Création et migrations ---------------------------------------------
+
+#[test]
+fn une_base_neuve_est_creee_a_la_derniere_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sous-dossier").join(DB_FILE_NAME);
+
+    let db = Database::open(&path).unwrap();
+
+    assert!(path.exists(), "le fichier et son dossier sont créés");
+    assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(table_names(&db.conn), ["articles", "categories", "sources"]);
+    let journal: String = db
+        .conn
+        .pragma_query_value(None, "journal_mode", |r| r.get(0))
+        .unwrap();
+    assert_eq!(journal, "wal");
+}
+
+#[test]
+fn rouvrir_une_base_ne_rejoue_pas_les_migrations_et_garde_les_donnees() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DB_FILE_NAME);
+    let id = {
+        let db = Database::open(&path).unwrap();
+        db.insert_source(&source("https://exemple.fr/feed"), NOW)
+            .unwrap()
+    };
+
+    let db = Database::open(&path).unwrap();
+
+    assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(db.get_source(id).unwrap().unwrap().title, "Exemple");
+}
+
+#[test]
+fn une_migration_fait_passer_la_base_a_la_version_suivante_sans_perte() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    let v1 = "CREATE TABLE t (id INTEGER PRIMARY KEY, nom TEXT NOT NULL);";
+    let v2 = "ALTER TABLE t ADD COLUMN note TEXT; UPDATE t SET note = 'migré';";
+
+    migrations::migrate(&mut conn, &[v1]).unwrap();
+    conn.execute("INSERT INTO t (nom) VALUES ('avant')", [])
+        .unwrap();
+    assert_eq!(migrations::current_version(&conn).unwrap(), 1);
+
+    migrations::migrate(&mut conn, &[v1, v2]).unwrap();
+
+    assert_eq!(migrations::current_version(&conn).unwrap(), 2);
+    let (nom, note): (String, String) = conn
+        .query_row("SELECT nom, note FROM t", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!((nom.as_str(), note.as_str()), ("avant", "migré"));
+}
+
+#[test]
+fn une_migration_en_echec_ne_laisse_rien_a_moitie_fait() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    let v1 = "CREATE TABLE t (id INTEGER PRIMARY KEY);";
+    let v2_cassee = "CREATE TABLE u (id INTEGER); INSERT INTO table_inexistante VALUES (1);";
+    migrations::migrate(&mut conn, &[v1]).unwrap();
+
+    assert!(migrations::migrate(&mut conn, &[v1, v2_cassee]).is_err());
+
+    assert_eq!(migrations::current_version(&conn).unwrap(), 1);
+    assert_eq!(table_names(&conn), ["t"], "la table u a été annulée");
+}
+
+#[test]
+fn une_base_plus_recente_que_l_application_est_refusee() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+
+    let err = migrations::migrate(&mut conn, MIGRATIONS).unwrap_err();
+
+    assert!(matches!(
+        err,
+        DbError::SchemaTooNew { found, supported }
+            if found == SCHEMA_VERSION + 1 && supported == SCHEMA_VERSION
+    ));
+}
+
+// --- Sources --------------------------------------------------------------
+
+#[test]
+fn une_source_est_enregistree_puis_relue() {
+    let db = Database::open_in_memory().unwrap();
+    let id = db
+        .insert_source(&source("https://exemple.fr/feed"), NOW)
+        .unwrap();
+
+    let s = db.get_source(id).unwrap().unwrap();
+
+    assert_eq!(s.feed_url, "https://exemple.fr/feed");
+    assert_eq!(s.site_url.as_deref(), Some("https://exemple.fr"));
+    assert_eq!(s.created_at, NOW);
+    assert_eq!(s.last_fetched_at, None);
+    assert_eq!(db.list_sources().unwrap(), vec![s]);
+}
+
+#[test]
+fn deux_sources_ne_peuvent_pas_avoir_la_meme_adresse_de_flux() {
+    let db = Database::open_in_memory().unwrap();
+    db.insert_source(&source("https://exemple.fr/feed"), NOW)
+        .unwrap();
+
+    assert!(
+        db.insert_source(&source("https://exemple.fr/feed"), NOW)
+            .is_err()
+    );
+}
+
+#[test]
+fn le_passage_sur_une_source_note_la_date_et_l_erreur() {
+    let db = Database::open_in_memory().unwrap();
+    let id = db
+        .insert_source(&source("https://exemple.fr/feed"), NOW)
+        .unwrap();
+
+    db.record_fetch(id, NOW + 10, Some("délai dépassé"))
+        .unwrap();
+    let s = db.get_source(id).unwrap().unwrap();
+    assert_eq!(s.last_fetched_at, Some(NOW + 10));
+    assert_eq!(s.last_error.as_deref(), Some("délai dépassé"));
+
+    db.record_fetch(id, NOW + 20, None).unwrap();
+    let s = db.get_source(id).unwrap().unwrap();
+    assert_eq!(s.last_fetched_at, Some(NOW + 20));
+    assert_eq!(s.last_error, None, "un passage réussi efface l'erreur");
+}
+
+#[test]
+fn supprimer_une_source_supprime_ses_articles() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    db.insert_articles(a, &[article(Some("1"), None, "A1")], NOW)
+        .unwrap();
+    db.insert_articles(b, &[article(Some("1"), None, "B1")], NOW)
+        .unwrap();
+
+    assert!(db.delete_source(a).unwrap());
+
+    assert_eq!(db.count_articles(Some(a)).unwrap(), 0);
+    assert_eq!(db.count_articles(None).unwrap(), 1);
+    assert!(!db.delete_source(a).unwrap(), "déjà supprimée");
+}
+
+#[test]
+fn supprimer_une_categorie_laisse_ses_sources_sans_categorie() {
+    let db = Database::open_in_memory().unwrap();
+    db.conn
+        .execute("INSERT INTO categories (id, name) VALUES (1, 'IA')", [])
+        .unwrap();
+    let id = db
+        .insert_source(
+            &NewSource {
+                category_id: Some(1),
+                ..source("https://exemple.fr/feed")
+            },
+            NOW,
+        )
+        .unwrap();
+
+    db.conn
+        .execute("DELETE FROM categories WHERE id = 1", [])
+        .unwrap();
+
+    assert_eq!(db.get_source(id).unwrap().unwrap().category_id, None);
+}
+
+// --- Articles et doublons -------------------------------------------------
+
+#[test]
+fn la_cle_reconnait_un_article_par_son_identifiant_puis_son_adresse() {
+    assert_eq!(
+        dedup_key(&article(Some(" abc "), Some("https://x.fr/1"), "t")).as_deref(),
+        Some("guid:abc")
+    );
+    assert_eq!(
+        dedup_key(&article(Some("  "), Some("https://x.fr/1"), "t")).as_deref(),
+        Some("url:https://x.fr/1"),
+        "un identifiant vide compte comme absent"
+    );
+    assert_eq!(dedup_key(&article(None, None, "t")), None);
+    assert_ne!(
+        dedup_key(&article(Some("https://x.fr/1"), None, "t")),
+        dedup_key(&article(None, Some("https://x.fr/1"), "t")),
+        "un guid et une adresse identiques ne se confondent pas"
+    );
+}
+
+#[test]
+fn une_seconde_recuperation_ne_cree_aucun_doublon() {
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db
+        .insert_source(&source("https://exemple.fr/feed"), NOW)
+        .unwrap();
+    let lot = vec![
+        article(Some("g1"), Some("https://exemple.fr/1"), "Un"),
+        article(None, Some("https://exemple.fr/2"), "Deux"),
+        article(None, None, "Sans identité"),
+    ];
+
+    let premier = db.insert_articles(id, &lot, NOW).unwrap();
+    let second = db.insert_articles(id, &lot, NOW + 60).unwrap();
+
+    assert_eq!(
+        premier,
+        InsertReport {
+            inserted: 2,
+            already_known: 0,
+            without_identity: 1
+        }
+    );
+    assert_eq!(
+        second,
+        InsertReport {
+            inserted: 0,
+            already_known: 2,
+            without_identity: 1
+        }
+    );
+    assert_eq!(db.count_articles(Some(id)).unwrap(), 2);
+}
+
+#[test]
+fn un_article_deja_connu_garde_son_etat_lu_et_garde() {
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db
+        .insert_source(&source("https://exemple.fr/feed"), NOW)
+        .unwrap();
+    let lot = [article(Some("g1"), None, "Un")];
+    db.insert_articles(id, &lot, NOW).unwrap();
+    let art = db.list_articles(Some(id), 10).unwrap().remove(0);
+    db.set_read(art.id, true).unwrap();
+    db.set_kept(art.id, true).unwrap();
+
+    db.insert_articles(id, &lot, NOW + 60).unwrap();
+
+    let art = db.list_articles(Some(id), 10).unwrap().remove(0);
+    assert!(art.is_read && art.is_kept);
+    assert_eq!(art.received_at, NOW, "la date de réception d'origine reste");
+}
+
+#[test]
+fn le_meme_identifiant_dans_deux_sources_donne_deux_articles() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    let lot = [article(Some("1"), None, "Même guid")];
+
+    db.insert_articles(a, &lot, NOW).unwrap();
+    db.insert_articles(b, &lot, NOW).unwrap();
+
+    assert_eq!(db.count_articles(None).unwrap(), 2);
+}
+
+#[test]
+fn les_articles_sont_listes_du_plus_recent_au_plus_ancien() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    let dated = |guid: &str, at: Option<i64>| NewArticle {
+        published_at: at,
+        ..article(Some(guid), None, guid)
+    };
+    db.insert_articles(
+        a,
+        &[dated("ancien", Some(NOW - 300)), dated("sans-date", None)],
+        NOW,
+    )
+    .unwrap();
+    db.insert_articles(b, &[dated("recent", Some(NOW - 100))], NOW)
+        .unwrap();
+
+    let titres = |list: Vec<Article>| list.into_iter().map(|a| a.title).collect::<Vec<_>>();
+    assert_eq!(
+        titres(db.list_articles(None, 10).unwrap()),
+        ["sans-date", "recent", "ancien"]
+    );
+    assert_eq!(
+        titres(db.list_articles(Some(a), 10).unwrap()),
+        ["sans-date", "ancien"]
+    );
+    assert_eq!(titres(db.list_articles(None, 1).unwrap()), ["sans-date"]);
+}
+
+#[test]
+fn une_date_de_publication_future_est_ramenee_a_la_date_de_reception() {
+    assert_eq!(sort_at(Some(NOW + 86_400), NOW), NOW);
+    assert_eq!(sort_at(Some(NOW - 5), NOW), NOW - 5);
+    assert_eq!(sort_at(None, NOW), NOW);
+}
+
+#[test]
+fn les_listes_d_articles_utilisent_leurs_index() {
+    let db = Database::open_in_memory().unwrap();
+    let plan = |sql: &str| -> String {
+        let mut stmt = db
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        stmt.query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join(" | ")
+    };
+
+    let tous = plan("SELECT id FROM articles ORDER BY sort_at DESC, id DESC LIMIT 50");
+    let une =
+        plan("SELECT id FROM articles WHERE source_id = 1 ORDER BY sort_at DESC, id DESC LIMIT 50");
+
+    assert!(tous.contains("idx_articles_sort"), "{tous}");
+    assert!(une.contains("idx_articles_source_sort"), "{une}");
+    assert!(!tous.contains("TEMP B-TREE") && !une.contains("TEMP B-TREE"));
+}
+
+#[test]
+fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db
+        .insert_source(&source("https://exemple.fr/feed"), NOW)
+        .unwrap();
+    let piege = "'); DROP TABLE articles; --";
+
+    db.insert_articles(id, &[article(Some(piege), None, piege)], NOW)
+        .unwrap();
+
+    let art = db.list_articles(None, 1).unwrap().remove(0);
+    assert_eq!(art.title, piege);
+    assert_eq!(art.guid.as_deref(), Some(piege));
+    assert_eq!(table_names(&db.conn), ["articles", "categories", "sources"]);
+}
+
+// --- Fermeture brutale ----------------------------------------------------
+
+const CRASH_ENV: &str = "TAYORI_TEST_CRASH_DB";
+
+/// Lancé seulement par le test ci-dessous, dans un processus à part : écrit
+/// dans une transaction puis coupe le processus sans la valider.
+#[test]
+#[ignore = "lancé par la_base_survit_a_une_coupure_pendant_une_ecriture"]
+fn aide_coupure_pendant_une_ecriture() {
+    let Ok(path) = std::env::var(CRASH_ENV) else {
+        return;
+    };
+    let mut db = Database::open(Path::new(&path)).unwrap();
+    let tx = db.conn.transaction().unwrap();
+    for i in 0..5_000 {
+        tx.execute(
+            "INSERT INTO articles (source_id, dedup_key, title, received_at, sort_at)
+             VALUES (1, ?1, 'coupé', 0, 0)",
+            [format!("guid:coupe-{i}")],
+        )
+        .unwrap();
+    }
+    // Repère lu par le test parent : les écritures ont bien eu lieu.
+    println!("{CRASH_MARKER}");
+    std::process::abort();
+}
+
+const CRASH_MARKER: &str = "ECRITURES-FAITES-AVANT-COUPURE";
+
+#[test]
+fn la_base_survit_a_une_coupure_pendant_une_ecriture() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DB_FILE_NAME);
+    {
+        let mut db = Database::open(&path).unwrap();
+        let id = db
+            .insert_source(&source("https://exemple.fr/feed"), NOW)
+            .unwrap();
+        assert_eq!(id, 1);
+        db.insert_articles(id, &[article(Some("avant"), None, "Avant")], NOW)
+            .unwrap();
+    }
+
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "db::tests::aide_coupure_pendant_une_ecriture",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(CRASH_ENV, &path)
+        .output()
+        .unwrap();
+    assert!(
+        !output.status.success(),
+        "le processus d'aide doit être coupé"
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains(CRASH_MARKER),
+        "le processus d'aide doit avoir écrit avant d'être coupé"
+    );
+
+    let db = Database::open(&path).unwrap();
+    let integrity: String = db
+        .conn
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+    assert_eq!(
+        db.count_articles(None).unwrap(),
+        1,
+        "rien de la transaction interrompue n'a été gardé"
+    );
+}
