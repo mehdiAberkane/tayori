@@ -14,6 +14,8 @@ pub struct NewArticle {
     pub author: Option<String>,
     /// Date de publication annoncée par le flux (secondes Unix).
     pub published_at: Option<i64>,
+    /// Contenu HTML du flux, gardé brut : jamais affiché sans nettoyage.
+    pub content: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -100,8 +102,8 @@ impl Database {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO articles
                     (source_id, dedup_key, guid, url, title, summary, author,
-                     published_at, received_at, sort_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                     published_at, received_at, sort_at, content)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
                  ON CONFLICT (source_id, dedup_key) DO NOTHING",
             )?;
             for article in articles {
@@ -120,6 +122,7 @@ impl Database {
                     article.published_at,
                     received_at,
                     sort_at(article.published_at, received_at),
+                    article.content,
                 ])?;
                 if written == 0 {
                     report.already_known += 1;

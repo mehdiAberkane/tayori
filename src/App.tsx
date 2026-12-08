@@ -2,12 +2,20 @@ import { useCallback, useEffect, useState } from "react";
 import { AddSource } from "./components/AddSource";
 import { SourceList } from "./components/SourceList";
 import { getAppInfo, type AppInfo } from "./services/appInfo";
-import { errorMessage, listSources, type Source } from "./services/sources";
+import {
+  describeRefresh,
+  errorMessage,
+  listSources,
+  refreshAllSources,
+  type Source,
+} from "./services/sources";
 
 export default function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshStatus, setRefreshStatus] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     listSources()
@@ -17,6 +25,19 @@ export default function App() {
       })
       .catch((err) => setError(errorMessage(err)));
   }, []);
+
+  async function refreshAll() {
+    setRefreshing(true);
+    setRefreshStatus(null);
+    try {
+      setRefreshStatus(describeRefresh(await refreshAllSources()));
+    } catch (err) {
+      setRefreshStatus(errorMessage(err));
+    } finally {
+      setRefreshing(false);
+      refresh();
+    }
+  }
 
   useEffect(() => {
     getAppInfo()
@@ -36,9 +57,20 @@ export default function App() {
             </p>
           )}
         </header>
-        <h2 className="px-4 pt-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-          Sources
-        </h2>
+        <div className="flex items-center justify-between px-4 pt-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Sources</h2>
+          <button
+            type="button"
+            onClick={refreshAll}
+            disabled={refreshing || sources.length === 0}
+            className="rounded px-2 py-0.5 text-xs text-sky-600 hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-900"
+          >
+            {refreshing ? "Actualisation…" : "Tout actualiser"}
+          </button>
+        </div>
+        <p role="status" className="px-4 text-xs text-zinc-500">
+          {refreshStatus}
+        </p>
         <nav className="flex-1 overflow-y-auto" aria-label="Sources">
           {error ? (
             <p role="alert" className="p-4 text-sm text-red-600 dark:text-red-400">

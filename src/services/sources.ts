@@ -51,6 +51,40 @@ export function deleteSource(id: number): Promise<boolean> {
   return invoke<boolean>("delete_source", { id });
 }
 
+/** Résultat de l'actualisation d'une source. */
+export type SourceOutcome =
+  | { status: "updated"; newArticles: number }
+  | { status: "notModified" }
+  | { status: "postponed"; until: number }
+  | { status: "failed"; error: string }
+  | { status: "missing" };
+
+export type SourceReport = { sourceId: number } & SourceOutcome;
+
+export interface RefreshReport {
+  sources: SourceReport[];
+  newArticles: number;
+  failed: number;
+}
+
+/** Actualise toutes les sources (côté Rust, quelques-unes à la fois). */
+export function refreshAllSources(): Promise<RefreshReport> {
+  return invoke<RefreshReport>("refresh_all_sources");
+}
+
+export function refreshSource(id: number): Promise<SourceReport> {
+  return invoke<SourceReport>("refresh_source", { id });
+}
+
+/** Phrase courte qui résume une actualisation. */
+export function describeRefresh(report: RefreshReport): string {
+  const n = report.newArticles;
+  const articles = n === 0 ? "aucun nouvel article" : n === 1 ? "1 nouvel article" : `${n} nouveaux articles`;
+  if (report.failed === 0) return `Actualisé : ${articles}.`;
+  const errors = report.failed === 1 ? "1 source en erreur" : `${report.failed} sources en erreur`;
+  return `Actualisé : ${articles}, ${errors}.`;
+}
+
 /** Message lisible d'une erreur renvoyée par une commande. */
 export function errorMessage(err: unknown): string {
   if (typeof err === "string") return err;

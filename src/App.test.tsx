@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
@@ -18,6 +18,12 @@ vi.mock("@tauri-apps/api/core", () => ({
           createdAt: 0,
         },
       ];
+    if (cmd === "refresh_all_sources")
+      return {
+        sources: [{ sourceId: 1, status: "failed", error: "délai dépassé" }],
+        newArticles: 3,
+        failed: 1,
+      };
     throw new Error(`commande inattendue : ${cmd}`);
   }),
 }));
@@ -42,5 +48,14 @@ describe("App", () => {
     render(<App />);
     expect(await screen.findByText("Exemple")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Ajouter une source" })).toBeTruthy();
+  });
+
+  it("actualise toutes les sources et résume le résultat", async () => {
+    render(<App />);
+    await screen.findByText("Exemple");
+    fireEvent.click(screen.getByRole("button", { name: "Tout actualiser" }));
+    expect(
+      await screen.findByText("Actualisé : 3 nouveaux articles, 1 source en erreur."),
+    ).toBeTruthy();
   });
 });

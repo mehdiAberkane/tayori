@@ -9,6 +9,7 @@ use scraper::{Html, Selector};
 use serde::Serialize;
 use url::Url;
 
+use crate::db::NewArticle;
 use crate::net::{AddressPolicy, Fetch, NetError, check_url, parse_user_url};
 
 /// Taille maximale d'une page web lue pour y chercher des flux.
@@ -88,6 +89,11 @@ impl From<NetError> for DiscoverError {
 
 /// Texte brut, espaces regroupés, longueur bornée.
 pub(crate) fn clean_text(raw: &str) -> String {
+    clean_text_max(raw, MAX_TITLE_CHARS)
+}
+
+/// Comme `clean_text`, avec une longueur maximale choisie.
+pub(crate) fn clean_text_max(raw: &str, max_chars: usize) -> String {
     let text = if raw.contains('<') {
         // Texte visible seulement : le contenu des scripts et styles est écarté.
         let fragment = Html::parse_fragment(raw);
@@ -108,7 +114,7 @@ pub(crate) fn clean_text(raw: &str) -> String {
         raw.to_owned()
     };
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(MAX_TITLE_CHARS).collect()
+    collapsed.chars().take(max_chars).collect()
 }
 
 fn text_of(text: Option<&Text>) -> String {
@@ -257,3 +263,104 @@ pub async fn discover<F: Fetch>(
 
 #[cfg(test)]
 mod tests;
+
+// --- Articles d'un flux --------------------------------------------------------
+
+/// Nombre maximal d'articles gardés d'un même flux à chaque passage.
+pub const MAX_ENTRIES_PER_FEED: usize = 500;
+/// Longueur maximale du résumé en texte brut.
+pub const MAX_SUMMARY_CHARS: usize = 500;
+/// Taille maximale du contenu HTML gardé pour un article (octets).
+pub const MAX_CONTENT_BYTES: usize = 512 * 1024;
+
+/// Le flux n'a pas pu être lu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeedParseError;
+
+impl std::fmt::Display for FeedParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "le flux est illisible (ni RSS, ni Atom, ni JSON Feed valide)"
+        )
+    }
+}
+
+fn http_url(base: &Url, href: &str) -> Option<Url> {
+    base.join(href.trim())
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+}
+
+/// Coupe une chaîne à `max` octets au plus, sur une frontière de caractère.
+fn truncate_bytes(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        let mut cut = max;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
+    }
+    text
+}
+
+fn non_empty(text: String) -> Option<String> {
+    (!text.is_empty()).then_some(text)
+}
+
+/// Articles d'un flux, prêts à enregistrer. Les textes sont réduits à du texte
+/// brut ; le contenu HTML est gardé brut (borné), pour être nettoyé à l'affichage.
+pub fn parse_articles(body: &[u8], feed_url: &Url) -> Result<Vec<NewArticle>, FeedParseError> {
+    let feed = feed_rs::parser::parse(body).map_err(|_| FeedParseError)?;
+    Ok(feed
+        .entries
+        .into_iter()
+        .take(MAX_ENTRIES_PER_FEED)
+        .map(|entry| {
+            let link = entry
+                .links
+                .iter()
+                .filter(|l| l.rel.as_deref().is_none_or(|r| r == "alternate"))
+                .chain(entry.links.iter())
+                .find_map(|l| http_url(feed_url, &l.href))
+                // RSS : un guid qui est une adresse sert de lien.
+                .or_else(|| {
+                    Url::parse(entry.id.trim())
+                        .ok()
+                        .filter(|u| matches!(u.scheme(), "http" | "https"))
+                });
+            let summary_raw = entry
+                .summary
+                .as_ref()
+                .map(|t| t.content.as_str())
+                .or_else(|| entry.content.as_ref().and_then(|c| c.body.as_deref()));
+            let content = entry
+                .content
+                .as_ref()
+                .and_then(|c| c.body.clone())
+                .or_else(|| entry.summary.as_ref().map(|t| t.content.clone()))
+                .map(|c| truncate_bytes(c, MAX_CONTENT_BYTES))
+                .and_then(non_empty);
+            NewArticle {
+                guid: non_empty(entry.id.trim().to_owned()),
+                url: link.map(String::from),
+                title: text_of(entry.title.as_ref()),
+                summary: summary_raw
+                    .map(|s| clean_text_max(s, MAX_SUMMARY_CHARS))
+                    .and_then(non_empty),
+                author: entry
+                    .authors
+                    .first()
+                    .and_then(|a| a.name.as_deref())
+                    .map(clean_text)
+                    .and_then(non_empty),
+                published_at: entry
+                    .published
+                    .as_ref()
+                    .or(entry.updated.as_ref())
+                    .map(|d| d.timestamp().as_second()),
+                content,
+            }
+        })
+        .collect())
+}

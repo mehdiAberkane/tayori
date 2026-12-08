@@ -2,6 +2,7 @@ pub mod commands;
 pub mod db;
 pub mod feeds;
 pub mod net;
+pub mod refresh;
 
 use std::sync::Mutex;
 
@@ -46,6 +47,8 @@ pub fn run() {
             commands::list_sources,
             commands::rename_source,
             commands::delete_source,
+            commands::refresh_all_sources,
+            commands::refresh_source,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Tayori");

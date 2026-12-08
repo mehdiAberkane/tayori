@@ -16,7 +16,7 @@ use rusqlite::Connection;
 
 pub use articles::{Article, InsertReport, NewArticle};
 pub use migrations::SCHEMA_VERSION;
-pub use sources::{NewSource, Source};
+pub use sources::{FetchState, NewSource, Source};
 
 /// Nom du fichier de la base dans le dossier de données de l'application.
 pub const DB_FILE_NAME: &str = "tayori.db";

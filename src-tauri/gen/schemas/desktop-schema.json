@@ -153,6 +153,18 @@
           "markdownDescription": "Enables the list_sources command without any pre-configured scope."
         },
         {
+          "description": "Enables the refresh_all_sources command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-all-sources",
+          "markdownDescription": "Enables the refresh_all_sources command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the refresh_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-source",
+          "markdownDescription": "Enables the refresh_source command without any pre-configured scope."
+        },
+        {
           "description": "Enables the rename_source command without any pre-configured scope.",
           "type": "string",
           "const": "allow-rename-source",
@@ -187,6 +199,18 @@
           "type": "string",
           "const": "deny-list-sources",
           "markdownDescription": "Denies the list_sources command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_all_sources command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-all-sources",
+          "markdownDescription": "Denies the refresh_all_sources command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-source",
+          "markdownDescription": "Denies the refresh_source command without any pre-configured scope."
         },
         {
           "description": "Denies the rename_source command without any pre-configured scope.",
