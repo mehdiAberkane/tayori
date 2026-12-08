@@ -1,0 +1,109 @@
+//! Base SQLite locale : sources suivies et leurs articles.
+//!
+//! Toutes les requêtes sont préparées avec des paramètres liés ; aucune n'est
+//! construite par concaténation. Les écritures groupées passent par une
+//! transaction, pour que la base reste cohérente même si l'application est
+//! coupée en pleine écriture.
+
+mod articles;
+mod migrations;
+mod sources;
+
+use std::fmt;
+use std::path::Path;
+
+use rusqlite::Connection;
+
+pub use articles::{Article, InsertReport, NewArticle};
+pub use migrations::SCHEMA_VERSION;
+pub use sources::{NewSource, Source};
+
+/// Nom du fichier de la base dans le dossier de données de l'application.
+pub const DB_FILE_NAME: &str = "tayori.db";
+
+#[derive(Debug)]
+pub enum DbError {
+    Sqlite(rusqlite::Error),
+    Io(std::io::Error),
+    /// La base a été écrite par une version plus récente de l'application.
+    SchemaTooNew {
+        found: u32,
+        supported: u32,
+    },
+}
+
+impl fmt::Display for DbError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DbError::Sqlite(e) => write!(f, "erreur SQLite : {e}"),
+            DbError::Io(e) => write!(f, "erreur d'accès au fichier de la base : {e}"),
+            DbError::SchemaTooNew { found, supported } => write!(
+                f,
+                "la base est en version {found}, cette version de Tayori ne connaît que la version {supported} : mettez l'application à jour"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for DbError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            DbError::Sqlite(e) => Some(e),
+            DbError::Io(e) => Some(e),
+            DbError::SchemaTooNew { .. } => None,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for DbError {
+    fn from(e: rusqlite::Error) -> Self {
+        DbError::Sqlite(e)
+    }
+}
+
+impl From<std::io::Error> for DbError {
+    fn from(e: std::io::Error) -> Self {
+        DbError::Io(e)
+    }
+}
+
+pub type DbResult<T> = Result<T, DbError>;
+
+pub struct Database {
+    conn: Connection,
+}
+
+impl Database {
+    /// Ouvre (ou crée) la base au chemin donné, puis applique les migrations.
+    pub fn open(path: &Path) -> DbResult<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(path)?;
+        // WAL : une écriture interrompue ne corrompt pas la base, et la lecture
+        // n'est pas bloquée pendant une actualisation.
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        Self::init(conn)
+    }
+
+    /// Base en mémoire, pour les tests.
+    pub fn open_in_memory() -> DbResult<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(mut conn: Connection) -> DbResult<Self> {
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
+        Ok(Self { conn })
+    }
+
+    /// Numéro de version du schéma de la base ouverte.
+    pub fn schema_version(&self) -> DbResult<u32> {
+        migrations::current_version(&self.conn)
+    }
+}
+
+#[cfg(test)]
+mod tests;

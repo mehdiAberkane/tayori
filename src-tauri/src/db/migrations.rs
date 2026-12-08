@@ -1,0 +1,78 @@
+//! Migrations du schéma, numérotées par `PRAGMA user_version`.
+//!
+//! Chaque migration s'applique dans sa propre transaction, avec la mise à jour
+//! du numéro de version : une migration interrompue n'est jamais à moitié faite.
+//! On n'écrit jamais une migration déjà publiée : on en ajoute une nouvelle.
+
+use rusqlite::Connection;
+
+use super::{DbError, DbResult};
+
+/// Migrations dans l'ordre : l'élément `i` fait passer la base de la version `i`
+/// à la version `i + 1`.
+pub(super) const MIGRATIONS: &[&str] = &[
+    // Version 1 : catégories, sources et articles.
+    r#"
+    CREATE TABLE categories (
+        id    INTEGER PRIMARY KEY,
+        name  TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+        color TEXT
+    );
+
+    CREATE TABLE sources (
+        id              INTEGER PRIMARY KEY,
+        feed_url        TEXT    NOT NULL UNIQUE,
+        site_url        TEXT,
+        title           TEXT    NOT NULL,
+        category_id     INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+        last_fetched_at INTEGER,
+        last_error      TEXT,
+        created_at      INTEGER NOT NULL
+    );
+
+    CREATE INDEX idx_sources_category ON sources(category_id);
+
+    CREATE TABLE articles (
+        id           INTEGER PRIMARY KEY,
+        source_id    INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+        dedup_key    TEXT    NOT NULL,
+        guid         TEXT,
+        url          TEXT,
+        title        TEXT    NOT NULL,
+        summary      TEXT,
+        author       TEXT,
+        published_at INTEGER,
+        received_at  INTEGER NOT NULL,
+        sort_at      INTEGER NOT NULL,
+        is_read      INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
+        is_kept      INTEGER NOT NULL DEFAULT 0 CHECK (is_kept IN (0, 1)),
+        UNIQUE (source_id, dedup_key)
+    );
+
+    CREATE INDEX idx_articles_sort ON articles(sort_at DESC, id DESC);
+    CREATE INDEX idx_articles_source_sort ON articles(source_id, sort_at DESC, id DESC);
+    "#,
+];
+
+/// Version du schéma que cette version de l'application sait lire.
+pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
+
+pub(super) fn current_version(conn: &Connection) -> DbResult<u32> {
+    Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
+}
+
+/// Amène la base à la dernière version de `migrations`.
+pub(super) fn migrate(conn: &mut Connection, migrations: &[&str]) -> DbResult<()> {
+    let supported = migrations.len() as u32;
+    let found = current_version(conn)?;
+    if found > supported {
+        return Err(DbError::SchemaTooNew { found, supported });
+    }
+    for (index, sql) in migrations.iter().enumerate().skip(found as usize) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", index as u32 + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
