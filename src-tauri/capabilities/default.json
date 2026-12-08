@@ -40,6 +40,8 @@
     "allow-export-opml",
     "allow-export-backup",
     "allow-pick-backup",
-    "allow-confirm-restore"
+    "allow-confirm-restore",
+    "allow-check-update",
+    "allow-install-update"
   ]
 }
