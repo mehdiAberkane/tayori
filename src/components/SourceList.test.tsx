@@ -1,0 +1,88 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { SourceList } from "./SourceList";
+import type { Source } from "../services/sources";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const invokeMock = vi.mocked(invoke);
+
+const source: Source = {
+  id: 3,
+  feedUrl: "https://exemple.fr/feed",
+  siteUrl: null,
+  title: "Exemple",
+  categoryId: null,
+  lastFetchedAt: null,
+  lastError: null,
+  createdAt: 0,
+};
+
+describe("SourceList", () => {
+  afterEach(() => {
+    cleanup();
+    invokeMock.mockReset();
+  });
+
+  it("affiche un état vide", () => {
+    render(<SourceList sources={[]} onChanged={vi.fn()} />);
+    expect(screen.getByText("Aucune source pour l'instant.")).toBeTruthy();
+  });
+
+  it("affiche le nom et le site de chaque source", () => {
+    render(<SourceList sources={[source]} onChanged={vi.fn()} />);
+    expect(screen.getByText("Exemple")).toBeTruthy();
+    expect(screen.getByText("exemple.fr")).toBeTruthy();
+  });
+
+  it("renomme une source", async () => {
+    const onChanged = vi.fn();
+    invokeMock.mockResolvedValue({ ...source, title: "Nouveau" });
+    render(<SourceList sources={[source]} onChanged={onChanged} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Renommer Exemple" }));
+    fireEvent.change(screen.getByLabelText("Nouveau nom"), { target: { value: "Nouveau" } });
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledWith("rename_source", { id: 3, title: "Nouveau" });
+  });
+
+  it("ne supprime qu'après confirmation", async () => {
+    const onChanged = vi.fn();
+    invokeMock.mockResolvedValue(true);
+    render(<SourceList sources={[source]} onChanged={onChanged} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Supprimer Exemple" }));
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Supprimer « Exemple » et tous ses articles ?")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmer la suppression" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledWith("delete_source", { id: 3 });
+  });
+
+  it("annuler la suppression ne supprime rien", () => {
+    render(<SourceList sources={[source]} onChanged={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Supprimer Exemple" }));
+    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Exemple")).toBeTruthy();
+  });
+
+  it("affiche l'erreur d'un renommage refusé", async () => {
+    invokeMock.mockRejectedValue("le nom de la source ne peut pas être vide");
+    render(<SourceList sources={[source]} onChanged={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Renommer Exemple" }));
+    fireEvent.change(screen.getByLabelText("Nouveau nom"), { target: { value: " " } });
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "le nom de la source ne peut pas être vide",
+    );
+  });
+});

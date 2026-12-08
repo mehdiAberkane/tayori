@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rename-source"
+description = "Enables the rename_source command without any pre-configured scope."
+commands.allow = ["rename_source"]
+
+[[permission]]
+identifier = "deny-rename-source"
+description = "Denies the rename_source command without any pre-configured scope."
+commands.deny = ["rename_source"]

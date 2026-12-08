@@ -146,10 +146,40 @@ fn deux_sources_ne_peuvent_pas_avoir_la_meme_adresse_de_flux() {
     db.insert_source(&source("https://exemple.fr/feed"), NOW)
         .unwrap();
 
-    assert!(
-        db.insert_source(&source("https://exemple.fr/feed"), NOW)
-            .is_err()
-    );
+    assert!(matches!(
+        db.insert_source(&source("https://exemple.fr/feed"), NOW),
+        Err(DbError::SourceAlreadyExists)
+    ));
+}
+
+#[test]
+fn une_categorie_inconnue_n_est_pas_prise_pour_un_doublon() {
+    let db = Database::open_in_memory().unwrap();
+
+    let err = db
+        .insert_source(
+            &NewSource {
+                category_id: Some(42),
+                ..source("https://exemple.fr/feed")
+            },
+            NOW,
+        )
+        .unwrap_err();
+
+    assert!(matches!(err, DbError::Sqlite(_)), "{err}");
+}
+
+#[test]
+fn une_source_peut_etre_renommee() {
+    let db = Database::open_in_memory().unwrap();
+    let id = db
+        .insert_source(&source("https://exemple.fr/feed"), NOW)
+        .unwrap();
+
+    assert!(db.rename_source(id, "Nouveau nom").unwrap());
+
+    assert_eq!(db.get_source(id).unwrap().unwrap().title, "Nouveau nom");
+    assert!(!db.rename_source(id + 1, "x").unwrap(), "source inconnue");
 }
 
 #[test]

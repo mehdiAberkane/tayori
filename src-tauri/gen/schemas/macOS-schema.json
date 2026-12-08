@@ -123,16 +123,76 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the add_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-source",
+          "markdownDescription": "Enables the add_source command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-source",
+          "markdownDescription": "Enables the delete_source command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the discover_feeds command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-discover-feeds",
+          "markdownDescription": "Enables the discover_feeds command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_app_info command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-app-info",
           "markdownDescription": "Enables the get_app_info command without any pre-configured scope."
         },
         {
+          "description": "Enables the list_sources command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-sources",
+          "markdownDescription": "Enables the list_sources command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the rename_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-rename-source",
+          "markdownDescription": "Enables the rename_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-source",
+          "markdownDescription": "Denies the add_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-source",
+          "markdownDescription": "Denies the delete_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the discover_feeds command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-discover-feeds",
+          "markdownDescription": "Denies the discover_feeds command without any pre-configured scope."
+        },
+        {
           "description": "Denies the get_app_info command without any pre-configured scope.",
           "type": "string",
           "const": "deny-get-app-info",
           "markdownDescription": "Denies the get_app_info command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_sources command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-sources",
+          "markdownDescription": "Denies the list_sources command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the rename_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-rename-source",
+          "markdownDescription": "Denies the rename_source command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

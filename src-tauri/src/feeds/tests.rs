@@ -1,0 +1,363 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use url::Url;
+
+use super::*;
+use crate::net::Fetched;
+
+const POLICY: AddressPolicy = AddressPolicy {
+    allow_loopback: false,
+};
+
+const RSS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <title>Blog &amp; Cie</title>
+  <link>https://exemple.fr/</link>
+  <item><title>Ancien</title><guid>1</guid><pubDate>Mon, 01 Dec 2026 08:00:00 GMT</pubDate></item>
+  <item><title>Le plus récent</title><guid>3</guid><pubDate>Fri, 05 Dec 2026 08:00:00 GMT</pubDate></item>
+  <item><title><![CDATA[<b>Moyen</b> <script>alert(1)</script>]]></title><guid>2</guid><pubDate>Wed, 03 Dec 2026 08:00:00 GMT</pubDate></item>
+  <item><title>Très ancien</title><guid>0</guid><pubDate>Sat, 01 Nov 2026 08:00:00 GMT</pubDate></item>
+</channel></rss>"#;
+
+const ATOM: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Actus Atom</title>
+  <link href="https://atom.exemple.fr/" rel="alternate"/>
+  <link href="https://atom.exemple.fr/atom.xml" rel="self"/>
+  <id>urn:atom</id><updated>2026-12-05T08:00:00Z</updated>
+  <entry><title>Entrée</title><id>urn:1</id><updated>2026-12-05T08:00:00Z</updated></entry>
+</feed>"#;
+
+const JSON_FEED: &str = r#"{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Flux JSON",
+  "home_page_url": "https://json.exemple.fr/",
+  "items": [{"id": "1", "title": "Article JSON", "date_published": "2026-12-04T10:00:00Z"}]
+}"#;
+
+const PAGE_UN_FLUX: &str = r#"<!doctype html><html><head>
+  <title>Site</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="alternate" type="application/rss+xml" title="RSS" href="/flux.rss">
+</head><body>Bonjour</body></html>"#;
+
+const PAGE_PLUSIEURS: &str = r#"<html><head>
+  <link rel="alternate" type="application/rss+xml" href="https://exemple.fr/flux.rss">
+  <link rel="ALTERNATE" type="Application/Atom+XML" href="atom.xml">
+  <link rel="alternate" type="application/rss+xml" href="/flux.rss">
+  <link rel="alternate" type="text/html" hreflang="en" href="/en/">
+  <link rel="alternate" type="application/rss+xml" href="javascript:alert(1)">
+</head></html>"#;
+
+const PAGE_SANS_FLUX: &str =
+    "<html><head><title>Rien</title></head><body>Pas de flux</body></html>";
+
+fn url(s: &str) -> Url {
+    Url::parse(s).unwrap()
+}
+
+/// Faux réseau : chaque adresse connue rend un contenu ; les autres, une 404.
+/// Garde la liste des adresses demandées.
+#[derive(Default)]
+struct FakeNet {
+    pages: HashMap<String, (String, String)>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl FakeNet {
+    fn with(mut self, asked_url: &str, body: &str) -> Self {
+        self.pages.insert(
+            asked_url.to_owned(),
+            (asked_url.to_owned(), body.to_owned()),
+        );
+        self
+    }
+
+    /// L'adresse demandée redirige vers `final_url`.
+    fn redirect(mut self, asked_url: &str, final_url: &str, body: &str) -> Self {
+        self.pages.insert(
+            asked_url.to_owned(),
+            (final_url.to_owned(), body.to_owned()),
+        );
+        self
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl Fetch for FakeNet {
+    async fn fetch(&self, u: &Url, max_bytes: usize) -> Result<Fetched, NetError> {
+        self.asked.lock().unwrap().push(u.to_string());
+        let (final_url, body) = self
+            .pages
+            .get(u.as_str())
+            .ok_or(NetError::HttpStatus(404))?;
+        if body.len() > max_bytes {
+            return Err(NetError::TooLarge { max_bytes });
+        }
+        Ok(Fetched {
+            url: url(final_url),
+            content_type: None,
+            body: body.as_bytes().to_vec(),
+        })
+    }
+}
+
+// --- Analyse d'un flux --------------------------------------------------------
+
+#[test]
+fn l_apercu_d_un_flux_rss_donne_son_titre_et_ses_trois_derniers_articles() {
+    let p = parse_preview(RSS.as_bytes(), &url("https://exemple.fr/feed")).unwrap();
+
+    assert_eq!(p.title, "Blog & Cie");
+    assert_eq!(p.site_url.as_deref(), Some("https://exemple.fr/"));
+    let titres: Vec<_> = p.items.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(titres, ["Le plus récent", "Moyen", "Ancien"]);
+    assert!(p.items[0].published_at.is_some());
+}
+
+#[test]
+fn le_html_d_un_titre_de_flux_est_reduit_a_du_texte() {
+    let p = parse_preview(RSS.as_bytes(), &url("https://exemple.fr/feed")).unwrap();
+    let moyen = &p.items[1].title;
+    assert!(!moyen.contains('<'), "{moyen}");
+    assert!(moyen.starts_with("Moyen"));
+}
+
+#[test]
+fn les_flux_atom_et_json_sont_reconnus() {
+    let atom = parse_preview(ATOM.as_bytes(), &url("https://atom.exemple.fr/atom.xml")).unwrap();
+    assert_eq!(atom.title, "Actus Atom");
+    assert_eq!(atom.site_url.as_deref(), Some("https://atom.exemple.fr/"));
+    assert_eq!(atom.items[0].title, "Entrée");
+
+    let json = parse_preview(
+        JSON_FEED.as_bytes(),
+        &url("https://json.exemple.fr/feed.json"),
+    )
+    .unwrap();
+    assert_eq!(json.title, "Flux JSON");
+    assert_eq!(json.items[0].title, "Article JSON");
+}
+
+#[test]
+fn une_page_html_ou_un_flux_mal_forme_n_est_pas_un_flux() {
+    let u = url("https://exemple.fr/");
+    assert_eq!(parse_preview(PAGE_UN_FLUX.as_bytes(), &u), None);
+    assert_eq!(parse_preview(b"<rss><channel><title>coup", &u), None);
+    assert_eq!(parse_preview(b"", &u), None);
+}
+
+#[test]
+fn les_entites_externes_ne_sont_pas_chargees() {
+    let xxe = r#"<?xml version="1.0"?>
+<!DOCTYPE rss [<!ENTITY secret SYSTEM "file:///etc/passwd">]>
+<rss version="2.0"><channel><title>&secret;</title>
+<item><title>a</title><guid>1</guid></item></channel></rss>"#;
+    if let Some(p) = parse_preview(xxe.as_bytes(), &url("https://exemple.fr/feed")) {
+        assert!(
+            !p.title.contains("root:"),
+            "contenu de fichier local lu : {}",
+            p.title
+        );
+    }
+}
+
+#[test]
+fn un_flux_sans_titre_prend_le_nom_du_site() {
+    let rss = r#"<rss version="2.0"><channel><item><title>a</title><guid>1</guid></item></channel></rss>"#;
+    let p = parse_preview(rss.as_bytes(), &url("https://sans-titre.fr/rss")).unwrap();
+    assert_eq!(p.title, "sans-titre.fr");
+}
+
+#[test]
+fn le_texte_nettoye_regroupe_les_espaces_et_est_borne() {
+    assert_eq!(clean_text("  a \n\t b  "), "a b");
+    assert_eq!(clean_text("<p>Un <em>titre</em></p>"), "Un titre");
+    assert_eq!(clean_text(&"x".repeat(1000)).chars().count(), 300);
+}
+
+// --- Liens déclarés par une page ---------------------------------------------
+
+#[test]
+fn une_page_declare_un_flux() {
+    let liens = find_feed_links(PAGE_UN_FLUX, &url("https://exemple.fr/blog/"));
+    assert_eq!(liens, vec![url("https://exemple.fr/flux.rss")]);
+}
+
+#[test]
+fn une_page_declare_plusieurs_flux_sans_doublon_ni_lien_dangereux() {
+    let liens = find_feed_links(PAGE_PLUSIEURS, &url("https://exemple.fr/blog/"));
+    assert_eq!(
+        liens,
+        vec![
+            url("https://exemple.fr/flux.rss"),
+            url("https://exemple.fr/blog/atom.xml"),
+        ]
+    );
+}
+
+#[test]
+fn la_balise_base_de_la_page_est_respectee() {
+    let html = r#"<html><head><base href="https://cdn.exemple.fr/sous/">
+      <link rel="alternate" type="application/atom+xml" href="atom.xml"></head></html>"#;
+    assert_eq!(
+        find_feed_links(html, &url("https://exemple.fr/")),
+        vec![url("https://cdn.exemple.fr/sous/atom.xml")]
+    );
+}
+
+#[test]
+fn une_page_sans_flux_ne_declare_rien() {
+    assert!(find_feed_links(PAGE_SANS_FLUX, &url("https://exemple.fr/")).is_empty());
+}
+
+// --- Détection complète -------------------------------------------------------
+
+#[tokio::test]
+async fn l_adresse_d_un_flux_donne_directement_son_apercu() {
+    let net = FakeNet::default().with("https://exemple.fr/feed", RSS);
+
+    let r = discover(&net, "exemple.fr/feed", POLICY).await.unwrap();
+
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].feed_url, "https://exemple.fr/feed");
+    assert_eq!(net.asked(), ["https://exemple.fr/feed"]);
+}
+
+#[tokio::test]
+async fn l_adresse_d_un_site_trouve_le_flux_declare() {
+    let net = FakeNet::default()
+        .with("https://exemple.fr/", PAGE_UN_FLUX)
+        .with("https://exemple.fr/flux.rss", RSS);
+
+    let r = discover(&net, "https://exemple.fr", POLICY).await.unwrap();
+
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].feed_url, "https://exemple.fr/flux.rss");
+    assert_eq!(r[0].title, "Blog & Cie");
+}
+
+#[tokio::test]
+async fn plusieurs_flux_declares_sont_tous_proposes() {
+    let net = FakeNet::default()
+        .with("https://exemple.fr/blog/", PAGE_PLUSIEURS)
+        .with("https://exemple.fr/flux.rss", RSS)
+        .with("https://exemple.fr/blog/atom.xml", ATOM);
+
+    let r = discover(&net, "https://exemple.fr/blog/", POLICY)
+        .await
+        .unwrap();
+
+    let titres: Vec<_> = r.iter().map(|p| p.title.as_str()).collect();
+    assert_eq!(titres, ["Blog & Cie", "Actus Atom"]);
+}
+
+#[tokio::test]
+async fn sans_flux_declare_les_emplacements_courants_sont_essayes() {
+    let net = FakeNet::default()
+        .with("https://exemple.fr/blog/", PAGE_SANS_FLUX)
+        .with("https://exemple.fr/atom.xml", ATOM);
+
+    let r = discover(&net, "https://exemple.fr/blog/", POLICY)
+        .await
+        .unwrap();
+
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].feed_url, "https://exemple.fr/atom.xml");
+    assert!(net.asked().contains(&"https://exemple.fr/feed".to_owned()));
+}
+
+#[tokio::test]
+async fn sans_aucun_flux_une_erreur_claire_est_rendue() {
+    let net = FakeNet::default().with("https://exemple.fr/", PAGE_SANS_FLUX);
+
+    assert_eq!(
+        discover(&net, "https://exemple.fr/", POLICY).await,
+        Err(DiscoverError::NoFeedFound)
+    );
+}
+
+#[tokio::test]
+async fn les_liens_relatifs_suivent_l_adresse_finale_apres_redirection() {
+    let net = FakeNet::default()
+        .redirect(
+            "https://exemple.fr/",
+            "https://www.exemple.fr/",
+            PAGE_UN_FLUX,
+        )
+        .with("https://www.exemple.fr/flux.rss", RSS);
+
+    let r = discover(&net, "https://exemple.fr/", POLICY).await.unwrap();
+
+    assert_eq!(r[0].feed_url, "https://www.exemple.fr/flux.rss");
+}
+
+#[tokio::test]
+async fn une_adresse_interne_saisie_est_refusee_sans_requete() {
+    let net = FakeNet::default();
+
+    for interne in [
+        "http://localhost:8080/feed",
+        "http://192.168.1.1/",
+        "http://[::1]/",
+    ] {
+        assert!(
+            matches!(
+                discover(&net, interne, POLICY).await,
+                Err(DiscoverError::Net(NetError::BlockedAddress(_)))
+            ),
+            "{interne}"
+        );
+    }
+    assert!(net.asked().is_empty(), "aucune requête envoyée");
+}
+
+#[tokio::test]
+async fn un_flux_declare_vers_une_adresse_interne_n_est_jamais_visite() {
+    let page = r#"<html><head>
+      <link rel="alternate" type="application/rss+xml" href="http://10.0.0.1/feed">
+      <link rel="alternate" type="application/rss+xml" href="http://localhost/feed">
+      <link rel="alternate" type="application/rss+xml" href="https://exemple.fr/flux.rss">
+    </head></html>"#;
+    let net = FakeNet::default()
+        .with("https://exemple.fr/", page)
+        .with("https://exemple.fr/flux.rss", RSS);
+
+    let r = discover(&net, "https://exemple.fr/", POLICY).await.unwrap();
+
+    assert_eq!(r.len(), 1);
+    assert_eq!(
+        net.asked(),
+        ["https://exemple.fr/", "https://exemple.fr/flux.rss"]
+    );
+}
+
+#[tokio::test]
+async fn un_flux_enorme_est_ignore() {
+    let enorme = format!(
+        "<rss version=\"2.0\"><channel><title>{}</title></channel></rss>",
+        "x".repeat(MAX_FEED_BYTES)
+    );
+    let page = r#"<html><head><link rel="alternate" type="application/rss+xml" href="/gros.rss"></head></html>"#;
+    let net = FakeNet::default()
+        .with("https://exemple.fr/", page)
+        .with("https://exemple.fr/gros.rss", &enorme);
+
+    assert_eq!(
+        discover(&net, "https://exemple.fr/", POLICY).await,
+        Err(DiscoverError::NoFeedFound)
+    );
+}
+
+#[test]
+fn le_nettoyage_ne_coupe_pas_les_mots_et_ecarte_scripts_et_styles() {
+    assert_eq!(clean_text("<b>Mo</b>yen"), "Moyen");
+    assert_eq!(
+        clean_text("A<script>alert(1)</script>B<style>p{}</style>C"),
+        "ABC"
+    );
+}

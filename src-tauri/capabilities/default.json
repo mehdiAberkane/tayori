@@ -2,9 +2,16 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capacité minimale de la fenêtre principale : seules les commandes listées sont autorisées.",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
-    "allow-get-app-info"
+    "allow-get-app-info",
+    "allow-discover-feeds",
+    "allow-add-source",
+    "allow-list-sources",
+    "allow-rename-source",
+    "allow-delete-source"
   ]
 }
