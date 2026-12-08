@@ -21,6 +21,10 @@ fn main() {
         "set_category_color",
         "delete_category",
         "set_source_category",
+        "get_settings",
+        "update_settings",
+        "set_source_interval",
+        "set_online",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

@@ -63,6 +63,24 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r#"
     CREATE INDEX idx_articles_unread ON articles(source_id) WHERE is_read = 0;
     "#,
+    // Version 4 : actualisation automatique (intervalle par source, échecs
+    // consécutifs), réglages, et trace des articles nettoyés.
+    r#"
+    ALTER TABLE sources ADD COLUMN refresh_interval_minutes INTEGER;
+    ALTER TABLE sources ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0;
+
+    CREATE TABLE settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) WITHOUT ROWID;
+
+    CREATE TABLE purged_articles (
+        source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+        dedup_key TEXT    NOT NULL,
+        purged_at INTEGER NOT NULL,
+        PRIMARY KEY (source_id, dedup_key)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

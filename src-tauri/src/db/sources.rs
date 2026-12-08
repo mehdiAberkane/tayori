@@ -24,6 +24,10 @@ pub struct Source {
     pub last_fetched_at: Option<i64>,
     pub last_error: Option<String>,
     pub created_at: i64,
+    /// Intervalle d'actualisation propre à la source, en minutes.
+    pub refresh_interval_minutes: Option<i64>,
+    /// Échecs d'affilée ; remis à zéro au premier succès.
+    pub consecutive_failures: i64,
 }
 
 /// Adresse du flux et validateurs de la dernière réponse.
@@ -37,7 +41,8 @@ pub struct FetchState {
 }
 
 const SOURCE_COLUMNS: &str =
-    "id, feed_url, site_url, title, category_id, last_fetched_at, last_error, created_at";
+    "id, feed_url, site_url, title, category_id, last_fetched_at, last_error, created_at,
+     refresh_interval_minutes, consecutive_failures";
 
 fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
     Ok(Source {
@@ -49,6 +54,8 @@ fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
         last_fetched_at: row.get(5)?,
         last_error: row.get(6)?,
         created_at: row.get(7)?,
+        refresh_interval_minutes: row.get(8)?,
+        consecutive_failures: row.get(9)?,
     })
 }
 
@@ -152,7 +159,8 @@ impl Database {
                 .conn
                 .prepare_cached(
                     "UPDATE sources SET last_fetched_at = ?2, last_error = NULL,
-                        retry_after_until = NULL, etag = ?3, last_modified = ?4
+                        retry_after_until = NULL, consecutive_failures = 0,
+                        etag = ?3, last_modified = ?4
                      WHERE id = ?1",
                 )?
                 .execute(params![source_id, at, etag, last_modified])?,
@@ -160,7 +168,7 @@ impl Database {
                 .conn
                 .prepare_cached(
                     "UPDATE sources SET last_fetched_at = ?2, last_error = NULL,
-                        retry_after_until = NULL
+                        retry_after_until = NULL, consecutive_failures = 0
                      WHERE id = ?1",
                 )?
                 .execute(params![source_id, at])?,
@@ -180,7 +188,7 @@ impl Database {
         self.conn
             .prepare_cached(
                 "UPDATE sources SET last_fetched_at = ?2, last_error = ?3,
-                    retry_after_until = ?4
+                    retry_after_until = ?4, consecutive_failures = consecutive_failures + 1
                  WHERE id = ?1",
             )?
             .execute(params![source_id, at, error, retry_after_until])?;

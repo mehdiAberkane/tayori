@@ -9,11 +9,14 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+use crate::db::Settings;
 use crate::db::{
     Article, ArticleQuery, ArticleScope, Category, Database, NewSource, Source, UnreadCounts,
 };
 use crate::feeds::{self, FeedPreview, clean_text};
 use crate::net::{AddressPolicy, Fetcher, check_url};
+use crate::refresh::schedule::{MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES};
+use crate::refresh::scheduler::Scheduler;
 use crate::refresh::{self, RefreshReport, SourceReport};
 
 /// Base partagée par les commandes ; une seule connexion, protégée par un verrou.
@@ -22,12 +25,18 @@ pub struct AppDb(pub Mutex<Database>);
 /// Client réseau partagé.
 pub struct AppNet(pub Fetcher);
 
+/// Actualisation en arrière-plan.
+pub struct AppScheduler(pub std::sync::Arc<Scheduler>);
+
+/// Durée de conservation maximale réglable pour les articles lus, en jours.
+pub const MAX_KEEP_READ_DAYS: u32 = 3650;
+
 /// Longueur maximale d'un nom de source.
 pub const MAX_SOURCE_TITLE_CHARS: usize = 200;
 /// Longueur maximale d'une adresse acceptée.
 const MAX_URL_CHARS: usize = 2048;
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs().try_into().unwrap_or(i64::MAX))
@@ -331,8 +340,10 @@ pub fn set_source_category(
 pub async fn refresh_all_sources(
     db: State<'_, AppDb>,
     net: State<'_, AppNet>,
+    scheduler: State<'_, AppScheduler>,
 ) -> Result<RefreshReport, String> {
     let fetcher = net.0.clone();
+    let _pass = scheduler.0.lock_pass().await;
     refresh::refresh_all(&fetcher, &db.0, now()).await
 }
 
@@ -341,15 +352,98 @@ pub async fn refresh_all_sources(
 pub async fn refresh_source(
     db: State<'_, AppDb>,
     net: State<'_, AppNet>,
+    scheduler: State<'_, AppScheduler>,
     id: i64,
 ) -> Result<SourceReport, String> {
     let fetcher = net.0.clone();
+    let _pass = scheduler.0.lock_pass().await;
     Ok(refresh::refresh_source(&fetcher, &db.0, id, now()).await)
+}
+
+/// Intervalle en minutes, dans les bornes acceptées.
+pub fn validate_interval(minutes: u32) -> Result<u32, String> {
+    if (MIN_INTERVAL_MINUTES..=MAX_INTERVAL_MINUTES).contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(format!(
+            "intervalle hors limites ({MIN_INTERVAL_MINUTES} minutes à {} jours)",
+            MAX_INTERVAL_MINUTES / 1440
+        ))
+    }
+}
+
+pub fn validate_keep_read_days(days: u32) -> Result<u32, String> {
+    if days <= MAX_KEEP_READ_DAYS {
+        Ok(days)
+    } else {
+        Err(format!(
+            "durée de conservation hors limites (0 à {MAX_KEEP_READ_DAYS} jours)"
+        ))
+    }
+}
+
+#[tauri::command]
+pub fn get_settings(db: State<'_, AppDb>) -> Result<Settings, String> {
+    lock(&db)?.settings().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn update_settings(
+    db: State<'_, AppDb>,
+    scheduler: State<'_, AppScheduler>,
+    refresh_interval_minutes: u32,
+    keep_read_days: u32,
+) -> Result<Settings, String> {
+    let settings = Settings {
+        refresh_interval_minutes: validate_interval(refresh_interval_minutes)?,
+        keep_read_days: validate_keep_read_days(keep_read_days)?,
+    };
+    lock(&db)?
+        .save_settings(&settings)
+        .map_err(|e| e.to_string())?;
+    // Le nouvel intervalle et le nettoyage s'appliquent tout de suite.
+    scheduler.0.wake();
+    Ok(settings)
+}
+
+/// Intervalle propre à une source, ou `None` pour suivre les réglages.
+#[tauri::command]
+pub fn set_source_interval(
+    db: State<'_, AppDb>,
+    scheduler: State<'_, AppScheduler>,
+    source_id: i64,
+    minutes: Option<u32>,
+) -> Result<bool, String> {
+    let minutes = minutes.map(validate_interval).transpose()?;
+    let changed = lock(&db)?
+        .set_source_interval(source_id, minutes)
+        .map_err(|e| e.to_string())?;
+    scheduler.0.wake();
+    Ok(changed)
+}
+
+/// La fenêtre signale si le PC est en ligne ; rien ne part hors ligne.
+#[tauri::command]
+pub fn set_online(scheduler: State<'_, AppScheduler>, online: bool) {
+    scheduler.0.set_online(online);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_reglages_hors_limites_sont_refuses() {
+        assert_eq!(validate_interval(30), Ok(30));
+        assert_eq!(
+            validate_interval(MIN_INTERVAL_MINUTES),
+            Ok(MIN_INTERVAL_MINUTES)
+        );
+        assert!(validate_interval(MIN_INTERVAL_MINUTES - 1).is_err());
+        assert!(validate_interval(MAX_INTERVAL_MINUTES + 1).is_err());
+        assert_eq!(validate_keep_read_days(0), Ok(0));
+        assert!(validate_keep_read_days(MAX_KEEP_READ_DAYS + 1).is_err());
+    }
 
     #[test]
     fn un_nom_de_categorie_est_nettoye_et_borne() {

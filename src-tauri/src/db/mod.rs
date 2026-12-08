@@ -8,6 +8,7 @@
 mod articles;
 mod categories;
 mod migrations;
+mod settings;
 mod sources;
 
 use std::fmt;
@@ -20,6 +21,7 @@ pub use articles::{
 };
 pub use categories::Category;
 pub use migrations::SCHEMA_VERSION;
+pub use settings::{ScheduleState, Settings};
 pub use sources::{FetchState, NewSource, Source};
 
 /// Nom du fichier de la base dans le dossier de données de l'application.

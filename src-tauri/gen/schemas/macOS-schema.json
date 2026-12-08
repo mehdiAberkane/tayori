@@ -381,6 +381,12 @@
           "markdownDescription": "Enables the get_app_info command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-settings",
+          "markdownDescription": "Enables the get_settings command without any pre-configured scope."
+        },
+        {
           "description": "Enables the list_articles command without any pre-configured scope.",
           "type": "string",
           "const": "allow-list-articles",
@@ -447,16 +453,34 @@
           "markdownDescription": "Enables the set_category_color command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_online command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-online",
+          "markdownDescription": "Enables the set_online command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_source_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-source-category",
           "markdownDescription": "Enables the set_source_category command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_source_interval command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-source-interval",
+          "markdownDescription": "Enables the set_source_interval command without any pre-configured scope."
+        },
+        {
           "description": "Enables the unread_counts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-unread-counts",
           "markdownDescription": "Enables the unread_counts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-settings",
+          "markdownDescription": "Enables the update_settings command without any pre-configured scope."
         },
         {
           "description": "Denies the add_source command without any pre-configured scope.",
@@ -493,6 +517,12 @@
           "type": "string",
           "const": "deny-get-app-info",
           "markdownDescription": "Denies the get_app_info command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-settings",
+          "markdownDescription": "Denies the get_settings command without any pre-configured scope."
         },
         {
           "description": "Denies the list_articles command without any pre-configured scope.",
@@ -561,16 +591,34 @@
           "markdownDescription": "Denies the set_category_color command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_online command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-online",
+          "markdownDescription": "Denies the set_online command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_source_category command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-source-category",
           "markdownDescription": "Denies the set_source_category command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_source_interval command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-source-interval",
+          "markdownDescription": "Denies the set_source_interval command without any pre-configured scope."
+        },
+        {
           "description": "Denies the unread_counts command without any pre-configured scope.",
           "type": "string",
           "const": "deny-unread-counts",
           "markdownDescription": "Denies the unread_counts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-settings",
+          "markdownDescription": "Denies the update_settings command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

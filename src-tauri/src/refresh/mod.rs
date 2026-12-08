@@ -8,6 +8,9 @@
 //! - La base n'est verrouillée que le temps des lectures et écritures, jamais
 //!   pendant une requête réseau.
 
+pub mod schedule;
+pub mod scheduler;
+
 use std::sync::Mutex;
 
 use futures_util::stream::{self, StreamExt};
@@ -76,7 +79,7 @@ impl RefreshReport {
     }
 }
 
-fn lock(db: &Mutex<Database>) -> std::sync::MutexGuard<'_, Database> {
+pub(crate) fn lock(db: &Mutex<Database>) -> std::sync::MutexGuard<'_, Database> {
     // Un verrou empoisonné (panique ailleurs) ne doit pas bloquer l'actualisation :
     // la base reste cohérente grâce aux transactions.
     db.lock().unwrap_or_else(|poisoned| poisoned.into_inner())

@@ -4,11 +4,12 @@ pub mod feeds;
 pub mod net;
 pub mod refresh;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use commands::{AppDb, AppNet};
+use commands::{AppDb, AppNet, AppScheduler};
+use refresh::scheduler::{self, RefreshEvent, Scheduler};
 use serde::Serialize;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// Informations affichées dans la fenêtre (nom, version).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -40,7 +41,21 @@ pub fn run() {
             let path = app.path().app_data_dir()?.join(db::DB_FILE_NAME);
             let database = db::Database::open(&path)?;
             app.manage(AppDb(Mutex::new(database)));
-            app.manage(AppNet(net::Fetcher::new()?));
+            let fetcher = net::Fetcher::new()?;
+            app.manage(AppNet(fetcher.clone()));
+            let scheduler = Arc::new(Scheduler::default());
+            app.manage(AppScheduler(Arc::clone(&scheduler)));
+
+            // Actualisation en arrière-plan : au lancement, puis selon les
+            // intervalles. La fenêtre reçoit un événement « refresh ».
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let db = handle.state::<AppDb>();
+                let emit = |event: RefreshEvent| {
+                    let _ = handle.emit("refresh", event);
+                };
+                scheduler::run_forever(&scheduler, &fetcher, &db.0, commands::now, &emit).await;
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -63,6 +78,10 @@ pub fn run() {
             commands::set_category_color,
             commands::delete_category,
             commands::set_source_category,
+            commands::get_settings,
+            commands::update_settings,
+            commands::set_source_interval,
+            commands::set_online,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Tayori");

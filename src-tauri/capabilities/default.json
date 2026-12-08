@@ -25,6 +25,10 @@
     "allow-rename-category",
     "allow-set-category-color",
     "allow-delete-category",
-    "allow-set-source-category"
+    "allow-set-source-category",
+    "allow-get-settings",
+    "allow-update-settings",
+    "allow-set-source-interval",
+    "allow-set-online"
   ]
 }
