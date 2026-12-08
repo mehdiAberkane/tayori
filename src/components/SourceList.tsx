@@ -6,7 +6,8 @@ import {
   renameSource,
   type Source,
 } from "../services/sources";
-import { formatDate, hostOf } from "../utils/format";
+import { formatRelative, hostOf } from "../utils/format";
+import { FLAG_AFTER_FAILURES } from "../services/settings";
 import { setSourceCategory, type Category } from "../services/categories";
 
 interface Props {
@@ -181,12 +182,15 @@ export function SourceList({
                       className="truncate text-xs text-red-600 dark:text-red-400"
                       title={source.lastError}
                     >
-                      Erreur : {source.lastError}
+                      {(source.consecutiveFailures ?? 0) >= FLAG_AFTER_FAILURES
+                        ? `⚠ En échec (${source.consecutiveFailures} tentatives) : `
+                        : "Erreur : "}
+                      {source.lastError}
                     </p>
                   ) : (
                     source.lastFetchedAt !== null && (
                       <p className="truncate text-xs text-zinc-400">
-                        Actualisé le {formatDate(source.lastFetchedAt)}
+                        Actualisé {formatRelative(source.lastFetchedAt)}
                       </p>
                     )
                   )}

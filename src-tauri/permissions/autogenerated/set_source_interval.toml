@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-source-interval"
+description = "Enables the set_source_interval command without any pre-configured scope."
+commands.allow = ["set_source_interval"]
+
+[[permission]]
+identifier = "deny-set-source-interval"
+description = "Denies the set_source_interval command without any pre-configured scope."
+commands.deny = ["set_source_interval"]

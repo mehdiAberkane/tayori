@@ -6,7 +6,7 @@ use std::time::Duration;
 use url::Url;
 
 use super::*;
-use crate::db::NewSource;
+use crate::db::{NewArticle, NewSource};
 use crate::feeds::parse_articles;
 use crate::net::Fetched;
 
@@ -427,4 +427,299 @@ async fn les_sources_sont_actualisees_en_parallele_avec_une_limite() {
         max <= MAX_PARALLEL_SOURCES,
         "limite respectée (max = {max})"
     );
+}
+
+// --- Planification (sans réseau ni horloge) ----------------------------------
+
+mod planification {
+    use super::super::schedule::*;
+    use crate::db::ScheduleState;
+
+    const NOW: i64 = 1_765_000_000;
+    const MIN: i64 = 60;
+
+    fn state(last: Option<i64>, failures: u32) -> ScheduleState {
+        ScheduleState {
+            source_id: 1,
+            last_fetched_at: last,
+            interval_minutes: None,
+            consecutive_failures: failures,
+            retry_after_until: None,
+        }
+    }
+
+    #[test]
+    fn une_source_jamais_lue_est_due_tout_de_suite() {
+        assert_eq!(due_sources(&[state(None, 0)], NOW, 30, false), [1]);
+    }
+
+    #[test]
+    fn la_prochaine_echeance_suit_l_intervalle_par_defaut_ou_celui_de_la_source() {
+        let s = state(Some(NOW), 0);
+        assert_eq!(next_due(&s, 30), NOW + 30 * MIN);
+        let propre = ScheduleState {
+            interval_minutes: Some(120),
+            ..s
+        };
+        assert_eq!(next_due(&propre, 30), NOW + 120 * MIN);
+        // Avant l'échéance : rien ; à l'échéance : due.
+        assert!(due_sources(&[s], NOW + 29 * MIN, 30, false).is_empty());
+        assert_eq!(due_sources(&[s], NOW + 30 * MIN, 30, false), [1]);
+    }
+
+    #[test]
+    fn l_intervalle_est_borne() {
+        let s = ScheduleState {
+            interval_minutes: Some(1),
+            ..state(Some(NOW), 0)
+        };
+        assert_eq!(
+            next_due(&s, 30),
+            NOW + i64::from(MIN_INTERVAL_MINUTES) * MIN
+        );
+        let s = ScheduleState {
+            interval_minutes: Some(u32::MAX),
+            ..s
+        };
+        assert_eq!(
+            next_due(&s, 30),
+            NOW + i64::from(MAX_INTERVAL_MINUTES) * MIN
+        );
+    }
+
+    #[test]
+    fn une_source_en_erreur_est_reessayee_de_moins_en_moins_souvent() {
+        let delais: Vec<i64> = (0..8)
+            .map(|f| next_due(&state(Some(NOW), f), 30) - NOW)
+            .collect();
+        assert_eq!(
+            delais,
+            [
+                30 * MIN,
+                60 * MIN,
+                120 * MIN,
+                240 * MIN,
+                480 * MIN,
+                960 * MIN,
+                MAX_BACKOFF_SECS,
+                MAX_BACKOFF_SECS
+            ]
+        );
+        assert!(delais.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    #[test]
+    fn le_recul_ne_raccourcit_jamais_un_long_intervalle() {
+        let s = ScheduleState {
+            interval_minutes: Some(3 * 24 * 60),
+            ..state(Some(NOW), 5)
+        };
+        assert_eq!(next_due(&s, 30) - NOW, 3 * 86_400);
+        assert_eq!(delay_secs(10, 200), MAX_BACKOFF_SECS, "pas de débordement");
+    }
+
+    #[test]
+    fn retry_after_est_toujours_respecte() {
+        let s = ScheduleState {
+            retry_after_until: Some(NOW + 5 * 3600),
+            ..state(Some(NOW - 3600), 0)
+        };
+        assert_eq!(next_due(&s, 30), NOW + 5 * 3600);
+        assert!(
+            due_sources(&[s], NOW, 30, true).is_empty(),
+            "même au lancement"
+        );
+        assert_eq!(due_sources(&[s], NOW + 5 * 3600, 30, false), [1]);
+    }
+
+    #[test]
+    fn au_lancement_les_sources_saines_sont_actualisees_et_les_autres_gardent_leur_recul() {
+        let saine = state(Some(NOW - MIN), 0);
+        let en_echec = ScheduleState {
+            source_id: 2,
+            ..state(Some(NOW - MIN), 3)
+        };
+        assert_eq!(due_sources(&[saine, en_echec], NOW, 30, true), [1]);
+        assert!(due_sources(&[saine, en_echec], NOW, 30, false).is_empty());
+    }
+
+    #[test]
+    fn une_source_est_signalee_apres_plusieurs_echecs() {
+        assert!(!is_flagged(FLAG_AFTER_FAILURES - 1));
+        assert!(is_flagged(FLAG_AFTER_FAILURES));
+    }
+
+    #[test]
+    fn la_date_de_nettoyage_suit_la_duree_de_conservation() {
+        assert_eq!(purge_before(NOW, 30), Some(NOW - 30 * 86_400));
+        assert_eq!(purge_before(NOW, 0), None, "0 : garder pour toujours");
+    }
+}
+
+// --- Passages automatiques ---------------------------------------------------
+
+use super::scheduler::{RefreshEvent, Scheduler, run_pass};
+
+fn no_event(_: RefreshEvent) {}
+
+#[tokio::test]
+async fn hors_ligne_aucune_requete_ne_part() {
+    let feeds = FakeFeeds::default().on("https://a.fr/feed", vec![modified(RSS, None)]);
+    let (db, _) = db_with(&["https://a.fr/feed"]);
+    let scheduler = Scheduler::default();
+    scheduler.set_online(false);
+
+    assert!(
+        run_pass(&scheduler, &feeds, &db, NOW, true, &no_event)
+            .await
+            .is_none()
+    );
+    assert!(feeds.calls().is_empty());
+
+    scheduler.set_online(true);
+    let report = run_pass(&scheduler, &feeds, &db, NOW, true, &no_event)
+        .await
+        .unwrap();
+    assert_eq!(report.new_articles, 2, "reprise au retour du réseau");
+}
+
+#[tokio::test]
+async fn un_passage_n_actualise_que_les_sources_dues_et_previent_la_fenetre() {
+    let feeds = FakeFeeds::default()
+        .on("https://a.fr/feed", vec![modified(RSS, None)])
+        .on("https://b.fr/feed", vec![modified(ATOM, None)]);
+    let (db, ids) = db_with(&["https://a.fr/feed", "https://b.fr/feed"]);
+    let scheduler = Scheduler::default();
+    // b vient d'être lue : pas encore due (intervalle de 30 minutes).
+    db.lock()
+        .unwrap()
+        .record_fetch_success(ids[1], NOW - 60, None)
+        .unwrap();
+
+    let events = Mutex::new(Vec::new());
+    let emit = |e: RefreshEvent| events.lock().unwrap().push(e);
+    let report = run_pass(&scheduler, &feeds, &db, NOW, false, &emit)
+        .await
+        .unwrap();
+
+    assert_eq!(report.sources.len(), 1);
+    assert_eq!(report.sources[0].source_id, ids[0]);
+    assert_eq!(feeds.calls().len(), 1);
+    let events = events.into_inner().unwrap();
+    assert_eq!(events[0], RefreshEvent::Started { sources: 1 });
+    assert!(matches!(&events[1], RefreshEvent::Finished { at, .. } if *at == NOW));
+
+    // Rien de dû : aucun passage, aucun événement.
+    assert!(
+        run_pass(&scheduler, &feeds, &db, NOW + 60, false, &no_event)
+            .await
+            .is_none()
+    );
+    assert_eq!(feeds.calls().len(), 1);
+}
+
+#[tokio::test]
+async fn les_echecs_d_affilee_sont_comptes_puis_remis_a_zero() {
+    let feeds = FakeFeeds::default().on(
+        "https://a.fr/feed",
+        vec![
+            Err(NetError::Timeout),
+            Err(NetError::HttpStatus(500)),
+            Err(NetError::Timeout),
+            modified(RSS, None),
+        ],
+    );
+    let (db, ids) = db_with(&["https://a.fr/feed"]);
+    let failures = |db: &Mutex<Database>| {
+        db.lock()
+            .unwrap()
+            .get_source(ids[0])
+            .unwrap()
+            .unwrap()
+            .consecutive_failures
+    };
+    for n in 1..=3 {
+        refresh_source(&feeds, &db, ids[0], NOW).await;
+        assert_eq!(failures(&db), n);
+    }
+    refresh_source(&feeds, &db, ids[0], NOW).await;
+    assert_eq!(failures(&db), 0);
+}
+
+#[tokio::test]
+async fn un_passage_nettoie_les_vieux_articles_lus_mais_jamais_les_gardes() {
+    let feeds = FakeFeeds::default();
+    let (db, ids) = db_with(&["https://a.fr/feed"]);
+    {
+        let mut db = db.lock().unwrap();
+        let articles: Vec<_> = ["vieux-lu", "vieux-garde", "vieux-non-lu", "recent-lu"]
+            .iter()
+            .map(|g| NewArticle {
+                guid: Some((*g).to_owned()),
+                title: (*g).to_owned(),
+                ..NewArticle::default()
+            })
+            .collect();
+        db.insert_articles(ids[0], &articles[..3], NOW - 40 * 86_400)
+            .unwrap();
+        db.insert_articles(ids[0], &articles[3..], NOW - 86_400)
+            .unwrap();
+        for a in db.list_articles(None, 10).unwrap() {
+            if a.title != "vieux-non-lu" {
+                db.set_read(a.id, true).unwrap();
+            }
+            if a.title == "vieux-garde" {
+                db.set_kept(a.id, true).unwrap();
+            }
+        }
+        // La source vient d'être lue : le passage ne fait que nettoyer.
+        db.record_fetch_success(ids[0], NOW, None).unwrap();
+    }
+
+    run_pass(&Scheduler::default(), &feeds, &db, NOW, false, &no_event).await;
+
+    let mut titres: Vec<_> = db
+        .lock()
+        .unwrap()
+        .list_articles(None, 10)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.title)
+        .collect();
+    titres.sort();
+    assert_eq!(titres, ["recent-lu", "vieux-garde", "vieux-non-lu"]);
+}
+
+#[tokio::test]
+async fn un_article_nettoye_ne_revient_pas_s_il_est_encore_dans_le_flux() {
+    let feeds = FakeFeeds::default().on("https://a.fr/feed", vec![modified(RSS, None)]);
+    let (db, ids) = db_with(&["https://a.fr/feed"]);
+    refresh_source(&feeds, &db, ids[0], NOW - 40 * 86_400).await;
+    {
+        let mut db = db.lock().unwrap();
+        db.mark_all_read(crate::db::ArticleScope::All, NOW).unwrap();
+        assert_eq!(
+            db.purge_read_articles(NOW - 30 * 86_400, NOW, NOW - 365 * 86_400)
+                .unwrap(),
+            2
+        );
+    }
+    let report = refresh_source(&feeds, &db, ids[0], NOW).await;
+    assert_eq!(report.outcome, SourceOutcome::Updated { new_articles: 0 });
+    assert_eq!(db.lock().unwrap().count_articles(None).unwrap(), 0);
+}
+
+#[tokio::test]
+async fn les_reglages_par_defaut_puis_enregistres_sont_relus() {
+    let (db, ids) = db_with(&["https://a.fr/feed"]);
+    let db = db.into_inner().unwrap();
+    assert_eq!(db.settings().unwrap(), crate::db::Settings::default());
+    let s = crate::db::Settings {
+        refresh_interval_minutes: 60,
+        keep_read_days: 0,
+    };
+    db.save_settings(&s).unwrap();
+    assert_eq!(db.settings().unwrap(), s);
+    assert!(db.set_source_interval(ids[0], Some(15)).unwrap());
+    assert_eq!(db.schedule_states().unwrap()[0].interval_minutes, Some(15));
 }

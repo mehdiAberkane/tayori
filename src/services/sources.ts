@@ -10,6 +10,10 @@ export interface Source {
   lastFetchedAt: number | null;
   lastError: string | null;
   createdAt: number;
+  /** Intervalle d'actualisation propre à la source, en minutes. */
+  refreshIntervalMinutes: number | null;
+  /** Échecs d'affilée ; remis à zéro au premier succès. */
+  consecutiveFailures: number;
 }
 
 export interface PreviewItem {

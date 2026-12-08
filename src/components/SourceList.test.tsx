@@ -16,6 +16,8 @@ const source: Source = {
   lastFetchedAt: null,
   lastError: null,
   createdAt: 0,
+  refreshIntervalMinutes: null,
+  consecutiveFailures: 0,
 };
 
 describe("SourceList", () => {
@@ -106,6 +108,16 @@ describe("SourceList", () => {
 
   it("affiche la date du dernier passage réussi", () => {
     render(<SourceList sources={[{ ...source, lastFetchedAt: 1_765_000_000 }]} onChanged={vi.fn()} />);
-    expect(screen.getByText(/^Actualisé le /)).toBeTruthy();
+    expect(screen.getByText(/^Actualisé /)).toBeTruthy();
+  });
+
+  it("signale une source après plusieurs échecs d'affilée", () => {
+    render(
+      <SourceList
+        sources={[{ ...source, lastError: "délai dépassé", consecutiveFailures: 4 }]}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("⚠ En échec (4 tentatives) : délai dépassé")).toBeTruthy();
   });
 });

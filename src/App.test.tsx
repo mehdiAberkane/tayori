@@ -1,6 +1,19 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
+import type { RefreshEvent } from "./services/settings";
+
+// Événements « refresh » envoyés par Rust : le test les déclenche lui-même.
+const listeners: ((e: { payload: RefreshEvent }) => void)[] = [];
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (_name: string, handler: (e: { payload: RefreshEvent }) => void) => {
+    listeners.push(handler);
+    return () => {
+      listeners.splice(listeners.indexOf(handler), 1);
+    };
+  }),
+}));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string) => {
@@ -16,11 +29,15 @@ vi.mock("@tauri-apps/api/core", () => ({
           lastFetchedAt: null,
           lastError: null,
           createdAt: 0,
+          refreshIntervalMinutes: null,
+          consecutiveFailures: 0,
         },
       ];
     if (cmd === "unread_counts") return { total: 4, bySource: [{ sourceId: 1, count: 4 }] };
     if (cmd === "list_articles") return [];
     if (cmd === "list_categories") return [];
+    if (cmd === "set_online") return null;
+    if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30 };
     if (cmd === "refresh_all_sources")
       return {
         sources: [{ sourceId: 1, status: "failed", error: "délai dépassé" }],
@@ -34,6 +51,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 describe("App", () => {
   afterEach(() => {
     cleanup();
+    listeners.length = 0;
     vi.clearAllMocks();
   });
 
@@ -74,5 +92,47 @@ describe("App", () => {
     expect(
       await screen.findByText("Actualisé : 3 nouveaux articles, 1 source en erreur."),
     ).toBeTruthy();
+  });
+
+  it("montre l'actualisation en arrière-plan puis recharge les sources", async () => {
+    render(<App />);
+    await screen.findByText("Exemple");
+    await waitFor(() => expect(listeners.length).toBe(1));
+    const appels = () =>
+      vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "list_sources").length;
+    const avant = appels();
+
+    act(() => listeners[0]({ payload: { kind: "started", sources: 2 } }));
+    expect(screen.getByText("Actualisation en cours…")).toBeTruthy();
+
+    act(() =>
+      listeners[0]({
+        payload: { kind: "finished", at: 0, report: { sources: [], newArticles: 0, failed: 0 } },
+      }),
+    );
+    expect(screen.queryByText("Actualisation en cours…")).toBeNull();
+    await waitFor(() => expect(appels()).toBeGreaterThan(avant));
+  });
+
+  it("hors ligne, l'actualisation est en pause et Rust est prévenu", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    render(<App />);
+    expect(await screen.findByText("Hors ligne : actualisation en pause.")).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith("set_online", { online: false });
+
+    onLine.mockReturnValue(true);
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(invoke).toHaveBeenCalledWith("set_online", { online: true });
+    expect(screen.queryByText("Hors ligne : actualisation en pause.")).toBeNull();
+    onLine.mockRestore();
+  });
+
+  it("ouvre les réglages", async () => {
+    render(<App />);
+    await screen.findByText("Exemple");
+    fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+    expect(await screen.findByRole("heading", { name: "Réglages" })).toBeTruthy();
   });
 });

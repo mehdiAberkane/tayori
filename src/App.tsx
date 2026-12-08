@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddSource } from "./components/AddSource";
 import { ArticleFeed } from "./components/ArticleFeed";
+import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar } from "./components/Sidebar";
+import { onRefreshEvent, setOnline } from "./services/settings";
+import { formatRelative } from "./utils/format";
 import { getAppInfo, type AppInfo } from "./services/appInfo";
 import { unreadCounts, type Scope, type UnreadCounts } from "./services/articles";
 import { listCategories, type Category } from "./services/categories";
@@ -26,6 +29,10 @@ export default function App() {
   /** Périmètre affiché dans le fil. */
   const [selected, setSelected] = useState<Scope>({ kind: "all" });
   const [adding, setAdding] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  /** Actualisation en arrière-plan en cours (événements envoyés par Rust). */
+  const [background, setBackground] = useState(false);
+  const [online, setOnlineState] = useState(() => navigator.onLine);
   /** Incrémenté pour recharger le fil (après une actualisation). */
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -68,6 +75,10 @@ export default function App() {
   }, [loadCounts]);
 
   async function refreshAll() {
+    if (!navigator.onLine) {
+      setRefreshStatus("Hors ligne : impossible d'actualiser.");
+      return;
+    }
     setRefreshing(true);
     setRefreshStatus(null);
     try {
@@ -88,6 +99,61 @@ export default function App() {
     refresh();
   }, [refresh]);
 
+  // Rust ne lance rien hors ligne : la fenêtre lui dit quand le réseau va et vient.
+  useEffect(() => {
+    const update = () => {
+      setOnlineState(navigator.onLine);
+      setOnline(navigator.onLine).catch(() => {
+        // Sans réponse de Rust, l'actualisation reste en mode « en ligne ».
+      });
+    };
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  // Actualisation en arrière-plan : indicateur, puis rechargement à la fin.
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    onRefreshEvent((event) => {
+      if (event.kind === "started") {
+        setBackground(true);
+      } else {
+        setBackground(false);
+        setReloadKey((k) => k + 1);
+        refresh();
+      }
+    })
+      .then((stop) => {
+        if (cancelled) stop();
+        else unlisten = stop;
+      })
+      .catch(() => {
+        // Pas d'événements : les boutons « Actualiser » restent disponibles.
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [refresh]);
+
+  const lastPass = useMemo(
+    () =>
+      sources.reduce<number | null>(
+        (max, s) =>
+          s.lastFetchedAt !== null && (max === null || s.lastFetchedAt > max)
+            ? s.lastFetchedAt
+            : max,
+        null,
+      ),
+    [sources],
+  );
+
   const unread = useMemo(
     () => new Map(counts.bySource.map((c) => [c.sourceId, c.count])),
     [counts],
@@ -102,7 +168,7 @@ export default function App() {
           : (categories.find((c) => c.id === selected.id)?.name ?? "Catégorie")
         : "Tous les articles";
 
-  const showAdd = adding || (loaded && !error && sources.length === 0);
+  const showAdd = !showSettings && (adding || (loaded && !error && sources.length === 0));
 
   return (
     <div className="flex h-screen">
@@ -127,7 +193,12 @@ export default function App() {
           </button>
         </div>
         <p role="status" className="px-4 text-xs text-zinc-500">
-          {refreshStatus}
+          {!online
+            ? "Hors ligne : actualisation en pause."
+            : refreshing || background
+              ? "Actualisation en cours…"
+              : (refreshStatus ??
+                (lastPass !== null ? `Dernier passage ${formatRelative(lastPass)}` : ""))}
         </p>
         <nav className="flex-1 overflow-y-auto" aria-label="Sources">
           {error ? (
@@ -140,10 +211,11 @@ export default function App() {
               categories={categories}
               unread={unread}
               total={counts.total}
-              selection={showAdd ? null : selected}
+              selection={showAdd || showSettings ? null : selected}
               onSelect={(scope) => {
                 setSelected(scope);
                 setAdding(false);
+                setShowSettings(false);
               }}
               onChanged={() => {
                 refresh();
@@ -155,15 +227,32 @@ export default function App() {
         <div className="border-t border-zinc-200 p-2 dark:border-zinc-800">
           <button
             type="button"
-            onClick={() => setAdding(true)}
+            onClick={() => {
+              setAdding(true);
+              setShowSettings(false);
+            }}
             className="w-full rounded-md px-2 py-1.5 text-left text-sm text-sky-600 hover:bg-zinc-100 dark:hover:bg-zinc-900"
           >
             + Ajouter une source
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowSettings(true);
+              setAdding(false);
+            }}
+            className="w-full rounded-md px-2 py-1.5 text-left text-sm text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+          >
+            Réglages
+          </button>
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-hidden">
-        {showAdd ? (
+        {showSettings ? (
+          <div className="h-full overflow-y-auto">
+            <SettingsPanel sources={sources} onChanged={refresh} />
+          </div>
+        ) : showAdd ? (
           <div className="h-full overflow-y-auto">
             {sources.length === 0 && (
               <p className="px-6 pt-6 text-sm text-zinc-500">

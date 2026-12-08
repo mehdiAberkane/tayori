@@ -17,6 +17,8 @@ const src = (id: number, title: string, categoryId: number | null): Source => ({
   lastFetchedAt: null,
   lastError: null,
   createdAt: 0,
+  refreshIntervalMinutes: null,
+  consecutiveFailures: 0,
 });
 
 const ia: Category = { id: 10, name: "IA", color: "#3a86ff" };

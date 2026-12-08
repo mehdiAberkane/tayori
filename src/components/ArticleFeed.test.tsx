@@ -17,6 +17,8 @@ const source: Source = {
   lastFetchedAt: 1,
   lastError: null,
   createdAt: 0,
+  refreshIntervalMinutes: null,
+  consecutiveFailures: 0,
 };
 
 const art = (id: number, isRead = false): Article => ({

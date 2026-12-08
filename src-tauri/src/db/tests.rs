@@ -48,7 +48,16 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
 
     assert!(path.exists(), "le fichier et son dossier sont créés");
     assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
-    assert_eq!(table_names(&db.conn), ["articles", "categories", "sources"]);
+    assert_eq!(
+        table_names(&db.conn),
+        [
+            "articles",
+            "categories",
+            "purged_articles",
+            "settings",
+            "sources"
+        ]
+    );
     let journal: String = db
         .conn
         .pragma_query_value(None, "journal_mode", |r| r.get(0))
@@ -403,7 +412,16 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
     let art = db.list_articles(None, 1).unwrap().remove(0);
     assert_eq!(art.title, piege);
     assert_eq!(art.guid.as_deref(), Some(piege));
-    assert_eq!(table_names(&db.conn), ["articles", "categories", "sources"]);
+    assert_eq!(
+        table_names(&db.conn),
+        [
+            "articles",
+            "categories",
+            "purged_articles",
+            "settings",
+            "sources"
+        ]
+    );
 }
 
 // --- Fermeture brutale ----------------------------------------------------

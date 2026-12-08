@@ -1,0 +1,101 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { SettingsPanel } from "./SettingsPanel";
+import type { Source } from "../services/sources";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const invokeMock = vi.mocked(invoke);
+
+const source: Source = {
+  id: 5,
+  feedUrl: "https://exemple.fr/feed",
+  siteUrl: null,
+  title: "Exemple",
+  categoryId: null,
+  lastFetchedAt: null,
+  lastError: null,
+  createdAt: 0,
+  refreshIntervalMinutes: null,
+  consecutiveFailures: 0,
+};
+
+function routes() {
+  invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+    if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30 };
+    if (cmd === "update_settings") return args;
+    if (cmd === "set_source_interval") return true;
+    throw new Error(cmd);
+  });
+}
+
+describe("SettingsPanel", () => {
+  afterEach(() => {
+    cleanup();
+    invokeMock.mockReset();
+  });
+
+  it("affiche les réglages et enregistre un nouvel intervalle", async () => {
+    routes();
+    render(<SettingsPanel sources={[source]} onChanged={vi.fn()} />);
+    const intervalle = await screen.findByLabelText("Actualiser les sources toutes les");
+    expect((intervalle as HTMLSelectElement).value).toBe("30");
+
+    fireEvent.change(intervalle, { target: { value: "60" } });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("update_settings", {
+        refreshIntervalMinutes: 60,
+        keepReadDays: 30,
+      }),
+    );
+    expect(await screen.findByText("Réglages enregistrés.")).toBeTruthy();
+  });
+
+  it("garde les articles lus pour toujours si on le choisit", async () => {
+    routes();
+    render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText("Garder les articles lus"), {
+      target: { value: "0" },
+    });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("update_settings", {
+        refreshIntervalMinutes: 30,
+        keepReadDays: 0,
+      }),
+    );
+  });
+
+  it("règle l'intervalle d'une source, ou le remet au réglage général", async () => {
+    routes();
+    const onChanged = vi.fn();
+    render(
+      <SettingsPanel sources={[{ ...source, refreshIntervalMinutes: 360 }]} onChanged={onChanged} />,
+    );
+    const select = screen.getByLabelText("Intervalle de Exemple") as HTMLSelectElement;
+    expect(select.value).toBe("360");
+    fireEvent.change(select, { target: { value: "15" } });
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledWith("set_source_interval", { sourceId: 5, minutes: 15 });
+    fireEvent.change(select, { target: { value: "" } });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("set_source_interval", {
+        sourceId: 5,
+        minutes: null,
+      }),
+    );
+  });
+
+  it("affiche l'erreur d'un réglage refusé", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30 };
+      throw "intervalle hors limites (5 minutes à 7 jours)";
+    });
+    render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText("Actualiser les sources toutes les"), {
+      target: { value: "15" },
+    });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "intervalle hors limites (5 minutes à 7 jours)",
+    );
+  });
+});

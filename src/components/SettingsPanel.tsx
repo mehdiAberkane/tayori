@@ -1,0 +1,140 @@
+import { useEffect, useState } from "react";
+import {
+  getSettings,
+  INTERVAL_CHOICES,
+  KEEP_READ_CHOICES,
+  setSourceInterval,
+  updateSettings,
+  type Settings,
+} from "../services/settings";
+import { errorMessage, type Source } from "../services/sources";
+
+interface Props {
+  sources: Source[];
+  onChanged: () => void;
+}
+
+function label(minutes: number): string {
+  return INTERVAL_CHOICES.find((c) => c.minutes === minutes)?.label ?? `${minutes} minutes`;
+}
+
+/** Réglages : actualisation automatique et conservation des articles lus. */
+export function SettingsPanel({ sources, onChanged }: Props) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    getSettings()
+      .then(setSettings)
+      .catch((err) => setError(errorMessage(err)));
+  }, []);
+
+  async function save(next: Settings) {
+    setError(null);
+    setSaved(false);
+    try {
+      setSettings(await updateSettings(next));
+      setSaved(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function saveSource(id: number, minutes: number | null) {
+    setError(null);
+    try {
+      await setSourceInterval(id, minutes);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <section className="mx-auto w-full max-w-2xl space-y-6 p-6" aria-label="Réglages">
+      <h2 className="text-lg font-semibold">Réglages</h2>
+      {error && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+      {settings && (
+        <div className="space-y-3">
+          <label className="flex items-center justify-between gap-4 text-sm">
+            Actualiser les sources toutes les
+            <select
+              value={settings.refreshIntervalMinutes}
+              onChange={(e) =>
+                save({ ...settings, refreshIntervalMinutes: Number(e.target.value) })
+              }
+              className="rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+            >
+              {INTERVAL_CHOICES.some((c) => c.minutes === settings.refreshIntervalMinutes) ? null : (
+                <option value={settings.refreshIntervalMinutes}>
+                  {label(settings.refreshIntervalMinutes)}
+                </option>
+              )}
+              {INTERVAL_CHOICES.map((c) => (
+                <option key={c.minutes} value={c.minutes}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center justify-between gap-4 text-sm">
+            Garder les articles lus
+            <select
+              value={settings.keepReadDays}
+              onChange={(e) => save({ ...settings, keepReadDays: Number(e.target.value) })}
+              className="rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+            >
+              {KEEP_READ_CHOICES.some((c) => c.days === settings.keepReadDays) ? null : (
+                <option value={settings.keepReadDays}>{settings.keepReadDays} jours</option>
+              )}
+              {KEEP_READ_CHOICES.map((c) => (
+                <option key={c.days} value={c.days}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="text-xs text-zinc-500">
+            Les articles gardés « à lire plus tard » ne sont jamais supprimés.
+          </p>
+          <p role="status" className="text-xs text-emerald-600">
+            {saved ? "Réglages enregistrés." : ""}
+          </p>
+        </div>
+      )}
+
+      {sources.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">Intervalle par source</h3>
+          <ul className="space-y-1">
+            {sources.map((s) => (
+              <li key={s.id} className="flex items-center justify-between gap-4 text-sm">
+                <span className="truncate">{s.title}</span>
+                <select
+                  aria-label={`Intervalle de ${s.title}`}
+                  value={s.refreshIntervalMinutes ?? ""}
+                  onChange={(e) =>
+                    saveSource(s.id, e.target.value ? Number(e.target.value) : null)
+                  }
+                  className="rounded border border-zinc-300 bg-transparent px-2 py-0.5 text-xs dark:border-zinc-700"
+                >
+                  <option value="">Réglage général</option>
+                  {INTERVAL_CHOICES.map((c) => (
+                    <option key={c.minutes} value={c.minutes}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}

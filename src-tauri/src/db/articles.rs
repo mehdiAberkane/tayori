@@ -140,7 +140,10 @@ impl Database {
                 "INSERT INTO articles
                     (source_id, dedup_key, guid, url, title, summary, author,
                      published_at, received_at, sort_at, content)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM purged_articles WHERE source_id = ?1 AND dedup_key = ?2
+                 )
                  ON CONFLICT (source_id, dedup_key) DO NOTHING",
             )?;
             for article in articles {
