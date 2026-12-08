@@ -29,6 +29,13 @@ fn main() {
         "load_article_image",
         "open_article_link",
         "set_article_kept",
+        "pick_opml",
+        "confirm_opml_import",
+        "cancel_pending",
+        "export_opml",
+        "export_backup",
+        "pick_backup",
+        "confirm_restore",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

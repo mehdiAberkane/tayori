@@ -8,6 +8,7 @@ import {
   type Settings,
 } from "../services/settings";
 import { errorMessage, type Source } from "../services/sources";
+import { TransferPanel } from "./TransferPanel";
 
 interface Props {
   sources: Source[];
@@ -18,7 +19,7 @@ function label(minutes: number): string {
   return INTERVAL_CHOICES.find((c) => c.minutes === minutes)?.label ?? `${minutes} minutes`;
 }
 
-/** Réglages : actualisation automatique et conservation des articles lus. */
+/** Réglages : actualisation, conservation des articles lus, import / export et sauvegarde. */
 export function SettingsPanel({ sources, onChanged }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -146,6 +147,17 @@ export function SettingsPanel({ sources, onChanged }: Props) {
           </ul>
         </div>
       )}
+
+      <TransferPanel
+        onChanged={() => {
+          onChanged();
+          getSettings()
+            .then(setSettings)
+            .catch(() => {
+              // Les réglages affichés seront rechargés à la prochaine ouverture.
+            });
+        }}
+      />
     </section>
   );
 }

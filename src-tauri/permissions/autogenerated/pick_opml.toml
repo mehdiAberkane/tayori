@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-opml"
+description = "Enables the pick_opml command without any pre-configured scope."
+commands.allow = ["pick_opml"]
+
+[[permission]]
+identifier = "deny-pick-opml"
+description = "Denies the pick_opml command without any pre-configured scope."
+commands.deny = ["pick_opml"]

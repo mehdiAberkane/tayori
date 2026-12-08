@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-confirm-opml-import"
+description = "Enables the confirm_opml_import command without any pre-configured scope."
+commands.allow = ["confirm_opml_import"]
+
+[[permission]]
+identifier = "deny-confirm-opml-import"
+description = "Denies the confirm_opml_import command without any pre-configured scope."
+commands.deny = ["confirm_opml_import"]
