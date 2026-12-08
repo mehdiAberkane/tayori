@@ -86,6 +86,7 @@ pub fn run() {
             commands::read_article,
             commands::load_article_image,
             commands::open_article_link,
+            commands::set_article_kept,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Tayori");

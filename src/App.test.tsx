@@ -33,7 +33,7 @@ vi.mock("@tauri-apps/api/core", () => ({
           consecutiveFailures: 0,
         },
       ];
-    if (cmd === "unread_counts") return { total: 4, bySource: [{ sourceId: 1, count: 4 }] };
+    if (cmd === "unread_counts") return { total: 4, bySource: [{ sourceId: 1, count: 4 }], kept: 0 };
     if (cmd === "list_articles") return [];
     if (cmd === "list_categories") return [];
     if (cmd === "set_online") return null;

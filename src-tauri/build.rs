@@ -28,6 +28,7 @@ fn main() {
         "read_article",
         "load_article_image",
         "open_article_link",
+        "set_article_kept",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

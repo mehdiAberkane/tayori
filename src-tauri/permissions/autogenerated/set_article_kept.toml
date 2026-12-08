@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-article-kept"
+description = "Enables the set_article_kept command without any pre-configured scope."
+commands.allow = ["set_article_kept"]
+
+[[permission]]
+identifier = "deny-set-article-kept"
+description = "Denies the set_article_kept command without any pre-configured scope."
+commands.deny = ["set_article_kept"]

@@ -20,6 +20,8 @@ interface Props {
   /** Non lus par source. */
   unread: Map<number, number>;
   total: number;
+  /** Articles gardés « à lire plus tard ». */
+  kept?: number;
   /** Périmètre affiché, ou `null` quand le formulaire d'ajout est ouvert. */
   selection: Scope | null;
   onSelect: (scope: Scope) => void;
@@ -31,8 +33,12 @@ const COLLAPSED_KEY = "tayori.collapsedCategories";
 
 function loadCollapsed(): Set<string> {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
-    return new Set(Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : []);
+    const raw: unknown = JSON.parse(
+      localStorage.getItem(COLLAPSED_KEY) ?? "[]",
+    );
+    return new Set(
+      Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [],
+    );
   } catch {
     return new Set();
   }
@@ -57,6 +63,7 @@ export function Sidebar({
   categories,
   unread,
   total,
+  kept = 0,
   selection,
   onSelect,
   onChanged,
@@ -70,9 +77,13 @@ export function Sidebar({
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const byCategory = useMemo(() => unreadByCategory(sources, unread), [sources, unread]);
+  const byCategory = useMemo(
+    () => unreadByCategory(sources, unread),
+    [sources, unread],
+  );
   const uncategorized = sources.filter(
-    (s) => s.categoryId === null || !categories.some((c) => c.id === s.categoryId),
+    (s) =>
+      s.categoryId === null || !categories.some((c) => c.id === s.categoryId),
   );
 
   async function run(action: () => Promise<unknown>, after?: () => void) {
@@ -177,7 +188,10 @@ export function Sidebar({
             aria-hidden
           />
           {renaming === categoryId && category ? (
-            <form onSubmit={(e) => rename(e, category.id)} className="flex min-w-0 flex-1 gap-1">
+            <form
+              onSubmit={(e) => rename(e, category.id)}
+              className="flex min-w-0 flex-1 gap-1"
+            >
               <input
                 aria-label="Nouveau nom de la catégorie"
                 autoFocus
@@ -219,7 +233,9 @@ export function Sidebar({
               </button>
               <button
                 type="button"
-                onClick={() => setColoring(coloring === category.id ? null : category.id)}
+                onClick={() =>
+                  setColoring(coloring === category.id ? null : category.id)
+                }
                 aria-label={`Couleur de ${category.name}`}
                 className="text-xs text-zinc-500"
               >
@@ -237,7 +253,11 @@ export function Sidebar({
           )}
         </div>
         {category && coloring === category.id && (
-          <div className="flex gap-1 px-7 py-1" role="group" aria-label="Couleurs">
+          <div
+            className="flex gap-1 px-7 py-1"
+            role="group"
+            aria-label="Couleurs"
+          >
             {CATEGORY_COLORS.map((c) => (
               <button
                 key={c}
@@ -259,7 +279,8 @@ export function Sidebar({
         {category && confirming === category.id && (
           <div className="space-y-1 px-7 py-1 text-sm">
             <p>
-              Supprimer « {category.name} » ? Ses sources passent dans « Sans catégorie ».
+              Supprimer « {category.name} » ? Ses sources passent dans « Sans
+              catégorie ».
             </p>
             <div className="flex gap-2">
               <button
@@ -302,6 +323,7 @@ export function Sidebar({
   }
 
   const allScope: Scope = { kind: "all" };
+  const keptScope: Scope = { kind: "kept" };
 
   return (
     <div className="space-y-1 p-2">
@@ -315,6 +337,24 @@ export function Sidebar({
       >
         <span>Tous</span>
         <Count n={total} />
+      </button>
+      <button
+        type="button"
+        onClick={() => onSelect(keptScope)}
+        aria-current={isSelected(selection, keptScope) ? "true" : undefined}
+        className={`flex w-full items-baseline justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
+          isSelected(selection, keptScope) ? "bg-zinc-100 dark:bg-zinc-900" : ""
+        }`}
+      >
+        <span>★ À lire plus tard</span>
+        {kept > 0 && (
+          <span
+            className="shrink-0 text-xs text-amber-600"
+            aria-label={`${kept} gardés`}
+          >
+            {kept}
+          </span>
+        )}
       </button>
 
       {error && (

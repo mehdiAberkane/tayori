@@ -152,6 +152,8 @@ pub enum Scope {
     Category {
         id: Option<i64>,
     },
+    /// Les articles gardés « à lire plus tard ».
+    Kept,
 }
 
 impl From<Scope> for ArticleScope {
@@ -160,6 +162,7 @@ impl From<Scope> for ArticleScope {
             Scope::All => ArticleScope::All,
             Scope::Source { id } => ArticleScope::Source(id),
             Scope::Category { id } => ArticleScope::Category(id),
+            Scope::Kept => ArticleScope::Kept,
         }
     }
 }
@@ -226,16 +229,38 @@ pub fn list_articles(
     unread_only: bool,
     before: Option<Cursor>,
     limit: u32,
+    search: Option<String>,
+    since: Option<i64>,
 ) -> Result<Vec<Article>, String> {
     let query = ArticleQuery {
         scope: scope.into(),
         unread_only,
+        search: validate_search(search)?,
+        since,
         before: before.map(|c| (c.sort_at, c.id)),
         limit: limit.clamp(1, MAX_PAGE_SIZE),
     };
     lock(&db)?
         .list_articles_page(&query)
         .map_err(|e| e.to_string())
+}
+
+/// Longueur maximale d'une recherche.
+pub const MAX_SEARCH_CHARS: usize = 200;
+
+/// Recherche saisie : vide → aucune ; longueur bornée.
+pub fn validate_search(search: Option<String>) -> Result<Option<String>, String> {
+    match search {
+        Some(s) if s.chars().count() > MAX_SEARCH_CHARS => Err("recherche trop longue".to_owned()),
+        Some(s) if s.trim().is_empty() => Ok(None),
+        other => Ok(other),
+    }
+}
+
+/// Garde un article « à lire plus tard », ou le retire.
+#[tauri::command]
+pub fn set_article_kept(db: State<'_, AppDb>, id: i64, kept: bool) -> Result<bool, String> {
+    lock(&db)?.set_kept(id, kept).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -630,7 +655,19 @@ mod tests {
             lu(r#"{"kind":"category","id":null}"#),
             ArticleScope::Category(None)
         );
+        assert_eq!(lu(r#"{"kind":"kept"}"#), ArticleScope::Kept);
         assert!(serde_json::from_str::<Scope>(r#"{"kind":"autre"}"#).is_err());
+    }
+
+    #[test]
+    fn une_recherche_vide_ou_trop_longue_est_traitee() {
+        assert_eq!(validate_search(None), Ok(None));
+        assert_eq!(validate_search(Some("   ".into())), Ok(None));
+        assert_eq!(
+            validate_search(Some("rust".into())),
+            Ok(Some("rust".into()))
+        );
+        assert!(validate_search(Some("x".repeat(MAX_SEARCH_CHARS + 1))).is_err());
     }
 
     #[test]

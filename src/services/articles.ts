@@ -21,17 +21,24 @@ export interface Article {
 export interface UnreadCounts {
   total: number;
   bySource: { sourceId: number; count: number }[];
+  /** Articles gardés « à lire plus tard ». */
+  kept: number;
 }
 
 /** Périmètre du fil. Une catégorie `null` : les sources sans catégorie. */
 export type Scope =
   | { kind: "all" }
   | { kind: "source"; id: number }
-  | { kind: "category"; id: number | null };
+  | { kind: "category"; id: number | null }
+  | { kind: "kept" };
 
 export interface ArticleFilter {
   scope: Scope;
   unreadOnly: boolean;
+  /** Texte cherché (titre, résumé, contenu) ; vide : pas de recherche. */
+  search?: string;
+  /** Articles à partir de cette date (secondes Unix). */
+  since?: number | null;
 }
 
 export const PAGE_SIZE = 200;
@@ -47,6 +54,8 @@ export function listArticles(
     unreadOnly: filter.unreadOnly,
     before: after ? { sortAt: after.sortAt, id: after.id } : null,
     limit,
+    search: filter.search?.trim() ? filter.search : null,
+    since: filter.since ?? null,
   });
 }
 
@@ -56,6 +65,11 @@ export function unreadCounts(): Promise<UnreadCounts> {
 
 export function setArticleRead(id: number, read: boolean): Promise<boolean> {
   return invoke<boolean>("set_article_read", { id, read });
+}
+
+/** Garde l'article « à lire plus tard » (jamais nettoyé), ou le retire. */
+export function setArticleKept(id: number, kept: boolean): Promise<boolean> {
+  return invoke<boolean>("set_article_kept", { id, kept });
 }
 
 export function markAllRead(scope: Scope): Promise<number> {

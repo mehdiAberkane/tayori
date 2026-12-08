@@ -6,7 +6,11 @@ import { Sidebar } from "./components/Sidebar";
 import { onRefreshEvent, setOnline } from "./services/settings";
 import { formatRelative } from "./utils/format";
 import { getAppInfo, type AppInfo } from "./services/appInfo";
-import { unreadCounts, type Scope, type UnreadCounts } from "./services/articles";
+import {
+  unreadCounts,
+  type Scope,
+  type UnreadCounts,
+} from "./services/articles";
 import { listCategories, type Category } from "./services/categories";
 import {
   describeRefresh,
@@ -24,7 +28,11 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshStatus, setRefreshStatus] = useState<string | null>(null);
-  const [counts, setCounts] = useState<UnreadCounts>({ total: 0, bySource: [] });
+  const [counts, setCounts] = useState<UnreadCounts>({
+    total: 0,
+    bySource: [],
+    kept: 0,
+  });
   const [categories, setCategories] = useState<Category[]>([]);
   /** Périmètre affiché dans le fil. */
   const [selected, setSelected] = useState<Scope>({ kind: "all" });
@@ -166,9 +174,12 @@ export default function App() {
         ? selected.id === null
           ? "Sans catégorie"
           : (categories.find((c) => c.id === selected.id)?.name ?? "Catégorie")
-        : "Tous les articles";
+        : selected.kind === "kept"
+          ? "À lire plus tard"
+          : "Tous les articles";
 
-  const showAdd = !showSettings && (adding || (loaded && !error && sources.length === 0));
+  const showAdd =
+    !showSettings && (adding || (loaded && !error && sources.length === 0));
 
   return (
     <div className="flex h-screen">
@@ -182,7 +193,9 @@ export default function App() {
           )}
         </header>
         <div className="flex items-center justify-between px-4 pt-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Sources</h2>
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            Sources
+          </h2>
           <button
             type="button"
             onClick={refreshAll}
@@ -198,11 +211,16 @@ export default function App() {
             : refreshing || background
               ? "Actualisation en cours…"
               : (refreshStatus ??
-                (lastPass !== null ? `Dernier passage ${formatRelative(lastPass)}` : ""))}
+                (lastPass !== null
+                  ? `Dernier passage ${formatRelative(lastPass)}`
+                  : ""))}
         </p>
         <nav className="flex-1 overflow-y-auto" aria-label="Sources">
           {error ? (
-            <p role="alert" className="p-4 text-sm text-red-600 dark:text-red-400">
+            <p
+              role="alert"
+              className="p-4 text-sm text-red-600 dark:text-red-400"
+            >
               {error}
             </p>
           ) : (
@@ -211,6 +229,7 @@ export default function App() {
               categories={categories}
               unread={unread}
               total={counts.total}
+              kept={counts.kept}
               selection={showAdd || showSettings ? null : selected}
               onSelect={(scope) => {
                 setSelected(scope);
@@ -256,7 +275,8 @@ export default function App() {
           <div className="h-full overflow-y-auto">
             {sources.length === 0 && (
               <p className="px-6 pt-6 text-sm text-zinc-500">
-                Aucune source suivie : ajoutez l'adresse d'un site ou d'un flux pour commencer.
+                Aucune source suivie : ajoutez l'adresse d'un site ou d'un flux
+                pour commencer.
               </p>
             )}
             <AddSource

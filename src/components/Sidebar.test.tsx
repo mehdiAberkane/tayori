@@ -178,4 +178,11 @@ describe("Sidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Créer" }));
     expect((await screen.findByRole("alert")).textContent).toBe("une catégorie porte déjà ce nom");
   });
+
+  it("propose la vue « à lire plus tard » avec son nombre", () => {
+    const { onSelect } = setup({ kept: 3 });
+    expect(screen.getByLabelText("3 gardés")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /À lire plus tard/ }));
+    expect(onSelect).toHaveBeenCalledWith({ kind: "kept" });
+  });
 });

@@ -176,10 +176,12 @@ interface Props {
   view: ArticleView;
   sourceName: string | undefined;
   onClose: () => void;
+  /** Garde / retire « à lire plus tard ». */
+  onToggleKept?: () => void;
 }
 
 /** Panneau de lecture : titre, source, date, contenu nettoyé. */
-export function Reader({ view, sourceName, onClose }: Props) {
+export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
   const { article } = view;
   const [error, setError] = useState<string | null>(null);
 
@@ -217,6 +219,16 @@ export function Reader({ view, sourceName, onClose }: Props) {
             .filter(Boolean)
             .join(" · ")}
         </p>
+        {onToggleKept && (
+          <button
+            type="button"
+            onClick={onToggleKept}
+            aria-pressed={article.isKept}
+            className="mr-3 text-xs text-amber-600 hover:underline"
+          >
+            {article.isKept ? "★ Gardé pour plus tard" : "☆ Lire plus tard"}
+          </button>
+        )}
         {article.url && (
           <button
             type="button"

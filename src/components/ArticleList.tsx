@@ -18,6 +18,8 @@ interface Props {
   onLoadMore: () => void;
   onOpen: (article: Article) => void;
   onToggleRead: (article: Article) => void;
+  /** Garde / retire « à lire plus tard » (touche s). */
+  onToggleKept?: (article: Article) => void;
   /** Ouvre l'article d'origine dans le navigateur du système (touche v). */
   onOpenOriginal?: (article: Article) => void;
   /** Article affiché dans le lecteur. */
@@ -40,7 +42,7 @@ function isTyping(target: EventTarget | null): boolean {
  * Liste virtualisée des articles. Tout ce qui vient du flux est affiché comme
  * du texte (React échappe les chaînes) : jamais de HTML interprété.
  * Clavier : j / k pour se déplacer, Entrée pour lire, v pour l'article
- * d'origine, m pour lu / non lu.
+ * d'origine, m pour lu / non lu, s pour garder « à lire plus tard ».
  */
 export function ArticleList({
   articles,
@@ -50,6 +52,7 @@ export function ArticleList({
   onOpen,
   onToggleRead,
   onOpenOriginal,
+  onToggleKept,
   readingId = null,
   showSource,
 }: Props) {
@@ -116,6 +119,10 @@ export function ArticleList({
           event.preventDefault();
           if (article) onToggleRead(article);
           break;
+        case "s":
+          event.preventDefault();
+          if (article) onToggleKept?.(article);
+          break;
         case "v":
           event.preventDefault();
           if (article) onOpenOriginal?.(article);
@@ -174,6 +181,11 @@ export function ArticleList({
                 >
                   {article.title || "(sans titre)"}
                 </p>
+                {article.isKept && (
+                  <span className="shrink-0 text-xs text-amber-500" aria-label="à lire plus tard">
+                    ★
+                  </span>
+                )}
                 <span className="shrink-0 text-xs text-zinc-400">
                   {formatRelative(article.publishedAt ?? article.receivedAt)}
                 </span>

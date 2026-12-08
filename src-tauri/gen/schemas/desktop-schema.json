@@ -459,6 +459,12 @@
           "markdownDescription": "Enables the rename_source command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_article_kept command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-article-kept",
+          "markdownDescription": "Enables the set_article_kept command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_article_read command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-article-read",
@@ -613,6 +619,12 @@
           "type": "string",
           "const": "deny-rename-source",
           "markdownDescription": "Denies the rename_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_article_kept command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-article-kept",
+          "markdownDescription": "Denies the set_article_kept command without any pre-configured scope."
         },
         {
           "description": "Denies the set_article_read command without any pre-configured scope.",
