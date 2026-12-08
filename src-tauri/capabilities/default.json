@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capacité minimale de la fenêtre principale : seules les commandes listées sont autorisées.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-get-app-info"
+  ]
+}

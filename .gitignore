@@ -1,0 +1,35 @@
+# ==============================================================================
+# Tayori - .gitignore (sécurisé pour dépôt GitHub public)
+# ==============================================================================
+
+# Secrets & variables d'environnement locales
+.env
+.env.*
+!.env.example
+
+# Données locales / exports personnels / caches d'inventaire
+*.sqlite
+*.sqlite3
+*.db
+tayori-backup*.json
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/WixTools/
+*.pdb
+
+# Éditeurs & OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
