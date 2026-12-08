@@ -52,6 +52,13 @@ pub(super) const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_articles_sort ON articles(sort_at DESC, id DESC);
     CREATE INDEX idx_articles_source_sort ON articles(source_id, sort_at DESC, id DESC);
     "#,
+    // Version 2 : requêtes conditionnelles, « revenir plus tard », contenu des articles.
+    r#"
+    ALTER TABLE sources ADD COLUMN etag TEXT;
+    ALTER TABLE sources ADD COLUMN last_modified TEXT;
+    ALTER TABLE sources ADD COLUMN retry_after_until INTEGER;
+    ALTER TABLE articles ADD COLUMN content TEXT;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

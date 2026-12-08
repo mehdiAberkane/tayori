@@ -26,6 +26,16 @@ pub struct Source {
     pub created_at: i64,
 }
 
+/// Adresse du flux et validateurs de la dernière réponse.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FetchState {
+    pub feed_url: String,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    /// Le site a demandé de ne pas revenir avant cette date (secondes Unix).
+    pub retry_after_until: Option<i64>,
+}
+
 const SOURCE_COLUMNS: &str =
     "id, feed_url, site_url, title, category_id, last_fetched_at, last_error, created_at";
 
@@ -98,6 +108,82 @@ impl Database {
                 "UPDATE sources SET last_fetched_at = ?2, last_error = ?3 WHERE id = ?1",
             )?
             .execute(params![source_id, at, error])?;
+        Ok(())
+    }
+
+    /// Identifiants de toutes les sources.
+    pub fn source_ids(&self) -> DbResult<Vec<i64>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT id FROM sources ORDER BY id")?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Ce qu'il faut pour aller chercher le flux d'une source.
+    pub fn fetch_state(&self, source_id: i64) -> DbResult<Option<FetchState>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT feed_url, etag, last_modified, retry_after_until
+                 FROM sources WHERE id = ?1",
+            )?
+            .query_row(params![source_id], |row| {
+                Ok(FetchState {
+                    feed_url: row.get(0)?,
+                    etag: row.get(1)?,
+                    last_modified: row.get(2)?,
+                    retry_after_until: row.get(3)?,
+                })
+            })
+            .optional()?)
+    }
+
+    /// Passage réussi : l'erreur et l'attente sont effacées. Les validateurs ne
+    /// sont remplacés que si le serveur en a renvoyé de nouveaux (`Some`).
+    pub fn record_fetch_success(
+        &self,
+        source_id: i64,
+        at: i64,
+        validators: Option<(Option<&str>, Option<&str>)>,
+    ) -> DbResult<()> {
+        match validators {
+            Some((etag, last_modified)) => self
+                .conn
+                .prepare_cached(
+                    "UPDATE sources SET last_fetched_at = ?2, last_error = NULL,
+                        retry_after_until = NULL, etag = ?3, last_modified = ?4
+                     WHERE id = ?1",
+                )?
+                .execute(params![source_id, at, etag, last_modified])?,
+            None => self
+                .conn
+                .prepare_cached(
+                    "UPDATE sources SET last_fetched_at = ?2, last_error = NULL,
+                        retry_after_until = NULL
+                     WHERE id = ?1",
+                )?
+                .execute(params![source_id, at])?,
+        };
+        Ok(())
+    }
+
+    /// Passage en échec : l'erreur est gardée pour l'affichage ;
+    /// `retry_after_until` quand le site a demandé d'attendre.
+    pub fn record_fetch_failure(
+        &self,
+        source_id: i64,
+        at: i64,
+        error: &str,
+        retry_after_until: Option<i64>,
+    ) -> DbResult<()> {
+        self.conn
+            .prepare_cached(
+                "UPDATE sources SET last_fetched_at = ?2, last_error = ?3,
+                    retry_after_until = ?4
+                 WHERE id = ?1",
+            )?
+            .execute(params![source_id, at, error, retry_after_until])?;
         Ok(())
     }
 

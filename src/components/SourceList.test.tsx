@@ -85,4 +85,27 @@ describe("SourceList", () => {
       "le nom de la source ne peut pas être vide",
     );
   });
+
+  it("actualise une seule source", async () => {
+    const onChanged = vi.fn();
+    invokeMock.mockResolvedValue({ sourceId: 3, status: "updated", newArticles: 2 });
+    render(<SourceList sources={[source]} onChanged={onChanged} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Actualiser Exemple" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledWith("refresh_source", { id: 3 });
+  });
+
+  it("affiche la dernière erreur d'une source, en texte", () => {
+    const broken = { ...source, lastError: "<b>réponse HTTP 500</b>", lastFetchedAt: 1 };
+    render(<SourceList sources={[broken]} onChanged={vi.fn()} />);
+    const line = screen.getByText("Erreur : <b>réponse HTTP 500</b>");
+    expect(line.querySelector("b")).toBeNull();
+  });
+
+  it("affiche la date du dernier passage réussi", () => {
+    render(<SourceList sources={[{ ...source, lastFetchedAt: 1_765_000_000 }]} onChanged={vi.fn()} />);
+    expect(screen.getByText(/^Actualisé le /)).toBeTruthy();
+  });
 });

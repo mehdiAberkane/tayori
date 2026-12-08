@@ -215,7 +215,16 @@ async fn serve(route: fn(&str, u16) -> Vec<u8>) -> u16 {
                     }
                 }
                 let request = String::from_utf8_lossy(&buf[..read]);
-                let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                let mut path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                // Les en-têtes conditionnels reçus sont ajoutés au chemin pour les routes.
+                for line in request.lines() {
+                    if let Some((name, value)) = line.split_once(':')
+                        && (name.eq_ignore_ascii_case("if-none-match")
+                            || name.eq_ignore_ascii_case("if-modified-since"))
+                    {
+                        path.push_str(&format!("#{}={}", name.to_ascii_lowercase(), value.trim()));
+                    }
+                }
                 let _ = socket.write_all(&route(&path, port)).await;
                 let _ = socket.shutdown().await;
             });
@@ -253,6 +262,28 @@ fn routes(path: &str, port: u16) -> Vec<u8> {
             ],
             b"<rss/>",
         ),
+        p if p.split('#').next() == Some("/etag") && !p.contains("if-none-match=\"v1\"") => {
+            response(
+                "200 OK",
+                &[
+                    ("ETag", "\"v1\""),
+                    ("Last-Modified", "Mon, 01 Dec 2026 08:00:00 GMT"),
+                    ("Content-Length", "6"),
+                ],
+                b"<rss/>",
+            )
+        }
+        p if p.starts_with("/etag#") && p.contains("if-none-match=\"v1\"") => {
+            response("304 Not Modified", &[("ETag", "\"v1\"")], b"")
+        }
+        "/trop-de-requetes" => response(
+            "429 Too Many Requests",
+            &[("Retry-After", "120"), ("Content-Length", "0")],
+            b"",
+        ),
+        "/indisponible-sans-delai" => {
+            response("503 Service Unavailable", &[("Content-Length", "0")], b"")
+        }
         "/vers-feed" => redirect(&format!("http://127.0.0.1:{port}/feed")),
         "/vers-reseau-local" => redirect("http://192.168.1.1/feed"),
         "/vers-localhost" => redirect("http://localhost/feed"),
@@ -352,4 +383,90 @@ async fn sans_la_politique_des_tests_le_serveur_local_est_injoignable() {
             .await,
         Err(NetError::BlockedAddress(_))
     ));
+}
+
+// --- Requêtes conditionnelles et Retry-After ---------------------------------
+
+async fn fetch_conditional(path: &str, validators: &Validators) -> Result<Conditional, NetError> {
+    let port = serve(routes).await;
+    let fetcher = Fetcher::with_policy(TESTS).unwrap();
+    fetcher
+        .fetch_conditional(
+            &url(&format!("http://127.0.0.1:{port}{path}")),
+            MO,
+            validators,
+        )
+        .await
+}
+
+#[tokio::test]
+async fn les_validateurs_du_serveur_sont_rendus() {
+    let Conditional::Modified(r) = fetch_conditional("/etag", &Validators::default())
+        .await
+        .unwrap()
+    else {
+        panic!("contenu attendu");
+    };
+    assert_eq!(r.validators.etag.as_deref(), Some("\"v1\""));
+    assert_eq!(
+        r.validators.last_modified.as_deref(),
+        Some("Mon, 01 Dec 2026 08:00:00 GMT")
+    );
+}
+
+#[tokio::test]
+async fn un_etag_connu_donne_une_reponse_inchangee() {
+    let v = Validators {
+        etag: Some("\"v1\"".into()),
+        last_modified: Some("Mon, 01 Dec 2026 08:00:00 GMT".into()),
+    };
+    assert!(matches!(
+        fetch_conditional("/etag", &v).await.unwrap(),
+        Conditional::NotModified
+    ));
+}
+
+#[tokio::test]
+async fn un_etag_perime_redonne_le_contenu() {
+    let v = Validators {
+        etag: Some("\"v0\"".into()),
+        last_modified: None,
+    };
+    assert!(matches!(
+        fetch_conditional("/etag", &v).await.unwrap(),
+        Conditional::Modified(_)
+    ));
+}
+
+#[tokio::test]
+async fn retry_after_est_lu_sur_un_429() {
+    assert_eq!(
+        fetch_conditional("/trop-de-requetes", &Validators::default())
+            .await
+            .unwrap_err(),
+        NetError::RetryLater { after_secs: 120 }
+    );
+}
+
+#[tokio::test]
+async fn un_503_sans_retry_after_reste_une_erreur_http() {
+    assert_eq!(
+        fetch_conditional("/indisponible-sans-delai", &Validators::default())
+            .await
+            .unwrap_err(),
+        NetError::HttpStatus(503)
+    );
+}
+
+#[test]
+fn retry_after_accepte_des_secondes_ou_une_date() {
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    let now = UNIX_EPOCH + Duration::from_secs(1_765_000_000);
+    assert_eq!(parse_retry_after(" 90 ", now), Some(90));
+    let later = httpdate::fmt_http_date(now + Duration::from_secs(300));
+    assert_eq!(parse_retry_after(&later, now), Some(300));
+    let past = httpdate::fmt_http_date(now - Duration::from_secs(300));
+    assert_eq!(parse_retry_after(&past, now), Some(0));
+    assert_eq!(parse_retry_after("bientôt", now), None);
+    let _ = SystemTime::now();
 }

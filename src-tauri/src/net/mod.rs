@@ -14,7 +14,10 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use reqwest::StatusCode;
+use reqwest::header::{
+    ACCEPT, CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED, RETRY_AFTER,
+};
 use url::Url;
 
 pub use guard::{AddressPolicy, check_url, is_blocked_ip, parse_user_url};
@@ -33,7 +36,13 @@ pub enum NetError {
     BlockedAddress(String),
     TooManyRedirects,
     HttpStatus(u16),
-    TooLarge { max_bytes: usize },
+    /// Le site demande d'attendre avant de revenir (429 ou 503 avec Retry-After).
+    RetryLater {
+        after_secs: u64,
+    },
+    TooLarge {
+        max_bytes: usize,
+    },
     Timeout,
     Network(String),
 }
@@ -62,6 +71,11 @@ impl fmt::Display for NetError {
                 write!(f, "trop de redirections (plus de {MAX_REDIRECTS})")
             }
             NetError::HttpStatus(code) => write!(f, "le site a répondu avec l'erreur HTTP {code}"),
+            NetError::RetryLater { after_secs } => write!(
+                f,
+                "le site demande de revenir plus tard (dans {} min)",
+                after_secs.div_ceil(60)
+            ),
             NetError::TooLarge { max_bytes } => write!(
                 f,
                 "réponse trop volumineuse (plus de {} Mo)",
@@ -114,6 +128,24 @@ pub struct Fetched {
     pub url: Url,
     pub content_type: Option<String>,
     pub body: Vec<u8>,
+    /// Validateurs renvoyés par le serveur, pour la prochaine requête conditionnelle.
+    pub validators: Validators,
+}
+
+/// Ce que le serveur a donné pour reconnaître une réponse inchangée.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Validators {
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+}
+
+/// Résultat d'une requête conditionnelle.
+#[derive(Debug, Clone)]
+pub enum Conditional {
+    /// Le contenu a changé (ou le serveur ne gère pas les requêtes conditionnelles).
+    Modified(Fetched),
+    /// 304 : rien n'a changé depuis la dernière fois.
+    NotModified,
 }
 
 /// Ce dont la détection des flux a besoin : récupérer une adresse.
@@ -125,6 +157,29 @@ pub trait Fetch {
         max_bytes: usize,
     ) -> impl std::future::Future<Output = Result<Fetched, NetError>> + Send;
 }
+
+/// Ce dont l'actualisation a besoin : une requête conditionnelle.
+pub trait FeedFetch {
+    fn fetch_conditional(
+        &self,
+        url: &Url,
+        max_bytes: usize,
+        validators: &Validators,
+    ) -> impl std::future::Future<Output = Result<Conditional, NetError>> + Send;
+}
+
+/// Durée demandée par `Retry-After` : des secondes, ou une date HTTP.
+pub fn parse_retry_after(value: &str, now: std::time::SystemTime) -> Option<u64> {
+    let value = value.trim();
+    if let Ok(secs) = value.parse::<u64>() {
+        return Some(secs);
+    }
+    let date = httpdate::parse_http_date(value).ok()?;
+    Some(date.duration_since(now).map_or(0, |d| d.as_secs()))
+}
+
+/// Délai d'attente maximal accepté d'un `Retry-After` (une semaine).
+pub const MAX_RETRY_AFTER_SECS: u64 = 7 * 24 * 3600;
 
 /// Client HTTP partagé de l'application.
 #[derive(Clone)]
@@ -163,25 +218,52 @@ impl Fetcher {
             .map_err(|e| NetError::Network(error_chain(&e)))?;
         Ok(Self { client, policy })
     }
-}
 
-impl Fetch for Fetcher {
-    async fn fetch(&self, url: &Url, max_bytes: usize) -> Result<Fetched, NetError> {
+    async fn get(
+        &self,
+        url: &Url,
+        max_bytes: usize,
+        validators: Option<&Validators>,
+    ) -> Result<Conditional, NetError> {
         check_url(url, self.policy)?;
-        let mut response = self
-            .client
-            .get(url.clone())
-            .header(
-                ACCEPT,
-                "application/rss+xml, application/atom+xml, application/feed+json, \
-                 application/xml;q=0.9, text/xml;q=0.9, application/json;q=0.8, \
-                 text/html;q=0.7, */*;q=0.5",
-            )
+        let mut request = self.client.get(url.clone()).header(
+            ACCEPT,
+            "application/rss+xml, application/atom+xml, application/feed+json, \
+             application/xml;q=0.9, text/xml;q=0.9, application/json;q=0.8, \
+             text/html;q=0.7, */*;q=0.5",
+        );
+        if let Some(v) = validators {
+            if let Some(etag) = &v.etag {
+                request = request.header(IF_NONE_MATCH, etag);
+            }
+            if let Some(date) = &v.last_modified {
+                request = request.header(IF_MODIFIED_SINCE, date);
+            }
+        }
+        let mut response = request
             .send()
             .await
             .map_err(|e| NetError::from_reqwest(&e))?;
 
         let status = response.status();
+        let header = |name| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|v: &reqwest::header::HeaderValue| v.to_str().ok())
+                .map(str::to_owned)
+        };
+        if status == StatusCode::NOT_MODIFIED && validators.is_some() {
+            return Ok(Conditional::NotModified);
+        }
+        if (status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE)
+            && let Some(after) = header(RETRY_AFTER)
+                .and_then(|v| parse_retry_after(&v, std::time::SystemTime::now()))
+        {
+            return Err(NetError::RetryLater {
+                after_secs: after.min(MAX_RETRY_AFTER_SECS),
+            });
+        }
         if !status.is_success() {
             return Err(NetError::HttpStatus(status.as_u16()));
         }
@@ -192,11 +274,11 @@ impl Fetch for Fetcher {
             return Err(NetError::TooLarge { max_bytes });
         }
         let final_url = response.url().clone();
-        let content_type = response
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
+        let content_type = header(CONTENT_TYPE);
+        let validators = Validators {
+            etag: header(ETAG),
+            last_modified: header(LAST_MODIFIED),
+        };
 
         // Lecture par morceaux : on s'arrête dès que la limite est dépassée,
         // même si le serveur n'a pas annoncé de taille ou a menti.
@@ -211,11 +293,35 @@ impl Fetch for Fetcher {
             }
             body.extend_from_slice(&chunk);
         }
-        Ok(Fetched {
+        Ok(Conditional::Modified(Fetched {
             url: final_url,
             content_type,
             body,
-        })
+            validators,
+        }))
+    }
+}
+
+impl Fetch for Fetcher {
+    async fn fetch(&self, url: &Url, max_bytes: usize) -> Result<Fetched, NetError> {
+        match self.get(url, max_bytes, None).await? {
+            Conditional::Modified(fetched) => Ok(fetched),
+            // Sans validateurs, un 304 n'est pas une réponse attendue.
+            Conditional::NotModified => Err(NetError::HttpStatus(304)),
+        }
+    }
+}
+
+impl FeedFetch for Fetcher {
+    async fn fetch_conditional(
+        &self,
+        url: &Url,
+        max_bytes: usize,
+        validators: &Validators,
+    ) -> Result<Conditional, NetError> {
+        let has_any = validators.etag.is_some() || validators.last_modified.is_some();
+        self.get(url, max_bytes, has_any.then_some(validators))
+            .await
     }
 }
 

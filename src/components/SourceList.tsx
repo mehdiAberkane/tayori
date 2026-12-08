@@ -1,6 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { deleteSource, errorMessage, renameSource, type Source } from "../services/sources";
-import { hostOf } from "../utils/format";
+import {
+  deleteSource,
+  errorMessage,
+  refreshSource,
+  renameSource,
+  type Source,
+} from "../services/sources";
+import { formatDate, hostOf } from "../utils/format";
 
 interface Props {
   sources: Source[];
@@ -13,6 +19,20 @@ export function SourceList({ sources, onChanged }: Props) {
   const [draft, setDraft] = useState("");
   const [confirming, setConfirming] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState<number | null>(null);
+
+  async function refreshOne(id: number) {
+    setRefreshing(id);
+    setError(null);
+    try {
+      await refreshSource(id);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setRefreshing(null);
+    }
+  }
 
   function startRename(source: Source) {
     setConfirming(null);
@@ -104,8 +124,31 @@ export function SourceList({ sources, onChanged }: Props) {
                 <div className="min-w-0">
                   <p className="truncate text-sm">{source.title}</p>
                   <p className="truncate text-xs text-zinc-500">{hostOf(source.feedUrl)}</p>
+                  {source.lastError ? (
+                    <p
+                      className="truncate text-xs text-red-600 dark:text-red-400"
+                      title={source.lastError}
+                    >
+                      Erreur : {source.lastError}
+                    </p>
+                  ) : (
+                    source.lastFetchedAt !== null && (
+                      <p className="truncate text-xs text-zinc-400">
+                        Actualisé le {formatDate(source.lastFetchedAt)}
+                      </p>
+                    )
+                  )}
                 </div>
                 <div className="flex shrink-0 gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                  <button
+                    type="button"
+                    onClick={() => refreshOne(source.id)}
+                    disabled={refreshing !== null}
+                    aria-label={`Actualiser ${source.title}`}
+                    className="rounded px-1 text-xs text-zinc-500 hover:text-zinc-900 disabled:opacity-50 dark:hover:text-zinc-100"
+                  >
+                    {refreshing === source.id ? "…" : "Actualiser"}
+                  </button>
                   <button
                     type="button"
                     onClick={() => startRename(source)}

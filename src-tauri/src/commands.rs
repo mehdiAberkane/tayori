@@ -10,6 +10,7 @@ use url::Url;
 use crate::db::{Database, NewSource, Source};
 use crate::feeds::{self, FeedPreview, clean_text};
 use crate::net::{AddressPolicy, Fetcher, check_url};
+use crate::refresh::{self, RefreshReport, SourceReport};
 
 /// Base partagée par les commandes ; une seule connexion, protégée par un verrou.
 pub struct AppDb(pub Mutex<Database>);
@@ -119,6 +120,27 @@ pub fn rename_source(db: State<'_, AppDb>, id: i64, title: String) -> Result<Sou
 #[tauri::command]
 pub fn delete_source(db: State<'_, AppDb>, id: i64) -> Result<bool, String> {
     lock(&db)?.delete_source(id).map_err(|e| e.to_string())
+}
+
+/// Actualise toutes les sources ; une source en erreur n'arrête pas les autres.
+#[tauri::command]
+pub async fn refresh_all_sources(
+    db: State<'_, AppDb>,
+    net: State<'_, AppNet>,
+) -> Result<RefreshReport, String> {
+    let fetcher = net.0.clone();
+    refresh::refresh_all(&fetcher, &db.0, now()).await
+}
+
+/// Actualise une seule source.
+#[tauri::command]
+pub async fn refresh_source(
+    db: State<'_, AppDb>,
+    net: State<'_, AppNet>,
+    id: i64,
+) -> Result<SourceReport, String> {
+    let fetcher = net.0.clone();
+    Ok(refresh::refresh_source(&fetcher, &db.0, id, now()).await)
 }
 
 #[cfg(test)]
