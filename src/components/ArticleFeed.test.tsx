@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { ArticleFeed } from "./ArticleFeed";
+import { ArticleFeed, SEARCH_DEBOUNCE_MS } from "./ArticleFeed";
 import type { Article } from "../services/articles";
 import type { Source } from "../services/sources";
 
@@ -46,6 +46,7 @@ function routes(articles: Article[]) {
       return { article: { ...a, isRead: true }, content: [], loadImages: true };
     }
     if (cmd === "mark_all_read") return articles.length;
+    if (cmd === "set_article_kept") return true;
     throw new Error(`commande inattendue : ${cmd}`);
   });
 }
@@ -81,6 +82,8 @@ describe("ArticleFeed", () => {
       unreadOnly: false,
       before: null,
       limit: 200,
+      search: null,
+      since: null,
     });
   });
 
@@ -167,5 +170,80 @@ describe("ArticleFeed", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "seules les adresses http et https sont ouvertes",
     );
+  });
+
+  it("la recherche part après l'anti-rebond, avec la saisie telle quelle", async () => {
+    routes([art(1)]);
+    setup();
+    await screen.findByText("Article 1");
+    vi.useFakeTimers();
+    try {
+      const box = screen.getByLabelText("Rechercher dans les articles");
+      fireEvent.change(box, { target: { value: "sécu" } });
+      fireEvent.change(box, { target: { value: "sécurité \"NEAR(" } });
+      const recherches = () =>
+        invokeMock.mock.calls.filter(
+          ([cmd, args]) => cmd === "list_articles" && (args as { search: unknown }).search,
+        );
+      expect(recherches()).toHaveLength(0);
+      await act(async () => {
+        vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+      });
+      expect(recherches()).toHaveLength(1);
+      expect(recherches()[0][1]).toMatchObject({ search: "sécurité \"NEAR(" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("une recherche sans résultat le dit", async () => {
+    routes([]);
+    setup();
+    await screen.findByText(/Aucun article pour l'instant/);
+    fireEvent.change(screen.getByLabelText("Rechercher dans les articles"), {
+      target: { value: "introuvable" },
+    });
+    expect(await screen.findByText("Aucun article ne correspond à cette recherche.")).toBeTruthy();
+  });
+
+  it("/ place le curseur dans la recherche", async () => {
+    routes([art(1)]);
+    setup();
+    await screen.findByText("Article 1");
+    fireEvent.keyDown(window, { key: "/" });
+    expect(document.activeElement).toBe(screen.getByLabelText("Rechercher dans les articles"));
+  });
+
+  it("la période est transmise à Rust", async () => {
+    routes([art(1)]);
+    setup();
+    await screen.findByText("Article 1");
+    fireEvent.change(screen.getByLabelText("Période"), { target: { value: "7" } });
+    await waitFor(() => {
+      const calls = invokeMock.mock.calls.filter(([c]) => c === "list_articles");
+      const last = calls[calls.length - 1];
+      const since = (last[1] as { since: number }).since;
+      expect(Math.abs(since - (Date.now() / 1000 - 7 * 86400))).toBeLessThan(60);
+    });
+  });
+
+  it("s garde l'article à lire plus tard", async () => {
+    routes([art(5)]);
+    const onReadChanged = setup();
+    await screen.findByText("Article 5");
+    fireEvent.keyDown(window, { key: "s" });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("set_article_kept", { id: 5, kept: true }),
+    );
+    expect(await screen.findByLabelText("à lire plus tard")).toBeTruthy();
+    expect(onReadChanged).toHaveBeenCalled();
+  });
+
+  it("la vue « à lire plus tard » a son état vide", async () => {
+    routes([]);
+    setup({ scope: { kind: "kept" }, title: "À lire plus tard" });
+    expect(
+      await screen.findByText("Aucun article gardé : appuyez sur s pour en garder un."),
+    ).toBeTruthy();
   });
 });

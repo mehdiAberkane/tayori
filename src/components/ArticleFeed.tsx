@@ -4,6 +4,7 @@ import {
   markAllRead,
   openArticle,
   setArticleRead,
+  setArticleKept,
   PAGE_SIZE,
   type Article,
   type Scope,
@@ -12,6 +13,9 @@ import { errorMessage, type Source } from "../services/sources";
 import { ArticleList } from "./ArticleList";
 import { Reader } from "./Reader";
 import { readArticle, type ArticleView } from "../services/reader";
+
+/** Délai d'anti-rebond de la recherche. */
+export const SEARCH_DEBOUNCE_MS = 250;
 
 interface Props {
   scope: Scope;
@@ -33,6 +37,12 @@ export function ArticleFeed({
   onReadChanged,
 }: Props) {
   const [unreadOnly, setUnreadOnly] = useState(false);
+  /** Saisie de recherche, et sa valeur après l'anti-rebond. */
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  /** Période : nombre de jours, ou 0 pour toute période. */
+  const [periodDays, setPeriodDays] = useState(0);
+  const searchBox = useRef<HTMLInputElement>(null);
   const [articles, setArticles] = useState<Article[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -54,9 +64,41 @@ export function ArticleFeed({
   // Le périmètre est comparé par valeur : un objet recréé ne recharge pas la liste.
   const scopeKey = JSON.stringify(scope);
   const filter = useMemo(
-    () => ({ scope: JSON.parse(scopeKey) as Scope, unreadOnly }),
-    [scopeKey, unreadOnly],
+    () => ({
+      scope: JSON.parse(scopeKey) as Scope,
+      unreadOnly,
+      search,
+      since:
+        periodDays > 0
+          ? Math.floor(Date.now() / 1000) - periodDays * 86400
+          : null,
+    }),
+    [scopeKey, unreadOnly, search, periodDays],
   );
+
+  // Anti-rebond : la recherche part quand la frappe s'arrête.
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // « / » place le curseur dans la recherche.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable;
+      if (event.key === "/" && !typing && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        searchBox.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     const gen = ++generation.current;
@@ -142,6 +184,25 @@ export function ArticleFeed({
     }
   }
 
+  async function toggleKept(article: Article) {
+    try {
+      await setArticleKept(article.id, !article.isKept);
+      setArticles((prev) =>
+        prev.map((a) =>
+          a.id === article.id ? { ...a, isKept: !article.isKept } : a,
+        ),
+      );
+      setView((v) =>
+        v && v.article.id === article.id
+          ? { ...v, article: { ...v.article, isKept: !article.isKept } }
+          : v,
+      );
+      onReadChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   async function markAll() {
     try {
       await markAllRead(filter.scope);
@@ -179,6 +240,35 @@ export function ArticleFeed({
             </button>
           </div>
         </header>
+        <div className="flex items-center gap-2 border-b border-zinc-200 px-4 py-1.5 dark:border-zinc-800">
+          <input
+            ref={searchBox}
+            type="search"
+            aria-label="Rechercher dans les articles"
+            placeholder="Rechercher…  ( / )"
+            value={searchInput}
+            maxLength={200}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setSearchInput("");
+                e.currentTarget.blur();
+              }
+            }}
+            className="min-w-0 flex-1 rounded border border-zinc-300 bg-transparent px-2 py-0.5 text-sm dark:border-zinc-700"
+          />
+          <select
+            aria-label="Période"
+            value={periodDays}
+            onChange={(e) => setPeriodDays(Number(e.target.value))}
+            className="rounded border border-zinc-300 bg-transparent px-1 py-0.5 text-xs dark:border-zinc-700"
+          >
+            <option value={0}>Toute période</option>
+            <option value={1}>Dernières 24 h</option>
+            <option value={7}>7 derniers jours</option>
+            <option value={30}>30 derniers jours</option>
+          </select>
+        </div>
         {source?.lastError && (
           <p className="border-b border-red-200 bg-red-50 px-4 py-1.5 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
             Dernière actualisation en échec : {source.lastError}
@@ -197,9 +287,13 @@ export function ArticleFeed({
             <p className="p-4 text-sm text-zinc-500">Chargement…</p>
           ) : articles.length === 0 ? (
             <p className="p-4 text-sm text-zinc-500">
-              {unreadOnly
-                ? "Aucune nouveauté : tout est lu."
-                : "Aucun article pour l'instant. Actualisez les sources pour aller chercher les nouveautés."}
+              {search.trim()
+                ? "Aucun article ne correspond à cette recherche."
+                : scope.kind === "kept"
+                  ? "Aucun article gardé : appuyez sur s pour en garder un."
+                  : unreadOnly
+                    ? "Aucune nouveauté : tout est lu."
+                    : "Aucun article pour l'instant. Actualisez les sources pour aller chercher les nouveautés."}
             </p>
           ) : (
             <ArticleList
@@ -210,6 +304,7 @@ export function ArticleFeed({
               onOpen={open}
               onToggleRead={toggleRead}
               onOpenOriginal={openOriginal}
+              onToggleKept={toggleKept}
               readingId={view?.article.id ?? null}
               showSource={scope.kind !== "source"}
             />
@@ -217,7 +312,7 @@ export function ArticleFeed({
         </div>
         <p className="border-t border-zinc-200 px-4 py-1 text-[11px] text-zinc-400 dark:border-zinc-800">
           j / k : se déplacer · Entrée : lire · v : article d'origine · m : lu /
-          non lu
+          non lu · s : à lire plus tard · / : chercher
         </p>
       </section>
       {view && (
@@ -226,6 +321,7 @@ export function ArticleFeed({
             view={view}
             sourceName={sourceNames.get(view.article.sourceId)}
             onClose={() => setView(null)}
+            onToggleKept={() => toggleKept(view.article)}
           />
         </div>
       )}

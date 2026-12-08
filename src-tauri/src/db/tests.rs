@@ -29,7 +29,11 @@ fn article(guid: Option<&str>, url: Option<&str>, title: &str) -> NewArticle {
 
 fn table_names(conn: &Connection) -> Vec<String> {
     let mut stmt = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        // Tables internes de l'index FTS5 omises.
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table'
+             AND name NOT LIKE 'articles_fts_%' ORDER BY name",
+        )
         .unwrap();
     stmt.query_map([], |r| r.get(0))
         .unwrap()
@@ -52,6 +56,7 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
         table_names(&db.conn),
         [
             "articles",
+            "articles_fts",
             "categories",
             "purged_articles",
             "settings",
@@ -416,6 +421,7 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
         table_names(&db.conn),
         [
             "articles",
+            "articles_fts",
             "categories",
             "purged_articles",
             "settings",
@@ -564,8 +570,8 @@ fn une_page_filtre_par_source_et_par_non_lus() {
         db.list_articles_page(&ArticleQuery {
             scope: source_id.map_or(ArticleScope::All, ArticleScope::Source),
             unread_only,
-            before: None,
             limit: 100,
+            ..ArticleQuery::default()
         })
         .unwrap()
     };
@@ -797,4 +803,271 @@ fn le_fil_d_une_categorie_ne_montre_que_ses_sources() {
         4,
         "« Sans catégorie » intact"
     );
+}
+
+// --- Recherche et « à lire plus tard » --------------------------------------
+
+fn cherche(db: &Database, search: &str) -> Vec<String> {
+    let mut titres: Vec<String> = db
+        .list_articles_page(&ArticleQuery {
+            search: Some(search.to_owned()),
+            limit: 100,
+            ..ArticleQuery::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|a| a.title)
+        .collect();
+    titres.sort();
+    titres
+}
+
+fn base_de_recherche() -> (Database, i64, i64) {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    let art = |guid: &str, title: &str, summary: &str, content: &str| NewArticle {
+        guid: Some(guid.to_owned()),
+        title: title.to_owned(),
+        summary: (!summary.is_empty()).then(|| summary.to_owned()),
+        content: (!content.is_empty()).then(|| content.to_owned()),
+        ..NewArticle::default()
+    };
+    db.insert_articles(
+        a,
+        &[
+            art("1", "Sécurité des réseaux", "Un pare-feu bien réglé", ""),
+            art(
+                "2",
+                "Nouvel anime de l'été",
+                "",
+                "<p>Le <b>studio</b> annonce une série</p>",
+            ),
+            art(
+                "3",
+                "Rust 2.0",
+                "Le langage évolue",
+                "<script>secretscript</script>",
+            ),
+        ],
+        NOW,
+    )
+    .unwrap();
+    db.insert_articles(
+        b,
+        &[art(
+            "4",
+            "IA générative et sécurité",
+            "Modèles et risques",
+            "",
+        )],
+        NOW,
+    )
+    .unwrap();
+    (db, a, b)
+}
+
+#[test]
+fn la_recherche_ignore_les_accents_et_la_casse() {
+    let (db, ..) = base_de_recherche();
+    let attendu = ["IA générative et sécurité", "Sécurité des réseaux"];
+    assert_eq!(cherche(&db, "securite"), attendu);
+    assert_eq!(cherche(&db, "SÉCURITÉ"), attendu);
+    assert_eq!(cherche(&db, "Sécu"), attendu, "début de mot");
+}
+
+#[test]
+fn la_recherche_porte_sur_le_titre_le_resume_et_le_contenu_en_texte() {
+    let (db, ..) = base_de_recherche();
+    assert_eq!(cherche(&db, "pare-feu"), ["Sécurité des réseaux"]);
+    assert_eq!(cherche(&db, "studio"), ["Nouvel anime de l'été"]);
+    assert!(
+        cherche(&db, "secretscript").is_empty(),
+        "le texte des scripts n'est pas indexé"
+    );
+}
+
+#[test]
+fn plusieurs_mots_doivent_tous_etre_presents() {
+    let (db, ..) = base_de_recherche();
+    assert_eq!(
+        cherche(&db, "sécurité modèles"),
+        ["IA générative et sécurité"]
+    );
+    assert!(cherche(&db, "sécurité anime").is_empty());
+}
+
+#[test]
+fn la_syntaxe_fts_saisie_ne_provoque_aucune_erreur() {
+    let (db, ..) = base_de_recherche();
+    for saisie in [
+        "\"",
+        "\"sécurité",
+        "sécurité\"",
+        "*",
+        "sécu*",
+        "NEAR(sécurité réseaux)",
+        "sécurité AND",
+        "OR",
+        "NOT rust",
+        "-rust",
+        "title:rust",
+        "^rust",
+        "(",
+        ")))",
+        "{rust}",
+        "rust + 2.0",
+        "'; DROP TABLE articles; --",
+        "\0",
+        "🦀",
+        "   ",
+    ] {
+        let r = db.list_articles_page(&ArticleQuery {
+            search: Some(saisie.to_owned()),
+            limit: 10,
+            ..ArticleQuery::default()
+        });
+        assert!(r.is_ok(), "{saisie:?} : {r:?}");
+    }
+    // « title:rust » : « title » est un mot ordinaire, absent des articles.
+    assert!(cherche(&db, "title:rust").is_empty());
+    assert_eq!(db.count_articles(None).unwrap(), 4, "la base est intacte");
+}
+
+#[test]
+fn la_requete_fts_ne_garde_que_des_mots_entre_guillemets() {
+    assert_eq!(
+        fts_query("sécurité réseau").as_deref(),
+        Some("\"sécurité\"* \"réseau\"*")
+    );
+    assert_eq!(
+        fts_query("a\"b NEAR(c)").as_deref(),
+        Some("\"a\"* \"b\"* \"NEAR\"* \"c\"*")
+    );
+    assert_eq!(fts_query("*** ---"), None);
+    assert_eq!(
+        fts_query(&"mot ".repeat(100)).unwrap().matches('"').count(),
+        32
+    );
+}
+
+#[test]
+fn les_filtres_se_combinent_avec_la_recherche() {
+    let (db, a, b) = base_de_recherche();
+    let page = |q: ArticleQuery| -> Vec<String> {
+        db.list_articles_page(&ArticleQuery { limit: 100, ..q })
+            .unwrap()
+            .into_iter()
+            .map(|x| x.title)
+            .collect()
+    };
+    let secu = Some("sécurité".to_owned());
+    assert_eq!(
+        page(ArticleQuery {
+            scope: ArticleScope::Source(b),
+            search: secu.clone(),
+            ..ArticleQuery::default()
+        }),
+        ["IA générative et sécurité"]
+    );
+    let lu = db
+        .list_articles(Some(a), 10)
+        .unwrap()
+        .into_iter()
+        .find(|x| x.title == "Sécurité des réseaux")
+        .unwrap();
+    db.set_read(lu.id, true).unwrap();
+    assert_eq!(
+        page(ArticleQuery {
+            unread_only: true,
+            search: secu.clone(),
+            ..ArticleQuery::default()
+        }),
+        ["IA générative et sécurité"]
+    );
+    assert!(
+        page(ArticleQuery {
+            since: Some(NOW + 1),
+            search: secu,
+            ..ArticleQuery::default()
+        })
+        .is_empty(),
+        "période"
+    );
+}
+
+#[test]
+fn les_articles_gardes_ont_leur_vue_et_leur_compteur() {
+    let (db, a, _) = base_de_recherche();
+    let arts = db.list_articles(Some(a), 10).unwrap();
+    db.set_kept(arts[0].id, true).unwrap();
+    db.set_kept(arts[1].id, true).unwrap();
+    db.set_kept(arts[1].id, false).unwrap();
+    let gardes = db
+        .list_articles_page(&ArticleQuery {
+            scope: ArticleScope::Kept,
+            limit: 10,
+            ..ArticleQuery::default()
+        })
+        .unwrap();
+    assert_eq!(gardes.len(), 1);
+    assert_eq!(gardes[0].id, arts[0].id);
+    assert_eq!(db.unread_counts().unwrap().kept, 1);
+}
+
+#[test]
+fn un_article_supprime_sort_de_l_index() {
+    let (db, a, _) = base_de_recherche();
+    assert!(!cherche(&db, "rust").is_empty());
+    db.delete_source(a).unwrap();
+    assert!(cherche(&db, "rust").is_empty());
+    assert_eq!(cherche(&db, "modeles"), ["IA générative et sécurité"]);
+}
+
+#[test]
+fn la_recherche_repond_vite_sur_cinquante_mille_articles() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let mots = [
+        "rust",
+        "sécurité",
+        "anime",
+        "réseau",
+        "modèle",
+        "linux",
+        "noyau",
+        "manga",
+    ];
+    let articles: Vec<NewArticle> = (0..50_000)
+        .map(|i| NewArticle {
+            guid: Some(i.to_string()),
+            title: format!("Article {i} sur {} et {}", mots[i % 8], mots[(i / 8) % 8]),
+            summary: Some(format!(
+                "Résumé numéro {i} à propos de {}",
+                mots[(i / 3) % 8]
+            )),
+            published_at: Some(NOW - i as i64),
+            ..NewArticle::default()
+        })
+        .collect();
+    db.insert_articles(a, &articles, NOW).unwrap();
+
+    let debut = std::time::Instant::now();
+    for recherche in [
+        "rust",
+        "securite noyau",
+        "manga",
+        "article 4999",
+        "introuvable",
+    ] {
+        db.list_articles_page(&ArticleQuery {
+            search: Some(recherche.to_owned()),
+            limit: 200,
+            ..ArticleQuery::default()
+        })
+        .unwrap();
+    }
+    let duree = debut.elapsed();
+    // Cinq recherches, en version de débogage : bien moins d'une seconde attendue.
+    assert!(duree < std::time::Duration::from_secs(2), "{duree:?}");
 }

@@ -81,6 +81,23 @@ pub(super) const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (source_id, dedup_key)
     ) WITHOUT ROWID;
     "#,
+    // Version 5 : recherche plein texte (insensible aux accents et à la casse)
+    // et index des articles gardés. L'index est rempli par l'application avec
+    // le texte brut ; les articles déjà là y entrent par leur titre et résumé.
+    r#"
+    CREATE VIRTUAL TABLE articles_fts USING fts5(
+        title, summary, body,
+        content = '',
+        contentless_delete = 1,
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    INSERT INTO articles_fts (rowid, title, summary, body)
+        SELECT id, title, coalesce(summary, ''), '' FROM articles;
+    CREATE TRIGGER articles_fts_delete AFTER DELETE ON articles BEGIN
+        DELETE FROM articles_fts WHERE rowid = old.id;
+    END;
+    CREATE INDEX idx_articles_kept ON articles(sort_at DESC, id DESC) WHERE is_kept = 1;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

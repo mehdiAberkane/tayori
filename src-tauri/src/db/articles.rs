@@ -44,13 +44,19 @@ pub enum ArticleScope {
     All,
     Source(i64),
     Category(Option<i64>),
+    /// Les articles gardés « à lire plus tard ».
+    Kept,
 }
 
 /// Une page d'articles, du plus récent au plus ancien.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArticleQuery {
     pub scope: ArticleScope,
     pub unread_only: bool,
+    /// Texte cherché (titre, résumé, contenu), tel que saisi.
+    pub search: Option<String>,
+    /// Articles classés à partir de cette date (secondes Unix).
+    pub since: Option<i64>,
     /// Articles strictement après ce curseur `(sort_at, id)` dans l'ordre de la liste.
     pub before: Option<(i64, i64)>,
     pub limit: u32,
@@ -69,6 +75,26 @@ pub struct UnreadCount {
 pub struct UnreadCounts {
     pub total: u64,
     pub by_source: Vec<UnreadCount>,
+    /// Articles gardés « à lire plus tard ».
+    pub kept: u64,
+}
+
+/// Nombre maximal de mots pris en compte dans une recherche.
+const MAX_SEARCH_TERMS: usize = 16;
+
+/// Transforme une saisie libre en requête FTS5 sûre : seuls les mots (lettres
+/// et chiffres) sont gardés, chacun entre guillemets et cherché comme début de
+/// mot ; tous doivent être présents. Les caractères de syntaxe FTS saisis
+/// (`"`, `*`, `:`, `^`, `(`, `-`, NEAR, AND, OR…) ne sont donc jamais
+/// interprétés. `None` s'il ne reste aucun mot.
+pub fn fts_query(input: &str) -> Option<String> {
+    let terms: Vec<String> = input
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .take(MAX_SEARCH_TERMS)
+        .map(|t| format!("\"{t}\"*"))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
 }
 
 /// Bilan d'un enregistrement groupé.
@@ -103,6 +129,9 @@ pub(super) fn dedup_key(article: &NewArticle) -> Option<String> {
 pub(super) fn sort_at(published_at: Option<i64>, received_at: i64) -> i64 {
     published_at.map_or(received_at, |p| p.min(received_at))
 }
+
+/// Longueur de contenu indexée pour la recherche.
+const MAX_INDEXED_CHARS: usize = 50_000;
 
 const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept, sort_at";
 
@@ -146,6 +175,9 @@ impl Database {
                  )
                  ON CONFLICT (source_id, dedup_key) DO NOTHING",
             )?;
+            let mut fts = tx.prepare_cached(
+                "INSERT INTO articles_fts (rowid, title, summary, body) VALUES (?1, ?2, ?3, ?4)",
+            )?;
             for article in articles {
                 let Some(key) = dedup_key(article) else {
                     report.without_identity += 1;
@@ -168,6 +200,18 @@ impl Database {
                     report.already_known += 1;
                 } else {
                     report.inserted += 1;
+                    // Index de recherche : texte brut seulement (le HTML est retiré).
+                    let body = article
+                        .content
+                        .as_deref()
+                        .map(|c| crate::feeds::clean_text_max(c, MAX_INDEXED_CHARS))
+                        .unwrap_or_default();
+                    fts.execute(params![
+                        tx.last_insert_rowid(),
+                        article.title,
+                        article.summary.as_deref().unwrap_or(""),
+                        body
+                    ])?;
                 }
             }
         }
@@ -185,57 +229,64 @@ impl Database {
     }
 
     /// Une page d'articles. La pagination par curseur `(sort_at, id)` garde un
-    /// coût constant quelle que soit la profondeur, et deux requêtes distinctes
-    /// (toutes sources / une source) utilisent chacune leur index.
+    /// coût constant quelle que soit la profondeur.
+    ///
+    /// La requête est assemblée à partir de fragments constants selon les
+    /// filtres présents ; toutes les valeurs (recherche comprise) sont liées
+    /// comme paramètres, jamais écrites dans le SQL.
     pub fn list_articles_page(&self, query: &ArticleQuery) -> DbResult<Vec<Article>> {
         let (before_sort, before_id) = query.before.unwrap_or((i64::MAX, i64::MAX));
-        let unread_only = i64::from(query.unread_only);
-        let rows = match query.scope {
-            ArticleScope::All => {
-                let mut stmt = self.conn.prepare_cached(&format!(
-                    "SELECT {ARTICLE_COLUMNS} FROM articles
-                     WHERE (sort_at, id) < (?1, ?2) AND (?3 = 0 OR is_read = 0)
-                     ORDER BY sort_at DESC, id DESC LIMIT ?4"
-                ))?;
-                stmt.query_map(
-                    params![before_sort, before_id, unread_only, query.limit],
-                    article_from_row,
-                )?
-                .collect::<Result<Vec<_>, _>>()?
+        let mut conditions = vec!["(sort_at, id) < (:before_sort, :before_id)"];
+        let mut params: Vec<(&str, &dyn rusqlite::ToSql)> = vec![
+            (":before_sort", &before_sort),
+            (":before_id", &before_id),
+            (":limit", &query.limit),
+        ];
+        let scope_id;
+        match query.scope {
+            ArticleScope::All => {}
+            ArticleScope::Kept => conditions.push("is_kept = 1"),
+            ArticleScope::Source(id) => {
+                scope_id = Some(id);
+                conditions.push("source_id = :scope");
+                params.push((":scope", &scope_id));
             }
-            ArticleScope::Category(category_id) => {
-                let mut stmt = self.conn.prepare_cached(&format!(
-                    "SELECT {ARTICLE_COLUMNS} FROM articles
-                     WHERE source_id IN (SELECT id FROM sources WHERE category_id IS ?5)
-                       AND (sort_at, id) < (?1, ?2) AND (?3 = 0 OR is_read = 0)
-                     ORDER BY sort_at DESC, id DESC LIMIT ?4"
-                ))?;
-                stmt.query_map(
-                    params![
-                        before_sort,
-                        before_id,
-                        unread_only,
-                        query.limit,
-                        category_id
-                    ],
-                    article_from_row,
-                )?
-                .collect::<Result<Vec<_>, _>>()?
+            ArticleScope::Category(id) => {
+                scope_id = id;
+                conditions
+                    .push("source_id IN (SELECT id FROM sources WHERE category_id IS :scope)");
+                params.push((":scope", &scope_id));
             }
-            ArticleScope::Source(source_id) => {
-                let mut stmt = self.conn.prepare_cached(&format!(
-                    "SELECT {ARTICLE_COLUMNS} FROM articles
-                     WHERE source_id = ?5 AND (sort_at, id) < (?1, ?2)
-                       AND (?3 = 0 OR is_read = 0)
-                     ORDER BY sort_at DESC, id DESC LIMIT ?4"
-                ))?;
-                stmt.query_map(
-                    params![before_sort, before_id, unread_only, query.limit, source_id],
-                    article_from_row,
-                )?
-                .collect::<Result<Vec<_>, _>>()?
-            }
-        };
+        }
+        if query.unread_only {
+            conditions.push("is_read = 0");
+        }
+        if let Some(since) = &query.since {
+            conditions.push("sort_at >= :since");
+            params.push((":since", since));
+        }
+        let fts = query.search.as_deref().and_then(fts_query);
+        if let Some(fts) = &fts {
+            conditions
+                .push("id IN (SELECT rowid FROM articles_fts WHERE articles_fts MATCH :search)");
+            params.push((":search", fts));
+        } else if query
+            .search
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        {
+            // Rien de cherchable dans la saisie (que de la ponctuation) : aucun résultat.
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT {ARTICLE_COLUMNS} FROM articles WHERE {}
+             ORDER BY sort_at DESC, id DESC LIMIT :limit",
+            conditions.join(" AND ")
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt
+            .query_map(params.as_slice(), article_from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
@@ -254,9 +305,14 @@ impl Database {
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
+        let kept: i64 = self
+            .conn
+            .prepare_cached("SELECT COUNT(*) FROM articles WHERE is_kept = 1")?
+            .query_row([], |row| row.get(0))?;
         Ok(UnreadCounts {
             total: by_source.iter().map(|c| c.count).sum(),
             by_source,
+            kept: kept.unsigned_abs(),
         })
     }
 
@@ -285,6 +341,13 @@ impl Database {
                        AND source_id IN (SELECT id FROM sources WHERE category_id IS ?2)",
                 )?
                 .execute(params![received_before, category_id])?,
+            ArticleScope::Kept => self
+                .conn
+                .prepare_cached(
+                    "UPDATE articles SET is_read = 1
+                     WHERE is_read = 0 AND received_at <= ?1 AND is_kept = 1",
+                )?
+                .execute(params![received_before])?,
         };
         Ok(n as u64)
     }
