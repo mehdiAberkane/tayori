@@ -18,6 +18,8 @@ vi.mock("@tauri-apps/api/core", () => ({
           createdAt: 0,
         },
       ];
+    if (cmd === "unread_counts") return { total: 4, bySource: [{ sourceId: 1, count: 4 }] };
+    if (cmd === "list_articles") return [];
     if (cmd === "refresh_all_sources")
       return {
         sources: [{ sourceId: 1, status: "failed", error: "délai dépassé" }],
@@ -44,10 +46,24 @@ describe("App", () => {
     expect((await screen.findByTestId("version")).textContent).toBe("v0.1.0");
   });
 
-  it("liste les sources suivies et propose d'en ajouter", async () => {
+  it("liste les sources avec leurs non lus et affiche le fil", async () => {
     render(<App />);
     expect(await screen.findByText("Exemple")).toBeTruthy();
+    expect(await screen.findAllByLabelText("4 non lus")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Tous les articles" })).toBeTruthy();
+  });
+
+  it("ouvre le formulaire d'ajout depuis la colonne de gauche", async () => {
+    render(<App />);
+    await screen.findByText("Exemple");
+    fireEvent.click(screen.getByRole("button", { name: "+ Ajouter une source" }));
     expect(screen.getByRole("heading", { name: "Ajouter une source" })).toBeTruthy();
+  });
+
+  it("choisir une source filtre le fil", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByText("Exemple"));
+    expect(await screen.findByRole("heading", { name: "Exemple" })).toBeTruthy();
   });
 
   it("actualise toutes les sources et résume le résultat", async () => {

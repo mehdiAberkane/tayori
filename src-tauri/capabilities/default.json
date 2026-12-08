@@ -14,6 +14,11 @@
     "allow-rename-source",
     "allow-delete-source",
     "allow-refresh-all-sources",
-    "allow-refresh-source"
+    "allow-refresh-source",
+    "allow-list-articles",
+    "allow-unread-counts",
+    "allow-set-article-read",
+    "allow-mark-all-read",
+    "allow-open-article"
   ]
 }

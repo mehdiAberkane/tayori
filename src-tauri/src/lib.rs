@@ -33,6 +33,9 @@ fn get_app_info() -> AppInfo {
 
 pub fn run() {
     tauri::Builder::default()
+        // Ouverture des liens depuis Rust seulement : aucune permission opener
+        // n'est donnée à la fenêtre (voir commands::open_article).
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let path = app.path().app_data_dir()?.join(db::DB_FILE_NAME);
             let database = db::Database::open(&path)?;
@@ -49,6 +52,11 @@ pub fn run() {
             commands::delete_source,
             commands::refresh_all_sources,
             commands::refresh_source,
+            commands::list_articles,
+            commands::unread_counts,
+            commands::set_article_read,
+            commands::mark_all_read,
+            commands::open_article,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Tayori");

@@ -59,6 +59,10 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE sources ADD COLUMN retry_after_until INTEGER;
     ALTER TABLE articles ADD COLUMN content TEXT;
     "#,
+    // Version 3 : compter les non lus sans parcourir les articles lus.
+    r#"
+    CREATE INDEX idx_articles_unread ON articles(source_id) WHERE is_read = 0;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

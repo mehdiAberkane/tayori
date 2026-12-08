@@ -10,6 +10,11 @@ fn main() {
         "delete_source",
         "refresh_all_sources",
         "refresh_source",
+        "list_articles",
+        "unread_counts",
+        "set_article_read",
+        "mark_all_read",
+        "open_article",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

@@ -10,6 +10,20 @@ export function formatDate(seconds: number | null): string {
   return dateFormat.format(new Date(seconds * 1000));
 }
 
+const relativeFormat = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
+
+/** Date relative (« il y a 3 heures ») ; au-delà d'un mois, date courte. */
+export function formatRelative(seconds: number | null, nowMs: number = Date.now()): string {
+  if (seconds === null || !Number.isFinite(seconds)) return "";
+  const diff = Math.round(seconds - nowMs / 1000);
+  const abs = Math.abs(diff);
+  if (abs < 60) return "à l'instant";
+  if (abs < 3600) return relativeFormat.format(Math.round(diff / 60), "minute");
+  if (abs < 86400) return relativeFormat.format(Math.round(diff / 3600), "hour");
+  if (abs < 30 * 86400) return relativeFormat.format(Math.round(diff / 86400), "day");
+  return formatDate(seconds);
+}
+
 /** Nom d'hôte d'une adresse, pour l'afficher sans tout le chemin. */
 export function hostOf(url: string): string {
   try {
