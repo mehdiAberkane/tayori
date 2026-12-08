@@ -33,6 +33,13 @@
     "allow-read-article",
     "allow-load-article-image",
     "allow-open-article-link",
-    "allow-set-article-kept"
+    "allow-set-article-kept",
+    "allow-pick-opml",
+    "allow-confirm-opml-import",
+    "allow-cancel-pending",
+    "allow-export-opml",
+    "allow-export-backup",
+    "allow-pick-backup",
+    "allow-confirm-restore"
   ]
 }

@@ -10,6 +10,7 @@ mod categories;
 mod migrations;
 mod settings;
 mod sources;
+mod transfer;
 
 use std::fmt;
 use std::path::Path;
@@ -24,6 +25,7 @@ pub use categories::Category;
 pub use migrations::SCHEMA_VERSION;
 pub use settings::{ScheduleState, Settings};
 pub use sources::{FetchState, NewSource, Source};
+pub use transfer::SavedArticle;
 
 /// Nom du fichier de la base dans le dossier de données de l'application.
 pub const DB_FILE_NAME: &str = "tayori.db";
