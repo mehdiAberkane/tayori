@@ -53,8 +53,11 @@ jobs:
   checks:
     needs: version
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    # Le maximum demandé par un job de ci.yml (gitleaks lit les PR) : sinon
+    # GitHub refuse de démarrer le workflow.
     permissions:
       contents: read
+      pull-requests: read
 
   build:
     needs: checks
