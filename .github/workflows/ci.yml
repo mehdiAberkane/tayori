@@ -32,7 +32,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          components: clippy, rustfmt
+          components: clippy, rustfmt, llvm-tools-preview
 
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -46,8 +46,8 @@ jobs:
       - name: Lint (ESLint)
         run: npm run lint
 
-      - name: Tests frontend (Vitest)
-        run: npm test
+      - name: Tests frontend et couverture (Vitest, seuils dans vitest.config.ts)
+        run: npm run test:coverage
 
       - name: Audit des dépendances npm
         run: npm audit --audit-level=high
@@ -60,14 +60,23 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: Tests Rust
-        working-directory: src-tauri
-        run: cargo test
-
-      - name: Installer cargo-audit (binaire précompilé)
+      - name: Installer cargo-llvm-cov et cargo-audit (binaires précompilés)
         uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
-          tool: cargo-audit
+          # Version exacte de cargo-llvm-cov : la monter ici (Dependabot ne la voit pas).
+          tool: cargo-llvm-cov@0.9.4,cargo-audit
+
+      # Les tests Rust, mesurés : échoue si un test échoue ou si la couverture
+      # des lignes passe sous le seuil, fixé juste sous le niveau atteint
+      # (à monter, jamais à baisser). Atteint le 09/12/2026 (TAY-15) : 73.81 %.
+      - name: Tests Rust et couverture (cargo llvm-cov)
+        working-directory: src-tauri
+        shell: bash
+        run: |
+          cargo llvm-cov --fail-under-lines 73.7 || {
+            echo "::error::Tests Rust en échec, ou couverture des lignes sous le seuil (tableau ci-dessus)"
+            exit 1
+          }
 
       - name: Audit des dépendances Rust (cargo-audit)
         working-directory: src-tauri
