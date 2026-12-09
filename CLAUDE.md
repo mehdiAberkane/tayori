@@ -39,12 +39,13 @@ npm run tauri dev      # lancer l'application
 npm run build          # typage TypeScript + build Vite
 npm run lint           # ESLint
 npm test               # Vitest
+npm run test:coverage  # Vitest avec seuils de couverture (vitest.config.ts)
 npm audit --audit-level=high
 
 cd src-tauri
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test
+cargo test             # la CI lance cargo llvm-cov avec un seuil de lignes
 ```
 
 Toutes ces vérifications doivent passer avant de pousser. Toute logique nouvelle ou corrigée a ses tests unitaires.
