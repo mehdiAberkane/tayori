@@ -9,6 +9,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+use crate::alerts::keywords::{self, Keyword, KeywordMode, MAX_KEYWORDS, Matcher};
 use crate::db::Settings;
 use crate::db::{
     Article, ArticleQuery, ArticleScope, Category, Database, NewSource, Source, UnreadCounts,
@@ -282,9 +283,17 @@ pub fn list_articles(
         before: before.map(|c| (c.sort_at, c.id)),
         limit: limit.clamp(1, MAX_PAGE_SIZE),
     };
-    lock(&db)?
-        .list_articles_page(&query)
-        .map_err(|e| e.to_string())
+    let db = lock(&db)?;
+    let mut articles = db.list_articles_page(&query).map_err(|e| e.to_string())?;
+    let matcher = Matcher::new(&db.list_keywords().map_err(|e| e.to_string())?);
+    if !matcher.is_empty() {
+        for article in &mut articles {
+            let marks = matcher.marks(&article.title, article.summary.as_deref());
+            article.watched = marks.watched;
+            article.muted_by = marks.muted_by;
+        }
+    }
+    Ok(articles)
 }
 
 /// Longueur maximale d'une recherche.
@@ -311,16 +320,25 @@ pub fn unread_counts(db: State<'_, AppDb>) -> Result<UnreadCounts, String> {
 }
 
 #[tauri::command]
-pub fn set_article_read(db: State<'_, AppDb>, id: i64, read: bool) -> Result<bool, String> {
-    lock(&db)?.set_read(id, read).map_err(|e| e.to_string())
+pub fn set_article_read(
+    app: AppHandle,
+    db: State<'_, AppDb>,
+    id: i64,
+    read: bool,
+) -> Result<bool, String> {
+    let changed = lock(&db)?.set_read(id, read).map_err(|e| e.to_string())?;
+    crate::tray::update_unread(&app);
+    Ok(changed)
 }
 
 /// Marque comme lus les articles d'une source, ou de toutes, déjà reçus.
 #[tauri::command]
-pub fn mark_all_read(db: State<'_, AppDb>, scope: Scope) -> Result<u64, String> {
-    lock(&db)?
+pub fn mark_all_read(app: AppHandle, db: State<'_, AppDb>, scope: Scope) -> Result<u64, String> {
+    let n = lock(&db)?
         .mark_all_read(scope.into(), now())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    crate::tray::update_unread(&app);
+    Ok(n)
 }
 
 /// Ouvre un article dans le navigateur du système et le marque comme lu.
@@ -658,18 +676,22 @@ pub fn confirm_restore(
 /// Actualise toutes les sources ; une source en erreur n'arrête pas les autres.
 #[tauri::command]
 pub async fn refresh_all_sources(
+    app: AppHandle,
     db: State<'_, AppDb>,
     net: State<'_, AppNet>,
     scheduler: State<'_, AppScheduler>,
 ) -> Result<RefreshReport, String> {
     let fetcher = net.0.clone();
     let _pass = scheduler.0.lock_pass().await;
-    refresh::refresh_all(&fetcher, &db.0, now()).await
+    let report = refresh::refresh_all(&fetcher, &db.0, now()).await;
+    crate::tray::update_unread(&app);
+    report
 }
 
 /// Actualise une seule source.
 #[tauri::command]
 pub async fn refresh_source(
+    app: AppHandle,
     db: State<'_, AppDb>,
     net: State<'_, AppNet>,
     scheduler: State<'_, AppScheduler>,
@@ -677,7 +699,9 @@ pub async fn refresh_source(
 ) -> Result<SourceReport, String> {
     let fetcher = net.0.clone();
     let _pass = scheduler.0.lock_pass().await;
-    Ok(refresh::refresh_source(&fetcher, &db.0, id, now()).await)
+    let report = refresh::refresh_source(&fetcher, &db.0, id, now()).await;
+    crate::tray::update_unread(&app);
+    Ok(report)
 }
 
 /// Intervalle en minutes, dans les bornes acceptées.
@@ -742,6 +766,76 @@ pub fn set_source_interval(
         .map_err(|e| e.to_string())?;
     scheduler.0.wake();
     Ok(changed)
+}
+
+// --- Mots-clés, notifications, lancement au démarrage ---------------------------
+
+#[tauri::command]
+pub fn list_keywords(db: State<'_, AppDb>) -> Result<Vec<Keyword>, String> {
+    lock(&db)?.list_keywords().map_err(|e| e.to_string())
+}
+
+/// Ajoute un mot-clé suivi (`watch`) ou masqué (`mute`).
+#[tauri::command]
+pub fn add_keyword(
+    db: State<'_, AppDb>,
+    word: String,
+    mode: KeywordMode,
+    whole_word: bool,
+    notify: bool,
+) -> Result<Vec<Keyword>, String> {
+    let word = keywords::validate_word(&word)?;
+    let db = lock(&db)?;
+    if db.count_keywords().map_err(|e| e.to_string())? >= MAX_KEYWORDS {
+        return Err(format!("{MAX_KEYWORDS} mots-clés au plus"));
+    }
+    db.insert_keyword(&word, mode, whole_word, notify)
+        .map_err(|e| e.to_string())?;
+    db.list_keywords().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_keyword(db: State<'_, AppDb>, id: i64) -> Result<Vec<Keyword>, String> {
+    let db = lock(&db)?;
+    db.delete_keyword(id).map_err(|e| e.to_string())?;
+    db.list_keywords().map_err(|e| e.to_string())
+}
+
+/// Notifications des nouveaux articles d'une source (coupées par défaut).
+#[tauri::command]
+pub fn set_source_notify(db: State<'_, AppDb>, id: i64, notify: bool) -> Result<bool, String> {
+    lock(&db)?
+        .set_source_notify(id, notify)
+        .map_err(|e| e.to_string())
+}
+
+/// Notifications des nouveaux articles des sources d'une catégorie.
+#[tauri::command]
+pub fn set_category_notify(db: State<'_, AppDb>, id: i64, notify: bool) -> Result<bool, String> {
+    lock(&db)?
+        .set_category_notify(id, notify)
+        .map_err(|e| e.to_string())
+}
+
+/// Tayori est-il lancé au démarrage de la session ?
+#[tauri::command]
+pub fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+/// Lance (ou non) Tayori au démarrage de la session.
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let launcher = app.autolaunch();
+    if enabled {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    }
+    .map_err(|e| e.to_string())?;
+    launcher.is_enabled().map_err(|e| e.to_string())
 }
 
 /// La fenêtre signale si le PC est en ligne ; rien ne part hors ligne.

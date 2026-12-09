@@ -5,6 +5,7 @@
 //! transaction, pour que la base reste cohérente même si l'application est
 //! coupée en pleine écriture.
 
+mod alerts;
 mod articles;
 mod categories;
 mod migrations;
@@ -43,6 +44,8 @@ pub enum DbError {
     SourceAlreadyExists,
     /// Une catégorie porte déjà ce nom.
     CategoryAlreadyExists,
+    /// Ce mot-clé existe déjà (avec le même rôle).
+    KeywordAlreadyExists,
 }
 
 impl fmt::Display for DbError {
@@ -56,6 +59,7 @@ impl fmt::Display for DbError {
             ),
             DbError::SourceAlreadyExists => write!(f, "cette source est déjà suivie"),
             DbError::CategoryAlreadyExists => write!(f, "une catégorie porte déjà ce nom"),
+            DbError::KeywordAlreadyExists => write!(f, "ce mot-clé existe déjà"),
         }
     }
 }
@@ -67,7 +71,8 @@ impl std::error::Error for DbError {
             DbError::Io(e) => Some(e),
             DbError::SchemaTooNew { .. }
             | DbError::SourceAlreadyExists
-            | DbError::CategoryAlreadyExists => None,
+            | DbError::CategoryAlreadyExists
+            | DbError::KeywordAlreadyExists => None,
         }
     }
 }

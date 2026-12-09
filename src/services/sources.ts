@@ -18,6 +18,8 @@ export interface Source {
   kind: "feed" | "page";
   /** Sélecteur CSS des liens d'articles d'une page suivie. */
   linkSelector: string | null;
+  /** Les nouveaux articles de la source sont notifiés. */
+  notify?: boolean;
 }
 
 export interface PreviewItem {

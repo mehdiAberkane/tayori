@@ -1,3 +1,4 @@
+pub mod alerts;
 pub mod commands;
 pub mod db;
 pub mod feeds;
@@ -6,6 +7,7 @@ pub mod net;
 pub mod reader;
 pub mod refresh;
 pub mod transfer;
+pub mod tray;
 pub mod update;
 
 use std::sync::{Arc, Mutex};
@@ -13,7 +15,8 @@ use std::sync::{Arc, Mutex};
 use commands::{AppDb, AppNet, AppScheduler};
 use refresh::scheduler::{self, RefreshEvent, Scheduler};
 use serde::Serialize;
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
 
 /// Informations affichées dans la fenêtre (nom, version).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -38,6 +41,18 @@ fn get_app_info() -> AppInfo {
 
 pub fn run() {
     tauri::Builder::default()
+        // Instance unique (en premier) : relancer Tayori ramène la fenêtre
+        // déjà ouverte au lieu d'en ouvrir une seconde.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main_window(app);
+        }))
+        // Notifications, lancement au démarrage : utilisés depuis Rust
+        // seulement, aucune permission notification ni autostart pour la fenêtre.
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         // Ouverture des liens depuis Rust seulement : aucune permission opener
         // n'est donnée à la fenêtre (voir commands::open_article).
         .plugin(tauri_plugin_opener::init())
@@ -58,17 +73,43 @@ pub fn run() {
             app.manage(commands::AppPending::default());
             app.manage(update::AppUpdate::default());
 
+            tray::create(app.handle())?;
+
             // Actualisation en arrière-plan : au lancement, puis selon les
-            // intervalles. La fenêtre reçoit un événement « refresh ».
+            // intervalles. La fenêtre reçoit un événement « refresh » ; les
+            // nouveaux articles d'un passage donnent au plus une notification.
             let handle = app.handle().clone();
+            let watcher = alerts::Watcher::default();
             tauri::async_runtime::spawn(async move {
                 let db = handle.state::<AppDb>();
                 let emit = |event: RefreshEvent| {
+                    match &event {
+                        RefreshEvent::Started { .. } => watcher.start(&db.0),
+                        RefreshEvent::Finished { .. } => {
+                            if let Some(notice) = watcher.finish(&db.0) {
+                                let _ = handle
+                                    .notification()
+                                    .builder()
+                                    .title(notice.title)
+                                    .body(notice.body)
+                                    .show();
+                            }
+                            tray::update_unread(&handle);
+                        }
+                    }
                     let _ = handle.emit("refresh", event);
                 };
                 scheduler::run_forever(&scheduler, &fetcher, &db.0, commands::now, &emit).await;
             });
             Ok(())
+        })
+        // Fermer la fenêtre la masque : Tayori reste dans la zone de
+        // notification et continue d'actualiser (« Quitter » dans son menu).
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
@@ -106,6 +147,13 @@ pub fn run() {
             commands::export_backup,
             commands::pick_backup,
             commands::confirm_restore,
+            commands::list_keywords,
+            commands::add_keyword,
+            commands::delete_keyword,
+            commands::set_source_notify,
+            commands::set_category_notify,
+            commands::get_autostart,
+            commands::set_autostart,
             update::check_update,
             update::install_update,
         ])

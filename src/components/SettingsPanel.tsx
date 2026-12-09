@@ -8,6 +8,7 @@ import {
   type Settings,
 } from "../services/settings";
 import { errorMessage, type Source } from "../services/sources";
+import { AlertsPanel } from "./AlertsPanel";
 import { TransferPanel } from "./TransferPanel";
 import { UpdatePanel } from "./UpdatePanel";
 
@@ -148,6 +149,8 @@ export function SettingsPanel({ sources, onChanged }: Props) {
           </ul>
         </div>
       )}
+
+      <AlertsPanel sources={sources} onChanged={onChanged} />
 
       <TransferPanel
         onChanged={() => {

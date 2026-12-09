@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-keyword"
+description = "Enables the add_keyword command without any pre-configured scope."
+commands.allow = ["add_keyword"]
+
+[[permission]]
+identifier = "deny-add-keyword"
+description = "Denies the add_keyword command without any pre-configured scope."
+commands.deny = ["add_keyword"]

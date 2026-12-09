@@ -59,6 +59,7 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
             "articles",
             "articles_fts",
             "categories",
+            "keywords",
             "purged_articles",
             "settings",
             "sources"
@@ -426,6 +427,7 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
             "articles",
             "articles_fts",
             "categories",
+            "keywords",
             "purged_articles",
             "settings",
             "sources"

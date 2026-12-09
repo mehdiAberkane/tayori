@@ -151,6 +151,8 @@ export function ArticleList({
           const index = first + offset;
           const isSelected = index === current;
           const source = sourceNames.get(article.sourceId);
+          const watched = article.watched ?? [];
+          const muted = Boolean(article.mutedBy);
           return (
             <div
               key={article.id}
@@ -164,38 +166,56 @@ export function ArticleList({
                 onOpen(article);
               }}
               style={{ top: index * ROW_HEIGHT, height: ROW_HEIGHT }}
-              className={`absolute inset-x-0 cursor-pointer overflow-hidden border-b border-zinc-100 px-4 py-2 dark:border-zinc-900 ${
+              data-watched={watched.length > 0 || undefined}
+              data-muted={muted || undefined}
+              className={`absolute inset-x-0 cursor-pointer overflow-hidden border-b border-l-4 border-b-zinc-100 px-4 py-2 dark:border-b-zinc-900 ${
+                watched.length > 0 && !muted ? "border-l-amber-400" : "border-l-transparent"
+              } ${
                 isSelected ? "bg-sky-50 dark:bg-sky-950/40" : "hover:bg-zinc-50 dark:hover:bg-zinc-900"
-              }`}
+              } ${muted ? "opacity-60" : ""}`}
             >
-              <div className="flex items-baseline gap-2">
-                {!article.isRead && (
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full bg-sky-500"
-                    aria-label="non lu"
-                  />
-                )}
-                <p
-                  className={`min-w-0 flex-1 truncate text-sm ${
-                    article.isRead ? "text-zinc-500" : "font-semibold"
-                  }`}
-                >
-                  {article.title || "(sans titre)"}
+              {muted ? (
+                // Article replié par un mot-clé masqué : il s'ouvre normalement.
+                <p className="truncate text-xs italic text-zinc-500">
+                  Masqué (« {article.mutedBy} »){source ? ` · ${source}` : ""}
                 </p>
-                {article.isKept && (
-                  <span className="shrink-0 text-xs text-amber-500" aria-label="à lire plus tard">
-                    ★
-                  </span>
-                )}
-                <span className="shrink-0 text-xs text-zinc-400">
-                  {formatRelative(article.publishedAt ?? article.receivedAt)}
-                </span>
-              </div>
-              {showSource && source && (
-                <p className="truncate text-xs text-sky-700 dark:text-sky-400">{source}</p>
-              )}
-              {article.summary && (
-                <p className="line-clamp-2 text-xs text-zinc-500">{article.summary}</p>
+              ) : (
+                <>
+                  <div className="flex items-baseline gap-2">
+                    {!article.isRead && (
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full bg-sky-500"
+                        aria-label="non lu"
+                      />
+                    )}
+                    <p
+                      className={`min-w-0 flex-1 truncate text-sm ${
+                        article.isRead ? "text-zinc-500" : "font-semibold"
+                      }`}
+                    >
+                      {article.title || "(sans titre)"}
+                    </p>
+                    {article.isKept && (
+                      <span className="shrink-0 text-xs text-amber-500" aria-label="à lire plus tard">
+                        ★
+                      </span>
+                    )}
+                    <span className="shrink-0 text-xs text-zinc-400">
+                      {formatRelative(article.publishedAt ?? article.receivedAt)}
+                    </span>
+                  </div>
+                  {showSource && source && (
+                    <p className="truncate text-xs text-sky-700 dark:text-sky-400">{source}</p>
+                  )}
+                  {watched.length > 0 && (
+                    <p className="truncate text-xs text-amber-600 dark:text-amber-400">
+                      {watched.map((k) => `« ${k} »`).join(" ")}
+                    </p>
+                  )}
+                  {article.summary && (
+                    <p className="line-clamp-2 text-xs text-zinc-500">{article.summary}</p>
+                  )}
+                </>
               )}
             </div>
           );

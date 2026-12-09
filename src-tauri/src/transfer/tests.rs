@@ -346,10 +346,12 @@ fn restore_skips_invalid_entries_and_settings() {
         category: None,
         refresh_interval_minutes: None,
         link_selector: None,
+        notify: false,
     });
     backup.categories.push(BackupCategory {
         name: "Couleur piégée".to_owned(),
         color: Some("red;background:url(x)".to_owned()),
+        notify: false,
     });
     let mut target = db();
     let preview = preview_restore(&target, &backup).unwrap();
@@ -493,4 +495,53 @@ fn restore_reads_version_1_backups_and_skips_bad_selectors() {
 
 fn db_empty() -> Database {
     db()
+}
+
+#[test]
+fn backup_keeps_keywords_and_notification_settings() {
+    use crate::alerts::keywords::KeywordMode;
+    let db = filled();
+    let sec = db.list_sources().unwrap()[0].clone();
+    db.set_source_notify(sec.id, true).unwrap();
+    db.set_category_notify(sec.category_id.unwrap(), true)
+        .unwrap();
+    db.insert_keyword("CVE", KeywordMode::Watch, true, true)
+        .unwrap();
+    db.insert_keyword("sponsorisé", KeywordMode::Mute, false, false)
+        .unwrap();
+    let mut backup = build_backup(&db, NOW).unwrap();
+    assert_eq!(backup.keywords.len(), 2);
+    // Un mot-clé piégé ou vide est écarté à la restauration.
+    backup.keywords.push(BackupKeyword {
+        word: "  ".to_owned(),
+        mode: KeywordMode::Watch,
+        whole_word: false,
+        notify: false,
+    });
+    let json = serde_json::to_vec(&backup).unwrap();
+
+    let mut target = db_empty();
+    apply_restore(&mut target, &parse_backup(&json).unwrap(), NOW).unwrap();
+    let words: Vec<(String, bool)> = target
+        .list_keywords()
+        .unwrap()
+        .into_iter()
+        .map(|k| (k.word, k.notify))
+        .collect();
+    assert_eq!(
+        words,
+        [("CVE".to_owned(), true), ("sponsorisé".to_owned(), false)]
+    );
+    assert!(target.list_sources().unwrap()[0].notify);
+    assert!(target.list_categories().unwrap()[0].notify);
+
+    // Restaurer deux fois ne double rien.
+    apply_restore(&mut target, &parse_backup(&json).unwrap(), NOW).unwrap();
+    assert_eq!(target.count_keywords().unwrap(), 2);
+
+    // Une sauvegarde plus ancienne, sans mots-clés, reste lisible.
+    let old = serde_json::to_string(&backup)
+        .unwrap()
+        .replace(r#""keywords":"#, r#""ignored":"#);
+    assert!(parse_backup(old.as_bytes()).unwrap().keywords.is_empty());
 }

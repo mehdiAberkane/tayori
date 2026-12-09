@@ -45,6 +45,8 @@ pub struct Source {
     pub kind: String,
     /// Sélecteur CSS des liens d'articles d'une page suivie.
     pub link_selector: Option<String>,
+    /// Les nouveaux articles de la source sont notifiés.
+    pub notify: bool,
 }
 
 /// Adresse du flux et validateurs de la dernière réponse.
@@ -61,7 +63,7 @@ pub struct FetchState {
 
 const SOURCE_COLUMNS: &str =
     "id, feed_url, site_url, title, category_id, last_fetched_at, last_error, created_at,
-     refresh_interval_minutes, consecutive_failures, kind, link_selector";
+     refresh_interval_minutes, consecutive_failures, kind, link_selector, notify";
 
 fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
     Ok(Source {
@@ -77,6 +79,7 @@ fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
         consecutive_failures: row.get(9)?,
         kind: row.get(10)?,
         link_selector: row.get(11)?,
+        notify: row.get(12)?,
     })
 }
 

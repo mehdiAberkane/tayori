@@ -16,6 +16,10 @@ export interface Article {
   isKept: boolean;
   /** Date de classement : avec `id`, curseur de la page suivante. */
   sortAt: number;
+  /** Mots-clés suivis trouvés dans l'article : il est mis en avant. */
+  watched?: string[];
+  /** Mot-clé masqué trouvé : l'article est replié. */
+  mutedBy?: string | null;
 }
 
 export interface UnreadCounts {

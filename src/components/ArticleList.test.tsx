@@ -115,4 +115,23 @@ describe("ArticleList", () => {
     setup([article(1), article(2, { isRead: true })]);
     expect(screen.getAllByLabelText("non lu")).toHaveLength(1);
   });
+
+  it("met en avant un article qui contient un mot-clé suivi", () => {
+    setup([article(1, { watched: ["CVE", "<b>Tauri</b>"] }), article(2)]);
+    const row = document.getElementById("article-1")!;
+    expect(row.dataset.watched).toBe("true");
+    // Le mot-clé est affiché comme du texte.
+    expect(screen.getByText("« CVE » « <b>Tauri</b> »")).toBeTruthy();
+    expect(row.querySelector("b")).toBeNull();
+    expect(document.getElementById("article-2")!.dataset.watched).toBeUndefined();
+  });
+
+  it("replie un article masqué, qui s'ouvre toujours", () => {
+    const handlers = setup([article(1, { mutedBy: "sponsorisé", summary: "Résumé caché" })]);
+    expect(screen.getByText("Masqué (« sponsorisé ») · Exemple")).toBeTruthy();
+    expect(screen.queryByText("Article 1")).toBeNull();
+    expect(screen.queryByText("Résumé caché")).toBeNull();
+    fireEvent.click(document.getElementById("article-1")!);
+    expect(handlers.onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+  });
 });

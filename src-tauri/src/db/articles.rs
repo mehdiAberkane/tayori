@@ -34,6 +34,10 @@ pub struct Article {
     pub is_kept: bool,
     /// Date de classement : avec `id`, sert de curseur pour la page suivante.
     pub sort_at: i64,
+    /// Mots-clés suivis trouvés dans l'article (rempli par la commande).
+    pub watched: Vec<String>,
+    /// Mot-clé masqué trouvé : l'article est replié (rempli par la commande).
+    pub muted_by: Option<String>,
 }
 
 /// Quels articles : tous, ceux d'une source, ou ceux d'une catégorie
@@ -149,6 +153,8 @@ fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
         is_read: row.get(9)?,
         is_kept: row.get(10)?,
         sort_at: row.get(11)?,
+        watched: Vec::new(),
+        muted_by: None,
     })
 }
 
