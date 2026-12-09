@@ -68,12 +68,12 @@ jobs:
 
       # Les tests Rust, mesurés : échoue si un test échoue ou si la couverture
       # des lignes passe sous le seuil, fixé juste sous le niveau atteint
-      # (à monter, jamais à baisser).
+      # (à monter, jamais à baisser). Atteint le 09/12/2026 (TAY-15) : 73.81 %.
       - name: Tests Rust et couverture (cargo llvm-cov)
         working-directory: src-tauri
         shell: bash
         run: |
-          cargo llvm-cov --fail-under-lines 1 || {
+          cargo llvm-cov --fail-under-lines 73.7 || {
             echo "::error::Tests Rust en échec, ou couverture des lignes sous le seuil (tableau ci-dessus)"
             exit 1
           }
