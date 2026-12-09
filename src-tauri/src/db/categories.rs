@@ -11,6 +11,8 @@ pub struct Category {
     pub name: String,
     /// Couleur `#rrggbb`, validée par l'appelant.
     pub color: Option<String>,
+    /// Les nouveaux articles de ses sources sont notifiés.
+    pub notify: bool,
 }
 
 fn unique_to_exists(e: rusqlite::Error) -> DbError {
@@ -37,12 +39,13 @@ impl Database {
     pub fn get_category(&self, id: i64) -> DbResult<Option<Category>> {
         Ok(self
             .conn
-            .prepare_cached("SELECT id, name, color FROM categories WHERE id = ?1")?
+            .prepare_cached("SELECT id, name, color, notify FROM categories WHERE id = ?1")?
             .query_row(params![id], |row| {
                 Ok(Category {
                     id: row.get(0)?,
                     name: row.get(1)?,
                     color: row.get(2)?,
+                    notify: row.get(3)?,
                 })
             })
             .optional()?)
@@ -52,12 +55,13 @@ impl Database {
     pub fn list_categories(&self) -> DbResult<Vec<Category>> {
         let mut stmt = self
             .conn
-            .prepare_cached("SELECT id, name, color FROM categories ORDER BY name, id")?;
+            .prepare_cached("SELECT id, name, color, notify FROM categories ORDER BY name, id")?;
         let rows = stmt.query_map([], |row| {
             Ok(Category {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 color: row.get(2)?,
+                notify: row.get(3)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

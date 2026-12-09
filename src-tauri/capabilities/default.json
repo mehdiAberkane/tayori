@@ -43,6 +43,13 @@
     "allow-pick-backup",
     "allow-confirm-restore",
     "allow-check-update",
-    "allow-install-update"
+    "allow-install-update",
+    "allow-list-keywords",
+    "allow-add-keyword",
+    "allow-delete-keyword",
+    "allow-set-source-notify",
+    "allow-set-category-notify",
+    "allow-get-autostart",
+    "allow-set-autostart"
   ]
 }

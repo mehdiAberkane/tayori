@@ -10,6 +10,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::alerts::keywords::{KeywordMode, MAX_KEYWORDS, validate_word};
 use crate::commands::{
     validate_category_name, validate_color, validate_feed_url, validate_interval,
     validate_keep_read_days, validate_link_selector, validate_site_url, validate_title,
@@ -241,6 +242,8 @@ pub fn export_opml(db: &Database) -> Result<String, String> {
 pub struct BackupCategory {
     pub name: String,
     pub color: Option<String>,
+    #[serde(default)]
+    pub notify: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,6 +257,17 @@ pub struct BackupSource {
     /// Sélecteur des liens d'articles d'une page suivie (version 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_selector: Option<String>,
+    #[serde(default)]
+    pub notify: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupKeyword {
+    pub word: String,
+    pub mode: KeywordMode,
+    pub whole_word: bool,
+    pub notify: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,6 +304,9 @@ pub struct Backup {
     pub sources: Vec<BackupSource>,
     /// Articles lus ou gardés : leur état, et de quoi recréer les gardés.
     pub articles: Vec<BackupArticle>,
+    /// Mots-clés suivis ou masqués (absents des sauvegardes plus anciennes).
+    #[serde(default)]
+    pub keywords: Vec<BackupKeyword>,
 }
 
 /// Construit la sauvegarde complète.
@@ -314,6 +331,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
             site_url: s.site_url,
             title: s.title,
             link_selector: s.link_selector,
+            notify: s.notify,
         })
         .collect();
     let articles = db
@@ -346,10 +364,22 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
             .map(|c| BackupCategory {
                 name: c.name,
                 color: c.color,
+                notify: c.notify,
             })
             .collect(),
         sources,
         articles,
+        keywords: db
+            .list_keywords()
+            .map_err(e)?
+            .into_iter()
+            .map(|k| BackupKeyword {
+                word: k.word,
+                mode: k.mode,
+                whole_word: k.whole_word,
+                notify: k.notify,
+            })
+            .collect(),
     })
 }
 
@@ -464,10 +494,14 @@ pub fn apply_restore(
             continue;
         };
         let color = validate_color(c.color.as_deref()).ok().flatten();
-        let (_, created) = db
+        let (id, created) = db
             .find_or_create_category(&name, color.as_deref())
             .map_err(e)?;
         result.categories_created += usize::from(created);
+        // Une catégorie déjà là garde son réglage.
+        if created && c.notify {
+            db.set_category_notify(id, true).map_err(e)?;
+        }
     }
 
     for s in &backup.sources {
@@ -509,7 +543,24 @@ pub fn apply_restore(
         {
             db.set_source_interval(id, Some(minutes)).map_err(e)?;
         }
+        if s.notify {
+            db.set_source_notify(id, true).map_err(e)?;
+        }
         result.sources_added += 1;
+    }
+
+    // Mots-clés : validés comme une saisie ; ceux déjà là sont gardés.
+    for k in &backup.keywords {
+        if db.count_keywords().map_err(e)? >= MAX_KEYWORDS {
+            break;
+        }
+        let Ok(word) = validate_word(&k.word) else {
+            continue;
+        };
+        match db.insert_keyword(&word, k.mode, k.whole_word, k.notify) {
+            Ok(_) | Err(crate::db::DbError::KeywordAlreadyExists) => {}
+            Err(err) => return Err(err.to_string()),
+        }
     }
 
     for a in &backup.articles {

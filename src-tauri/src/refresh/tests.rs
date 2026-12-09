@@ -809,3 +809,12 @@ async fn les_reglages_par_defaut_puis_enregistres_sont_relus() {
     assert!(db.set_source_interval(ids[0], Some(15)).unwrap());
     assert_eq!(db.schedule_states().unwrap()[0].interval_minutes, Some(15));
 }
+
+#[test]
+fn actualiser_depuis_la_zone_de_notification_force_un_passage_complet_une_fois() {
+    let scheduler = Scheduler::default();
+    assert!(!scheduler.take_force());
+    scheduler.refresh_now();
+    assert!(scheduler.take_force());
+    assert!(!scheduler.take_force());
+}

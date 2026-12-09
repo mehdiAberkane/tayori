@@ -5,6 +5,8 @@ export interface Category {
   name: string;
   /** `#rrggbb`, validée côté Rust. */
   color: string | null;
+  /** Les nouveaux articles de ses sources sont notifiés. */
+  notify?: boolean;
 }
 
 /** Couleurs proposées pour les catégories. */

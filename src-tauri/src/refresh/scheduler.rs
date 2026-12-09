@@ -29,6 +29,9 @@ pub enum RefreshEvent {
 #[derive(Debug)]
 pub struct Scheduler {
     online: AtomicBool,
+    /// Le prochain passage actualise toutes les sources en bonne santé, pas
+    /// seulement celles qui sont dues (« Actualiser » de la zone de notification).
+    force: AtomicBool,
     wake: Notify,
     /// Un seul passage à la fois (automatique ou demandé).
     pass: tokio::sync::Mutex<()>,
@@ -38,6 +41,7 @@ impl Default for Scheduler {
     fn default() -> Self {
         Self {
             online: AtomicBool::new(true),
+            force: AtomicBool::new(false),
             wake: Notify::new(),
             pass: tokio::sync::Mutex::new(()),
         }
@@ -60,6 +64,17 @@ impl Scheduler {
     /// Relance un passage (réglages changés…).
     pub fn wake(&self) {
         self.wake.notify_one();
+    }
+
+    /// Relance un passage sur toutes les sources en bonne santé.
+    pub fn refresh_now(&self) {
+        self.force.store(true, Ordering::SeqCst);
+        self.wake.notify_one();
+    }
+
+    /// Le prochain passage doit-il tout actualiser ? (remis à zéro)
+    pub fn take_force(&self) -> bool {
+        self.force.swap(false, Ordering::SeqCst)
     }
 
     /// Verrou d'un passage, à prendre aussi pour une actualisation demandée.
@@ -119,7 +134,8 @@ pub async fn run_forever<F: FeedFetch>(
     let mut at_launch = true;
     loop {
         if scheduler.is_online() {
-            run_pass(scheduler, fetcher, db, clock(), at_launch, emit).await;
+            let all = at_launch || scheduler.take_force();
+            run_pass(scheduler, fetcher, db, clock(), all, emit).await;
             at_launch = false;
         }
         tokio::select! {

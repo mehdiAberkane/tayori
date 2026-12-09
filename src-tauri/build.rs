@@ -39,6 +39,13 @@ fn main() {
         "confirm_restore",
         "check_update",
         "install_update",
+        "list_keywords",
+        "add_keyword",
+        "delete_keyword",
+        "set_source_notify",
+        "set_category_notify",
+        "get_autostart",
+        "set_autostart",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

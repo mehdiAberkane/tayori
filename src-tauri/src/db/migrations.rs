@@ -105,6 +105,20 @@ pub(super) const MIGRATIONS: &[&str] = &[
         CHECK (kind IN ('feed', 'page'));
     ALTER TABLE sources ADD COLUMN link_selector TEXT;
     "#,
+    // Version 7 : mots-clés suivis ou masqués, et notifications par source et
+    // par catégorie (coupées par défaut).
+    r#"
+    CREATE TABLE keywords (
+        id         INTEGER PRIMARY KEY,
+        word       TEXT    NOT NULL,
+        mode       TEXT    NOT NULL CHECK (mode IN ('watch', 'mute')),
+        whole_word INTEGER NOT NULL DEFAULT 0 CHECK (whole_word IN (0, 1)),
+        notify     INTEGER NOT NULL DEFAULT 0 CHECK (notify IN (0, 1)),
+        UNIQUE (word, mode)
+    );
+    ALTER TABLE sources ADD COLUMN notify INTEGER NOT NULL DEFAULT 0 CHECK (notify IN (0, 1));
+    ALTER TABLE categories ADD COLUMN notify INTEGER NOT NULL DEFAULT 0 CHECK (notify IN (0, 1));
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

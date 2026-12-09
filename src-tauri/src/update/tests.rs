@@ -167,10 +167,17 @@ fn window_gets_no_updater_or_process_permission() {
         serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
     for p in caps["permissions"].as_array().unwrap() {
         let p = p.as_str().unwrap_or_default();
-        assert!(
-            !p.starts_with("updater:") && !p.starts_with("process:") && !p.starts_with("dialog:"),
-            "{p}"
-        );
+        // Greffons utilisés depuis Rust seulement : aucune permission pour la
+        // fenêtre (mises à jour, fichiers, notifications, démarrage, instance unique).
+        let forbidden = [
+            "updater:",
+            "process:",
+            "dialog:",
+            "notification:",
+            "autostart:",
+            "single-instance:",
+        ];
+        assert!(!forbidden.iter().any(|f| p.starts_with(f)), "{p}");
     }
 }
 

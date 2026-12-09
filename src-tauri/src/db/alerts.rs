@@ -1,0 +1,120 @@
+//! Mots-clés, réglages de notification et nouveaux articles à annoncer.
+
+use rusqlite::{OptionalExtension, params};
+
+use super::{Database, DbError, DbResult};
+use crate::alerts::keywords::{Keyword, KeywordMode};
+use crate::alerts::notify::NewItem;
+
+impl Database {
+    /// Tous les mots-clés, par mot.
+    pub fn list_keywords(&self) -> DbResult<Vec<Keyword>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, word, mode, whole_word, notify FROM keywords
+             ORDER BY word COLLATE NOCASE, id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let mode: String = row.get(2)?;
+            Ok(Keyword {
+                id: row.get(0)?,
+                word: row.get(1)?,
+                // La contrainte CHECK de la table n'accepte que ces deux valeurs.
+                mode: KeywordMode::from_db(&mode).unwrap_or(KeywordMode::Watch),
+                whole_word: row.get(3)?,
+                notify: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn count_keywords(&self) -> DbResult<usize> {
+        let n: i64 = self
+            .conn
+            .prepare_cached("SELECT count(*) FROM keywords")?
+            .query_row([], |row| row.get(0))?;
+        Ok(usize::try_from(n).unwrap_or(usize::MAX))
+    }
+
+    /// Ajoute un mot-clé (déjà validé) ; un mot-clé masqué ne notifie jamais.
+    pub fn insert_keyword(
+        &self,
+        word: &str,
+        mode: KeywordMode,
+        whole_word: bool,
+        notify: bool,
+    ) -> DbResult<i64> {
+        let notify = notify && mode == KeywordMode::Watch;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO keywords (word, mode, whole_word, notify) VALUES (?1, ?2, ?3, ?4)",
+            )?
+            .execute(params![word, mode.as_db(), whole_word, notify])
+            .map_err(|e| match &e {
+                rusqlite::Error::SqliteFailure(err, _)
+                    if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+                {
+                    DbError::KeywordAlreadyExists
+                }
+                _ => e.into(),
+            })?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_keyword(&self, id: i64) -> DbResult<bool> {
+        let n = self
+            .conn
+            .prepare_cached("DELETE FROM keywords WHERE id = ?1")?
+            .execute(params![id])?;
+        Ok(n > 0)
+    }
+
+    pub fn set_source_notify(&self, id: i64, notify: bool) -> DbResult<bool> {
+        let n = self
+            .conn
+            .prepare_cached("UPDATE sources SET notify = ?2 WHERE id = ?1")?
+            .execute(params![id, notify])?;
+        Ok(n > 0)
+    }
+
+    pub fn set_category_notify(&self, id: i64, notify: bool) -> DbResult<bool> {
+        let n = self
+            .conn
+            .prepare_cached("UPDATE categories SET notify = ?2 WHERE id = ?1")?
+            .execute(params![id, notify])?;
+        Ok(n > 0)
+    }
+
+    /// Identifiant du dernier article enregistré (0 s'il n'y en a aucun).
+    pub fn last_article_id(&self) -> DbResult<i64> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT max(id) FROM articles")?
+            .query_row([], |row| row.get::<_, Option<i64>>(0))
+            .optional()?
+            .flatten()
+            .unwrap_or(0))
+    }
+
+    /// Articles non lus enregistrés après `after_id`, avec leur source et si
+    /// elle (ou sa catégorie) envoie des notifications. Au plus `limit`.
+    pub fn new_items_after(&self, after_id: i64, limit: u32) -> DbResult<Vec<NewItem>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT a.title, a.summary, s.title, s.notify OR coalesce(c.notify, 0)
+             FROM articles a
+             JOIN sources s ON s.id = a.source_id
+             LEFT JOIN categories c ON c.id = s.category_id
+             WHERE a.id > ?1 AND a.is_read = 0
+             ORDER BY a.sort_at DESC, a.id DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![after_id, limit], |row| {
+            Ok(NewItem {
+                title: row.get(0)?,
+                summary: row.get(1)?,
+                source_title: row.get(2)?,
+                source_notifies: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
