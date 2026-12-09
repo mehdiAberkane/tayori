@@ -14,6 +14,10 @@ export interface Source {
   refreshIntervalMinutes: number | null;
   /** Échecs d'affilée ; remis à zéro au premier succès. */
   consecutiveFailures: number;
+  /** « feed » : flux ; « page » : page web suivie (feedUrl est alors la page). */
+  kind: "feed" | "page";
+  /** Sélecteur CSS des liens d'articles d'une page suivie. */
+  linkSelector: string | null;
 }
 
 export interface PreviewItem {
@@ -45,6 +49,45 @@ export function addSource(
     title,
     siteUrl: preview.siteUrl,
     categoryId,
+    linkSelector: null,
+  });
+}
+
+/** Lien d'article trouvé sur une page suivie (texte brut, adresse http(s)). */
+export interface PageLink {
+  url: string;
+  title: string;
+}
+
+/** Aperçu d'une page à suivre, avant de l'ajouter. */
+export interface PagePreview {
+  /** Adresse finale de la page, après redirections. */
+  pageUrl: string;
+  title: string;
+  /** Les premiers liens trouvés, dans l'ordre de la page. */
+  links: PageLink[];
+  /** Nombre total de liens trouvés. */
+  total: number;
+}
+
+/** Liens trouvés sur une page avec un sélecteur CSS. Le réseau se fait côté Rust. */
+export function previewPage(url: string, selector: string): Promise<PagePreview> {
+  return invoke<PagePreview>("preview_page", { url, selector });
+}
+
+/** Suit une page : un article par nouveau lien trouvé avec le sélecteur. */
+export function addPage(
+  preview: PagePreview,
+  selector: string,
+  title: string,
+  categoryId: number | null = null,
+): Promise<Source> {
+  return invoke<Source>("add_source", {
+    feedUrl: preview.pageUrl,
+    title,
+    siteUrl: preview.pageUrl,
+    categoryId,
+    linkSelector: selector,
   });
 }
 

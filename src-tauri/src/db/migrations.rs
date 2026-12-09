@@ -98,6 +98,13 @@ pub(super) const MIGRATIONS: &[&str] = &[
     END;
     CREATE INDEX idx_articles_kept ON articles(sort_at DESC, id DESC) WHERE is_kept = 1;
     "#,
+    // Version 6 : types de sources (flux ou page web suivie) et sélecteur CSS
+    // des liens d'articles d'une page suivie.
+    r#"
+    ALTER TABLE sources ADD COLUMN kind TEXT NOT NULL DEFAULT 'feed'
+        CHECK (kind IN ('feed', 'page'));
+    ALTER TABLE sources ADD COLUMN link_selector TEXT;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

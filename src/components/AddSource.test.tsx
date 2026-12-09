@@ -55,6 +55,7 @@ describe("AddSource", () => {
       title: blog.title,
       siteUrl: blog.siteUrl,
       categoryId: null,
+      linkSelector: null,
     });
     expect(screen.queryByText("Premier article")).toBeNull();
   });
@@ -118,5 +119,103 @@ describe("AddSource", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("add_source", expect.objectContaining({ categoryId: 4 })),
     );
+  });
+
+  describe("page web suivie", () => {
+    const page = {
+      pageUrl: "https://exemple.fr/actus",
+      title: "Actus d'exemple",
+      links: [
+        { url: "https://exemple.fr/actus/1", title: "Premier lien" },
+        { url: "https://exemple.fr/actus/2", title: '<img src=x onerror="alert(1)">' },
+      ],
+      total: 14,
+    };
+
+    function previewPageWith(address: string, selector: string) {
+      fireEvent.click(screen.getByRole("button", { name: "Page web suivie" }));
+      fireEvent.change(screen.getByLabelText("Adresse de la page"), {
+        target: { value: address },
+      });
+      fireEvent.change(screen.getByLabelText("Sélecteur CSS des liens d'articles"), {
+        target: { value: selector },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Aperçu" }));
+    }
+
+    it("montre les liens trouvés puis suit la page avec son sélecteur", async () => {
+      const onAdded = vi.fn();
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "preview_page") return page;
+        if (cmd === "add_source") return { id: 9, title: page.title, kind: "page" };
+        throw new Error(cmd);
+      });
+      const { container } = render(<AddSource onAdded={onAdded} />);
+
+      previewPageWith("exemple.fr/actus", "  article h2 a ");
+
+      expect(await screen.findByText("Actus d'exemple")).toBeTruthy();
+      expect(invokeMock).toHaveBeenCalledWith("preview_page", {
+        url: "exemple.fr/actus",
+        selector: "article h2 a",
+      });
+      expect(screen.getByText("Premier lien")).toBeTruthy();
+      expect(screen.getByText("14 liens trouvés (les 2 premiers ci-dessous)")).toBeTruthy();
+      // Le texte d'une page est affiché tel quel, jamais comme du HTML ; les
+      // liens ne sont pas cliquables.
+      expect(screen.getByText('<img src=x onerror="alert(1)">')).toBeTruthy();
+      expect(container.querySelector("img")).toBeNull();
+      expect(container.querySelector("a")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Suivre Actus d'exemple" }));
+
+      await waitFor(() => expect(onAdded).toHaveBeenCalled());
+      expect(invokeMock).toHaveBeenCalledWith("add_source", {
+        feedUrl: page.pageUrl,
+        title: page.title,
+        siteUrl: page.pageUrl,
+        categoryId: null,
+        linkSelector: "article h2 a",
+      });
+      expect(screen.queryByText("Premier lien")).toBeNull();
+    });
+
+    it("affiche l'erreur d'un sélecteur qui ne trouve rien", async () => {
+      invokeMock.mockRejectedValue(
+        "aucun lien d'article trouvé sur la page avec le sélecteur « .x a »",
+      );
+      render(<AddSource onAdded={vi.fn()} />);
+
+      previewPageWith("https://exemple.fr/", ".x a");
+
+      expect((await screen.findByRole("alert")).textContent).toContain("« .x a »");
+    });
+
+    it("demande une adresse et un sélecteur avant l'aperçu", () => {
+      render(<AddSource onAdded={vi.fn()} />);
+      fireEvent.click(screen.getByRole("button", { name: "Page web suivie" }));
+      const apercu = screen.getByRole("button", { name: "Aperçu" }) as HTMLButtonElement;
+      expect(apercu.disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText("Adresse de la page"), {
+        target: { value: "exemple.fr" },
+      });
+      expect(apercu.disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText("Sélecteur CSS des liens d'articles"), {
+        target: { value: "a" },
+      });
+      expect(apercu.disabled).toBe(false);
+    });
+
+    it("changer de type efface l'aperçu précédent", async () => {
+      invokeMock.mockResolvedValue([blog]);
+      render(<AddSource onAdded={vi.fn()} />);
+      search("exemple.fr");
+      expect(await screen.findByText("Blog d'exemple")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Page web suivie" }));
+      expect(screen.queryByText("Blog d'exemple")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Page web suivie" }).getAttribute("aria-pressed"),
+      ).toBe("true");
+    });
   });
 });

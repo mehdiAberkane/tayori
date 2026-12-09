@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from "react";
 import {
+  addPage,
   addSource,
   discoverFeeds,
   errorMessage,
+  previewPage,
   type FeedPreview,
+  type PagePreview,
   type Source,
 } from "../services/sources";
 import { formatDate, hostOf } from "../utils/format";
@@ -15,19 +18,42 @@ interface Props {
   categories?: Category[];
 }
 
+type Mode = "feed" | "page";
+
 type State =
   | { kind: "idle" }
   | { kind: "searching" }
   | { kind: "results"; previews: FeedPreview[] }
+  | { kind: "page"; preview: PagePreview; selector: string }
   | { kind: "error"; message: string };
 
-/** Champ « Ajouter une source » : adresse d'un site ou d'un flux, aperçu, puis ajout. */
+const inputClass =
+  "rounded-md border border-zinc-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-sky-500 dark:border-zinc-700";
+const primaryButton =
+  "rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50";
+const addButton =
+  "shrink-0 rounded-md border border-sky-600 px-3 py-1 text-sm text-sky-700 hover:bg-sky-50 disabled:opacity-50 dark:text-sky-300 dark:hover:bg-sky-950";
+
+/**
+ * « Ajouter une source » : un flux (adresse d'un site, d'un flux ou d'une
+ * chaîne YouTube), ou une page web suivie avec un sélecteur CSS. Aperçu, puis
+ * ajout.
+ */
 export function AddSource({ onAdded, categories = [] }: Props) {
+  const [mode, setMode] = useState<Mode>("feed");
   const [address, setAddress] = useState("");
+  const [pageAddress, setPageAddress] = useState("");
+  const [selector, setSelector] = useState("");
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [state, setState] = useState<State>({ kind: "idle" });
   const [adding, setAdding] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
+
+  function switchMode(next: Mode) {
+    setMode(next);
+    setState({ kind: "idle" });
+    setAddError(null);
+  }
 
   async function search(event: FormEvent) {
     event.preventDefault();
@@ -42,12 +68,28 @@ export function AddSource({ onAdded, categories = [] }: Props) {
     }
   }
 
-  async function add(preview: FeedPreview) {
-    setAdding(preview.feedUrl);
+  async function previewWatchedPage(event: FormEvent) {
+    event.preventDefault();
+    if (!pageAddress.trim() || !selector.trim()) return;
+    setState({ kind: "searching" });
+    setAddError(null);
+    const chosen = selector.trim();
+    try {
+      const preview = await previewPage(pageAddress, chosen);
+      setState({ kind: "page", preview, selector: chosen });
+    } catch (err) {
+      setState({ kind: "error", message: errorMessage(err) });
+    }
+  }
+
+  async function finish(key: string, add: () => Promise<Source>) {
+    setAdding(key);
     setAddError(null);
     try {
-      const source = await addSource(preview, preview.title, categoryId);
+      const source = await add();
       setAddress("");
+      setPageAddress("");
+      setSelector("");
       setState({ kind: "idle" });
       onAdded(source);
     } catch (err) {
@@ -57,32 +99,100 @@ export function AddSource({ onAdded, categories = [] }: Props) {
     }
   }
 
+  const tab = (value: Mode, label: string) => (
+    <button
+      type="button"
+      aria-pressed={mode === value}
+      onClick={() => switchMode(value)}
+      className={`rounded-md px-3 py-1 text-sm ${
+        mode === value
+          ? "bg-zinc-200 font-medium dark:bg-zinc-800"
+          : "text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+      }`}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <section className="mx-auto w-full max-w-2xl space-y-4 p-6" aria-label="Ajouter une source">
       <h2 className="text-lg font-semibold">Ajouter une source</h2>
-      <form onSubmit={search} className="flex gap-2">
-        <label htmlFor="source-address" className="sr-only">
-          Adresse d'un site ou d'un flux
-        </label>
-        <input
-          id="source-address"
-          type="text"
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="exemple.fr ou https://exemple.fr/feed"
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          className="flex-1 rounded-md border border-zinc-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-sky-500 dark:border-zinc-700"
-        />
-        <button
-          type="submit"
-          disabled={state.kind === "searching" || !address.trim()}
-          className="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-        >
-          {state.kind === "searching" ? "Recherche…" : "Chercher"}
-        </button>
-      </form>
+      <div className="flex gap-2" role="group" aria-label="Type de source">
+        {tab("feed", "Flux, site ou chaîne YouTube")}
+        {tab("page", "Page web suivie")}
+      </div>
+
+      {mode === "feed" ? (
+        <>
+          <form onSubmit={search} className="flex gap-2">
+            <label htmlFor="source-address" className="sr-only">
+              Adresse d'un site ou d'un flux
+            </label>
+            <input
+              id="source-address"
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="exemple.fr, https://exemple.fr/feed ou @chaine"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              className={`flex-1 ${inputClass}`}
+            />
+            <button
+              type="submit"
+              disabled={state.kind === "searching" || !address.trim()}
+              className={primaryButton}
+            >
+              {state.kind === "searching" ? "Recherche…" : "Chercher"}
+            </button>
+          </form>
+          <p className="text-xs text-zinc-500">
+            Chaîne YouTube : collez l'adresse de la chaîne ou son @pseudo.
+          </p>
+        </>
+      ) : (
+        <form onSubmit={previewWatchedPage} className="space-y-2">
+          <label className="block text-sm">
+            Adresse de la page
+            <input
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://exemple.fr/actualites"
+              value={pageAddress}
+              onChange={(e) => setPageAddress(e.target.value)}
+              className={`mt-1 block w-full ${inputClass}`}
+            />
+          </label>
+          <label className="block text-sm">
+            Sélecteur CSS des liens d'articles
+            <input
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="article h2 a"
+              value={selector}
+              onChange={(e) => setSelector(e.target.value)}
+              className={`mt-1 block w-full font-mono ${inputClass}`}
+            />
+          </label>
+          <p className="text-xs text-zinc-500">
+            Le sélecteur désigne les liens vers les articles, ou les blocs qui les contiennent.
+            Tayori repasse sur la page toutes les 3 heures au plus souvent et crée un article
+            par nouveau lien.
+          </p>
+          <button
+            type="submit"
+            disabled={state.kind === "searching" || !pageAddress.trim() || !selector.trim()}
+            className={primaryButton}
+          >
+            {state.kind === "searching" ? "Lecture…" : "Aperçu"}
+          </button>
+        </form>
+      )}
+
       {categories.length > 0 && (
         <label className="flex items-center gap-2 text-sm text-zinc-500">
           Catégorie
@@ -134,10 +244,12 @@ export function AddSource({ onAdded, categories = [] }: Props) {
                   </div>
                   <button
                     type="button"
-                    onClick={() => add(preview)}
+                    onClick={() =>
+                      finish(preview.feedUrl, () => addSource(preview, preview.title, categoryId))
+                    }
                     disabled={adding !== null}
                     aria-label={`Ajouter ${preview.title}`}
-                    className="shrink-0 rounded-md border border-sky-600 px-3 py-1 text-sm text-sky-700 hover:bg-sky-50 disabled:opacity-50 dark:text-sky-300 dark:hover:bg-sky-950"
+                    className={addButton}
                   >
                     {adding === preview.feedUrl ? "Ajout…" : "Ajouter"}
                   </button>
@@ -166,6 +278,49 @@ export function AddSource({ onAdded, categories = [] }: Props) {
             ))}
           </ul>
         </>
+      )}
+
+      {state.kind === "page" && (
+        <div className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="font-medium">{state.preview.title}</p>
+              <p className="truncate text-xs text-zinc-500" title={state.preview.pageUrl}>
+                {state.preview.pageUrl}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const { preview, selector: chosen } = state;
+                finish(preview.pageUrl, () =>
+                  addPage(preview, chosen, preview.title, categoryId),
+                );
+              }}
+              disabled={adding !== null}
+              aria-label={`Suivre ${state.preview.title}`}
+              className={addButton}
+            >
+              {adding === state.preview.pageUrl ? "Ajout…" : "Suivre cette page"}
+            </button>
+          </div>
+          <p className="mt-3 text-sm text-zinc-500">
+            {state.preview.total > 1 ? `${state.preview.total} liens trouvés` : "1 lien trouvé"}
+            {state.preview.total > state.preview.links.length &&
+              ` (les ${state.preview.links.length} premiers ci-dessous)`}
+          </p>
+          <ul
+            className="mt-2 space-y-1 text-sm"
+            aria-label={`Liens trouvés sur ${state.preview.title}`}
+          >
+            {state.preview.links.map((link) => (
+              <li key={link.url} className="min-w-0">
+                <p className="truncate">{link.title}</p>
+                <p className="truncate text-xs text-zinc-500">{link.url}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );

@@ -15,6 +15,7 @@ fn source(feed_url: &str) -> NewSource {
         site_url: Some("https://exemple.fr".to_owned()),
         title: "Exemple".to_owned(),
         category_id: None,
+        link_selector: None,
     }
 }
 
@@ -174,6 +175,7 @@ fn une_categorie_inconnue_n_est_pas_prise_pour_un_doublon() {
         .insert_source(
             &NewSource {
                 category_id: Some(42),
+                link_selector: None,
                 ..source("https://exemple.fr/feed")
             },
             NOW,
@@ -242,6 +244,7 @@ fn supprimer_une_categorie_laisse_ses_sources_sans_categorie() {
         .insert_source(
             &NewSource {
                 category_id: Some(1),
+                link_selector: None,
                 ..source("https://exemple.fr/feed")
             },
             NOW,
@@ -1070,4 +1073,55 @@ fn la_recherche_repond_vite_sur_cinquante_mille_articles() {
     let duree = debut.elapsed();
     // Cinq recherches, en version de débogage : bien moins d'une seconde attendue.
     assert!(duree < std::time::Duration::from_secs(2), "{duree:?}");
+}
+
+#[test]
+fn une_page_suivie_garde_son_type_et_son_selecteur() {
+    let db = Database::open_in_memory().unwrap();
+    let flux = db
+        .insert_source(&source("https://exemple.fr/feed"), NOW)
+        .unwrap();
+    let page = db
+        .insert_source(
+            &NewSource {
+                link_selector: Some(".liste a".to_owned()),
+                ..source("https://exemple.fr/actus")
+            },
+            NOW,
+        )
+        .unwrap();
+
+    let flux = db.get_source(flux).unwrap().unwrap();
+    assert_eq!(
+        (flux.kind.as_str(), flux.link_selector.as_deref()),
+        ("feed", None)
+    );
+    let page_source = db.get_source(page).unwrap().unwrap();
+    assert_eq!(page_source.kind, "page");
+    assert_eq!(page_source.link_selector.as_deref(), Some(".liste a"));
+    let state = db.fetch_state(page).unwrap().unwrap();
+    assert_eq!(
+        (state.kind.as_str(), state.link_selector.as_deref()),
+        ("page", Some(".liste a"))
+    );
+    let pages: Vec<bool> = db
+        .schedule_states()
+        .unwrap()
+        .iter()
+        .map(|s| s.is_page)
+        .collect();
+    assert_eq!(pages, [false, true]);
+}
+
+#[test]
+fn la_base_refuse_un_type_de_source_inconnu() {
+    let db = Database::open_in_memory().unwrap();
+    let id = db
+        .insert_source(&source("https://exemple.fr/feed"), NOW)
+        .unwrap();
+    let err = db
+        .conn
+        .execute("UPDATE sources SET kind = 'autre' WHERE id = ?1", [id])
+        .unwrap_err();
+    assert!(err.to_string().contains("CHECK"), "{err}");
 }

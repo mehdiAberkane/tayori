@@ -9,6 +9,7 @@
     "core:default",
     "allow-get-app-info",
     "allow-discover-feeds",
+    "allow-preview-page",
     "allow-add-source",
     "allow-list-sources",
     "allow-rename-source",

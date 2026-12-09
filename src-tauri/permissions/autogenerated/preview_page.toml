@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-page"
+description = "Enables the preview_page command without any pre-configured scope."
+commands.allow = ["preview_page"]
+
+[[permission]]
+identifier = "deny-preview-page"
+description = "Denies the preview_page command without any pre-configured scope."
+commands.deny = ["preview_page"]

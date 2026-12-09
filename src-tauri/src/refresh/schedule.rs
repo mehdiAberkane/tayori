@@ -2,6 +2,7 @@
 //! réseau : tout prend `now` en paramètre.
 
 use crate::db::ScheduleState;
+use crate::kinds::PAGE_MIN_INTERVAL_MINUTES;
 
 /// Bornes de l'intervalle d'actualisation, en minutes.
 pub const MIN_INTERVAL_MINUTES: u32 = 5;
@@ -16,12 +17,18 @@ pub const FORGET_PURGED_AFTER_SECS: i64 = 365 * 86_400;
 
 const DAY_SECS: i64 = 86_400;
 
-/// Intervalle effectif d'une source, en secondes, borné.
+/// Intervalle effectif d'une source, en secondes, borné. Une page suivie
+/// n'est pas revisitée plus souvent que `PAGE_MIN_INTERVAL_MINUTES`.
 pub fn interval_secs(state: &ScheduleState, default_minutes: u32) -> i64 {
+    let min = if state.is_page {
+        PAGE_MIN_INTERVAL_MINUTES
+    } else {
+        MIN_INTERVAL_MINUTES
+    };
     let minutes = state
         .interval_minutes
         .unwrap_or(default_minutes)
-        .clamp(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES);
+        .clamp(min, MAX_INTERVAL_MINUTES);
     i64::from(minutes) * 60
 }
 

@@ -18,6 +18,8 @@ const source: Source = {
   createdAt: 0,
   refreshIntervalMinutes: null,
   consecutiveFailures: 0,
+  kind: "feed",
+  linkSelector: null,
 };
 
 describe("SourceList", () => {
@@ -29,6 +31,16 @@ describe("SourceList", () => {
   it("affiche un état vide", () => {
     render(<SourceList sources={[]} onChanged={vi.fn()} />);
     expect(screen.getByText("Aucune source pour l'instant.")).toBeTruthy();
+  });
+
+  it("signale une page suivie", () => {
+    render(
+      <SourceList
+        sources={[{ ...source, kind: "page", linkSelector: "h2 a" }]}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Page suivie ·/)).toBeTruthy();
   });
 
   it("affiche le nom et le site de chaque source", () => {

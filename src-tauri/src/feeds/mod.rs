@@ -10,6 +10,7 @@ use serde::Serialize;
 use url::Url;
 
 use crate::db::NewArticle;
+use crate::kinds::youtube;
 use crate::net::{AddressPolicy, Fetch, NetError, check_url, parse_user_url};
 
 /// Taille maximale d'une page web lue pour y chercher des flux.
@@ -67,6 +68,10 @@ pub enum DiscoverError {
     Net(NetError),
     /// La page a été lue, mais aucun flux n'a été trouvé.
     NoFeedFound,
+    /// YouTube a renvoyé vers sa demande de consentement aux cookies.
+    YouTubeConsent,
+    /// La page de la chaîne YouTube ne donne pas son identifiant.
+    YouTubeNoChannel,
 }
 
 impl std::fmt::Display for DiscoverError {
@@ -76,6 +81,15 @@ impl std::fmt::Display for DiscoverError {
             DiscoverError::NoFeedFound => write!(
                 f,
                 "aucun flux trouvé à cette adresse : essayez l'adresse du flux lui-même"
+            ),
+            DiscoverError::YouTubeConsent => write!(
+                f,
+                "YouTube demande d'accepter ses cookies avant de montrer la chaîne : \
+                 collez plutôt l'adresse de la chaîne en /channel/UC…"
+            ),
+            DiscoverError::YouTubeNoChannel => write!(
+                f,
+                "chaîne YouTube introuvable : vérifiez l'adresse, ou collez celle en /channel/UC…"
             ),
         }
     }
@@ -224,6 +238,22 @@ pub async fn discover<F: Fetch>(
     input: &str,
     policy: AddressPolicy,
 ) -> Result<Vec<FeedPreview>, DiscoverError> {
+    match youtube::lookup(input) {
+        youtube::Lookup::Feed(feed) => return youtube_preview(fetcher, &feed, policy).await,
+        youtube::Lookup::ChannelPage(page) => {
+            check_url(&page, policy)?;
+            let fetched = fetcher.fetch(&page, MAX_PAGE_BYTES).await?;
+            if youtube::is_consent_page(&fetched.url) {
+                return Err(DiscoverError::YouTubeConsent);
+            }
+            let html = String::from_utf8_lossy(&fetched.body);
+            let feed = youtube::channel_id_in(&html, &fetched.url)
+                .and_then(|id| youtube::channel_feed(&id))
+                .ok_or(DiscoverError::YouTubeNoChannel)?;
+            return youtube_preview(fetcher, &feed, policy).await;
+        }
+        youtube::Lookup::NotYouTube => {}
+    }
     let url = parse_user_url(input, policy)?;
     let page = fetcher.fetch(&url, MAX_PAGE_BYTES).await?;
 
@@ -259,6 +289,25 @@ pub async fn discover<F: Fetch>(
     } else {
         Ok(previews)
     }
+}
+
+/// Aperçu du flux d'une chaîne YouTube, dont l'adresse a été construite.
+async fn youtube_preview<F: Fetch>(
+    fetcher: &F,
+    feed: &Url,
+    policy: AddressPolicy,
+) -> Result<Vec<FeedPreview>, DiscoverError> {
+    check_url(feed, policy)?;
+    let fetched = match fetcher.fetch(feed, MAX_FEED_BYTES).await {
+        Err(NetError::HttpStatus(404)) => return Err(DiscoverError::YouTubeNoChannel),
+        other => other?,
+    };
+    if youtube::is_consent_page(&fetched.url) {
+        return Err(DiscoverError::YouTubeConsent);
+    }
+    parse_preview(&fetched.body, &fetched.url)
+        .map(|p| vec![p])
+        .ok_or(DiscoverError::YouTubeNoChannel)
 }
 
 #[cfg(test)]

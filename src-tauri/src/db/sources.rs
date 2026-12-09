@@ -7,10 +7,23 @@ use super::{Database, DbError, DbResult};
 /// (http(s), pas d'adresse interne) par l'appelant.
 #[derive(Debug, Clone)]
 pub struct NewSource {
+    /// Adresse du flux, ou de la page pour une page suivie.
     pub feed_url: String,
     pub site_url: Option<String>,
     pub title: String,
     pub category_id: Option<i64>,
+    /// Sélecteur CSS des liens d'articles : `Some` pour une page suivie.
+    pub link_selector: Option<String>,
+}
+
+impl NewSource {
+    fn kind(&self) -> &'static str {
+        if self.link_selector.is_some() {
+            crate::kinds::PAGE
+        } else {
+            crate::kinds::FEED
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -28,6 +41,10 @@ pub struct Source {
     pub refresh_interval_minutes: Option<i64>,
     /// Échecs d'affilée ; remis à zéro au premier succès.
     pub consecutive_failures: i64,
+    /// « feed » (flux) ou « page » (page web suivie).
+    pub kind: String,
+    /// Sélecteur CSS des liens d'articles d'une page suivie.
+    pub link_selector: Option<String>,
 }
 
 /// Adresse du flux et validateurs de la dernière réponse.
@@ -38,11 +55,13 @@ pub struct FetchState {
     pub last_modified: Option<String>,
     /// Le site a demandé de ne pas revenir avant cette date (secondes Unix).
     pub retry_after_until: Option<i64>,
+    pub kind: String,
+    pub link_selector: Option<String>,
 }
 
 const SOURCE_COLUMNS: &str =
     "id, feed_url, site_url, title, category_id, last_fetched_at, last_error, created_at,
-     refresh_interval_minutes, consecutive_failures";
+     refresh_interval_minutes, consecutive_failures, kind, link_selector";
 
 fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
     Ok(Source {
@@ -56,6 +75,8 @@ fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
         created_at: row.get(7)?,
         refresh_interval_minutes: row.get(8)?,
         consecutive_failures: row.get(9)?,
+        kind: row.get(10)?,
+        link_selector: row.get(11)?,
     })
 }
 
@@ -65,15 +86,18 @@ impl Database {
     pub fn insert_source(&self, source: &NewSource, now: i64) -> DbResult<i64> {
         self.conn
             .prepare_cached(
-                "INSERT INTO sources (feed_url, site_url, title, category_id, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO sources (feed_url, site_url, title, category_id, created_at,
+                                      kind, link_selector)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?
             .execute(params![
                 source.feed_url,
                 source.site_url,
                 source.title,
                 source.category_id,
-                now
+                now,
+                source.kind(),
+                source.link_selector
             ])
             .map_err(|e| match &e {
                 // Seule l'unicité de feed_url : une catégorie inconnue (clé
@@ -132,7 +156,7 @@ impl Database {
         Ok(self
             .conn
             .prepare_cached(
-                "SELECT feed_url, etag, last_modified, retry_after_until
+                "SELECT feed_url, etag, last_modified, retry_after_until, kind, link_selector
                  FROM sources WHERE id = ?1",
             )?
             .query_row(params![source_id], |row| {
@@ -141,6 +165,8 @@ impl Database {
                     etag: row.get(1)?,
                     last_modified: row.get(2)?,
                     retry_after_until: row.get(3)?,
+                    kind: row.get(4)?,
+                    link_selector: row.get(5)?,
                 })
             })
             .optional()?)

@@ -483,6 +483,12 @@
           "markdownDescription": "Enables the pick_opml command without any pre-configured scope."
         },
         {
+          "description": "Enables the preview_page command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-preview-page",
+          "markdownDescription": "Enables the preview_page command without any pre-configured scope."
+        },
+        {
           "description": "Enables the read_article command without any pre-configured scope.",
           "type": "string",
           "const": "allow-read-article",
@@ -697,6 +703,12 @@
           "type": "string",
           "const": "deny-pick-opml",
           "markdownDescription": "Denies the pick_opml command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the preview_page command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-preview-page",
+          "markdownDescription": "Denies the preview_page command without any pre-configured scope."
         },
         {
           "description": "Denies the read_article command without any pre-configured scope.",

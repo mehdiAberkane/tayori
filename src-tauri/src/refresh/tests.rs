@@ -7,7 +7,7 @@ use url::Url;
 
 use super::*;
 use crate::db::{NewArticle, NewSource};
-use crate::feeds::parse_articles;
+use crate::feeds::{self, MAX_FEED_BYTES, parse_articles};
 use crate::net::Fetched;
 
 const NOW: i64 = 1_765_000_000;
@@ -127,6 +127,7 @@ fn db_with(feeds: &[&str]) -> (Mutex<Database>, Vec<i64>) {
                     site_url: None,
                     title: (*f).to_owned(),
                     category_id: None,
+                    link_selector: None,
                 },
                 NOW - 1000,
             )
@@ -429,8 +430,69 @@ async fn les_sources_sont_actualisees_en_parallele_avec_une_limite() {
     );
 }
 
-// --- Planification (sans réseau ni horloge) ----------------------------------
+// --- Page web suivie -------------------------------------------------------------
 
+const PAGE_LISTE: &str = r#"<html><body>
+  <article><h2><a href="https://exemple.fr/billets/1">Billet un</a></h2></article>
+  <article><h2><a href="https://exemple.fr/billets/2">Billet deux</a></h2></article>
+</body></html>"#;
+
+const PAGE_PLUS: &str = r#"<html><body>
+  <article><h2><a href="https://exemple.fr/billets/3">Billet trois</a></h2></article>
+  <article><h2><a href="https://exemple.fr/billets/1">Billet un</a></h2></article>
+  <article><h2><a href="https://exemple.fr/billets/2">Billet deux</a></h2></article>
+</body></html>"#;
+
+const PAGE_REFAITE: &str =
+    r#"<html><body><div class="carte"><a href="/x">X</a></div></body></html>"#;
+
+#[tokio::test]
+async fn une_page_suivie_cree_un_article_par_nouveau_lien_et_signale_un_changement_de_structure() {
+    let db = Database::open_in_memory().unwrap();
+    let id = db
+        .insert_source(
+            &NewSource {
+                feed_url: "https://exemple.fr/feed".to_owned(),
+                site_url: None,
+                title: "Page".to_owned(),
+                category_id: None,
+                link_selector: Some("article h2 a".to_owned()),
+            },
+            NOW - 1000,
+        )
+        .unwrap();
+    let db = Mutex::new(db);
+    let net = FakeFeeds::default().on(
+        "https://exemple.fr/feed",
+        vec![
+            modified(PAGE_LISTE, None),
+            modified(PAGE_PLUS, None),
+            modified(PAGE_REFAITE, None),
+        ],
+    );
+
+    let premier = refresh_source(&net, &db, id, NOW).await;
+    assert_eq!(premier.outcome, SourceOutcome::Updated { new_articles: 2 });
+    // Seul le nouveau lien devient un article.
+    let second = refresh_source(&net, &db, id, NOW + 60).await;
+    assert_eq!(second.outcome, SourceOutcome::Updated { new_articles: 1 });
+
+    // La page a changé de structure : erreur lisible, gardée sur la source ;
+    // les articles déjà là restent.
+    let troisieme = refresh_source(&net, &db, id, NOW + 120).await;
+    let SourceOutcome::Failed { error } = troisieme.outcome else {
+        panic!("attendu un échec : {troisieme:?}");
+    };
+    assert!(error.contains("article h2 a"), "{error}");
+    assert!(error.contains("structure de la page"), "{error}");
+    let db = db.lock().unwrap();
+    let source = db.get_source(id).unwrap().unwrap();
+    assert_eq!(source.last_error.as_deref(), Some(error.as_str()));
+    assert_eq!(source.kind, "page");
+    assert_eq!(db.count_articles(Some(id)).unwrap(), 3);
+}
+
+// --- Planification (sans réseau ni horloge) ----------------------------------
 mod planification {
     use super::super::schedule::*;
     use crate::db::ScheduleState;
@@ -445,7 +507,30 @@ mod planification {
             interval_minutes: None,
             consecutive_failures: failures,
             retry_after_until: None,
+            is_page: false,
         }
+    }
+
+    #[test]
+    fn une_page_suivie_est_actualisee_moins_souvent() {
+        let page = ScheduleState {
+            is_page: true,
+            ..state(Some(NOW), 0)
+        };
+        let min = i64::from(crate::kinds::PAGE_MIN_INTERVAL_MINUTES);
+        // L'intervalle par défaut (30 min) est relevé pour une page.
+        assert_eq!(next_due(&page, 30), NOW + min * MIN);
+        let propre = ScheduleState {
+            interval_minutes: Some(5),
+            ..page
+        };
+        assert_eq!(next_due(&propre, 30), NOW + min * MIN);
+        // Un intervalle plus long que le minimum est gardé.
+        let longue = ScheduleState {
+            interval_minutes: Some(600),
+            ..page
+        };
+        assert_eq!(next_due(&longue, 30), NOW + 600 * MIN);
     }
 
     #[test]
