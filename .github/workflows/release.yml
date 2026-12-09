@@ -1,6 +1,6 @@
 # Publie Tayori quand un tag de version (v1.2.3) est poussé : installeur
-# Windows signé pour les mises à jour, latest.json lu par l'application, et
-# empreinte SHA-256 de chaque fichier.
+# Windows signé pour les mises à jour, latest.json lu par l'application, SBOM
+# CycloneDX fait par la CI, et empreinte SHA-256 de chaque fichier.
 #
 # Ce workflow tient la clé de signature des mises à jour : qui exécute du code
 # ici peut signer une mise à jour que tout Tayori installé acceptera. D'où :
@@ -146,24 +146,36 @@ jobs:
           # Déjà construit : pas de beforeBuildCommand (src-tauri/tauri.sign.conf.json).
           args: --bundles nsis --config src-tauri/tauri.sign.conf.json
 
-  # Empreintes SHA-256 des fichiers publiés, une fois la release créée. Seuls gh
-  # et sha256sum tournent ici, sans la clé de signature.
+  # Une fois la release créée : y joint le SBOM fait par ci.yml dans ce même
+  # passage (Tayori_x.y.z_sbom.cdx.json), puis les empreintes SHA-256 de tous
+  # les fichiers publiés, SBOM compris. Seuls gh, sha256sum et l'action
+  # officielle d'artefacts tournent ici, sans la clé de signature.
   checksums:
-    needs: build
+    needs: [checks, build]
     runs-on: ubuntu-latest
     permissions:
-      contents: write # joindre SHA256SUMS.txt à la release
+      contents: write # joindre le SBOM et SHA256SUMS.txt à la release
     steps:
-      - name: Empreintes SHA-256
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tayori-sbom.cdx.json
+          path: sbom
+
+      - name: SBOM et empreintes SHA-256
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          mkdir assets && cd assets
+          set -- sbom/*.json
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::SBOM introuvable dans l'artefact de la CI"; exit 1; }
+          mkdir assets
+          cp "$1" "assets/Tayori_${TAG#v}_sbom.cdx.json"
+          cd assets
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*.exe" --pattern "*.sig" --pattern "latest.json"
           set -- *.exe
           [ -f "$1" ] || { echo "::error::Installeur introuvable dans la release $TAG"; exit 1; }
+          gh release upload "$TAG" ./*_sbom.cdx.json --repo "$GITHUB_REPOSITORY" --clobber
           sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
