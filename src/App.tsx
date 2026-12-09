@@ -3,6 +3,7 @@ import { AddSource } from "./components/AddSource";
 import { ArticleFeed } from "./components/ArticleFeed";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar } from "./components/Sidebar";
+import { UpdatePanel } from "./components/UpdatePanel";
 import { onRefreshEvent, setOnline } from "./services/settings";
 import { formatRelative } from "./utils/format";
 import { getAppInfo, type AppInfo } from "./services/appInfo";
@@ -244,6 +245,7 @@ export default function App() {
           )}
         </nav>
         <div className="border-t border-zinc-200 p-2 dark:border-zinc-800">
+          <UpdatePanel auto />
           <button
             type="button"
             onClick={() => {

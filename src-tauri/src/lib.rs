@@ -5,6 +5,7 @@ pub mod net;
 pub mod reader;
 pub mod refresh;
 pub mod transfer;
+pub mod update;
 
 use std::sync::{Arc, Mutex};
 
@@ -42,6 +43,9 @@ pub fn run() {
         // Fenêtres « Ouvrir » / « Enregistrer » ouvertes depuis Rust seulement :
         // aucune permission dialog ni fs n'est donnée à la fenêtre.
         .plugin(tauri_plugin_dialog::init())
+        // Mises à jour : vérifiées et installées depuis Rust (src/update), aucune
+        // permission updater ni process pour la fenêtre.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let path = app.path().app_data_dir()?.join(db::DB_FILE_NAME);
             let database = db::Database::open(&path)?;
@@ -51,6 +55,7 @@ pub fn run() {
             let scheduler = Arc::new(Scheduler::default());
             app.manage(AppScheduler(Arc::clone(&scheduler)));
             app.manage(commands::AppPending::default());
+            app.manage(update::AppUpdate::default());
 
             // Actualisation en arrière-plan : au lancement, puis selon les
             // intervalles. La fenêtre reçoit un événement « refresh ».
@@ -99,6 +104,8 @@ pub fn run() {
             commands::export_backup,
             commands::pick_backup,
             commands::confirm_restore,
+            update::check_update,
+            update::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Tayori");

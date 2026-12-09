@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Article } from "../services/articles";
 import { formatRelative } from "../utils/format";
 
@@ -89,7 +89,8 @@ export function ArticleList({
     setScrollTop(el.scrollTop);
   }
 
-  useEffect(() => {
+  // Inscrit pendant le commit : dès qu'une liste est affichée, les touches la voient.
+  useLayoutEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
       if (articles.length === 0) return;

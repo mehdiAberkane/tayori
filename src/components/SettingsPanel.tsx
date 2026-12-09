@@ -9,6 +9,7 @@ import {
 } from "../services/settings";
 import { errorMessage, type Source } from "../services/sources";
 import { TransferPanel } from "./TransferPanel";
+import { UpdatePanel } from "./UpdatePanel";
 
 interface Props {
   sources: Source[];
@@ -158,6 +159,8 @@ export function SettingsPanel({ sources, onChanged }: Props) {
             });
         }}
       />
+
+      <UpdatePanel />
     </section>
   );
 }

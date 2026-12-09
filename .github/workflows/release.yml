@@ -1,0 +1,166 @@
+# Publie Tayori quand un tag de version (v1.2.3) est poussé : installeur
+# Windows signé pour les mises à jour, latest.json lu par l'application, et
+# empreinte SHA-256 de chaque fichier.
+#
+# Ce workflow tient la clé de signature des mises à jour : qui exécute du code
+# ici peut signer une mise à jour que tout Tayori installé acceptera. D'où :
+# - actions épinglées par SHA de commit (un tag peut être déplacé) ;
+# - les scripts d'installation npm ne tournent pas ;
+# - l'application est construite (interface puis Rust) dans une étape sans la
+#   clé ; l'étape qui a la clé ne fait qu'empaqueter et signer ce qui est déjà
+#   construit (beforeBuildCommand vidé par src-tauri/tauri.sign.conf.json,
+#   cargo n'a plus rien à compiler) : aucun code de dépendance (vite, build.rs,
+#   macros) ne tourne à côté de la clé ;
+# - aucun cache restauré dans le job qui a la clé (la CI peut l'écrire) ;
+# - la clé n'arrive que par l'environnement, jamais en ligne de commande, et
+#   seulement depuis l'environnement GitHub « release », où seuls les tags v*
+#   peuvent entrer ;
+# - les vérifications de ci.yml doivent passer avant ;
+# - le tag doit correspondre au numéro de version (package.json, seul endroit
+#   où il est écrit ; Cargo.toml le suit, vérifié par les tests).
+# Mise en place et remplacement de la clé : docs/cle-de-signature.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  # Le tag correspond-il à la version ? Shell seul, aucun code de dépendance.
+  version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag et version
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          package=$(jq -r .version package.json)
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -n 1)
+          [ "$TAG" = "v$package" ] || { echo "::error::Le tag $TAG ne correspond pas à la version $package de package.json"; exit 1; }
+          [ "$cargo" = "$package" ] || { echo "::error::Cargo.toml ($cargo) ne suit pas package.json ($package)"; exit 1; }
+          echo "Version $package."
+
+  # Mêmes vérifications qu'à chaque push : rien n'est construit ni signé sans elles.
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+
+  build:
+    needs: checks
+    # Les secrets de signature sont ceux de cet environnement : GitHub n'y laisse
+    # entrer qu'un tag v*, un workflow poussé sur une branche ne les voit pas.
+    environment: release
+    runs-on: windows-latest
+    permissions:
+      contents: write # créer la release et y joindre l'installeur
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          # Pas de cache (npm, Rust) à côté de la clé : la publication part de zéro.
+          package-manager-cache: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - run: npm ci --ignore-scripts
+
+      # Échoue en quelques secondes si un secret manque. Shell seul : aucun code
+      # de dépendance ne tourne à côté de la clé avant la construction.
+      - name: Secrets de signature présents
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY absent ou vide"; exit 1; }
+          [ -n "$PASSWORD" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY_PASSWORD absent ou vide"; exit 1; }
+          echo "Secrets de signature présents."
+
+      # Tout ce qui exécute du code de dépendance, sans la clé : l'interface, puis
+      # Rust avec la configuration exacte de l'étape de signature.
+      - name: Construction sans la clé
+        shell: bash
+        run: |
+          npm run build
+          npx tauri build --no-bundle --config src-tauri/tauri.sign.conf.json
+
+      # La clé et son mot de passe vont-ils ensemble ? Annotation claire plutôt
+      # qu'un échec au fond du journal de tauri-action.
+      - name: Vérifier la clé de signature
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          echo probe > "$RUNNER_TEMP/probe.txt"
+          if ! out=$(npx tauri signer sign "$RUNNER_TEMP/probe.txt" 2>&1); then
+            echo "::error::Clé de signature refusée : $(echo "$out" | tail -n 2 | tr '\n' ' ')"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/probe.txt" "$RUNNER_TEMP/probe.txt.sig"
+          echo "Clé et mot de passe de signature valides."
+
+      # La section de la version dans docs/notes-de-version.md, affichée par
+      # l'application avant d'installer. Shell seul, sans secret.
+      - name: Notes de version
+        id: notes
+        shell: bash
+        run: |
+          body=$(awk -v h="## $GITHUB_REF_NAME" '$0 == h { f = 1; next } /^## / { f = 0 } f' docs/notes-de-version.md | sed -e '/./,$!d')
+          [ -n "${body//[[:space:]]/}" ] || body="Mise à jour installable depuis Tayori."
+          {
+            echo "body<<TAYORI_NOTES_END"
+            echo "$body"
+            echo "TAYORI_NOTES_END"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Tayori ${{ github.ref_name }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          prerelease: false
+          # Déjà construit : pas de beforeBuildCommand (src-tauri/tauri.sign.conf.json).
+          args: --bundles nsis --config src-tauri/tauri.sign.conf.json
+
+  # Empreintes SHA-256 des fichiers publiés, une fois la release créée. Seuls gh
+  # et sha256sum tournent ici, sans la clé de signature.
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # joindre SHA256SUMS.txt à la release
+    steps:
+      - name: Empreintes SHA-256
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir assets && cd assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*.exe" --pattern "*.sig" --pattern "latest.json"
+          set -- *.exe
+          [ -f "$1" ] || { echo "::error::Installeur introuvable dans la release $TAG"; exit 1; }
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
