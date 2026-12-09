@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::{
     validate_category_name, validate_color, validate_feed_url, validate_interval,
-    validate_keep_read_days, validate_site_url, validate_title,
+    validate_keep_read_days, validate_link_selector, validate_site_url, validate_title,
 };
 use crate::db::{Database, NewArticle, NewSource, Settings};
 use crate::feeds::clean_text_max;
@@ -21,7 +21,8 @@ use opml::{ExportFeed, OpmlFeed};
 /// Taille maximale d'un fichier de sauvegarde.
 pub const MAX_BACKUP_BYTES: usize = 50 * 1024 * 1024;
 pub const BACKUP_FORMAT: &str = "tayori-backup";
-pub const BACKUP_VERSION: u32 = 1;
+/// Version 2 : sources de type page suivie (`linkSelector`).
+pub const BACKUP_VERSION: u32 = 2;
 
 /// Lit un fichier choisi par l'utilisateur, sans dépasser `max` octets.
 pub fn read_capped(path: &Path, max: usize) -> Result<Vec<u8>, String> {
@@ -128,6 +129,7 @@ fn plan(db: &Database, feeds: &[OpmlFeed]) -> Result<(ImportPreview, Vec<Planned
                             site_url: validate_site_url(feed.site_url.as_deref()),
                             title,
                             category_id: None,
+                            link_selector: None,
                         },
                         category: category.clone(),
                     });
@@ -193,9 +195,16 @@ pub fn apply_import(db: &Database, feeds: &[OpmlFeed], now: i64) -> Result<Impor
     Ok(result)
 }
 
-/// Export OPML de toutes les sources, rangées par catégorie.
+/// Export OPML des flux, rangés par catégorie. Les pages suivies n'y sont
+/// pas : l'OPML n'a pas de place pour leur sélecteur, et un lecteur de flux
+/// ne saurait pas les lire (la sauvegarde complète les garde).
 pub fn export_opml(db: &Database) -> Result<String, String> {
-    let sources = db.list_sources().map_err(|e| e.to_string())?;
+    let sources: Vec<_> = db
+        .list_sources()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|s| s.link_selector.is_none())
+        .collect();
     let categories = db.list_categories().map_err(|e| e.to_string())?;
     fn feed(s: &crate::db::Source) -> ExportFeed<'_> {
         ExportFeed {
@@ -242,6 +251,9 @@ pub struct BackupSource {
     pub title: String,
     pub category: Option<String>,
     pub refresh_interval_minutes: Option<u32>,
+    /// Sélecteur des liens d'articles d'une page suivie (version 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_selector: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -301,6 +313,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
             feed_url: s.feed_url,
             site_url: s.site_url,
             title: s.title,
+            link_selector: s.link_selector,
         })
         .collect();
     let articles = db
@@ -461,6 +474,10 @@ pub fn apply_restore(
         let Ok(url) = validate_feed_url(&s.feed_url) else {
             continue;
         };
+        // Un sélecteur invalide : la source est écartée, pas changée en flux.
+        let Ok(link_selector) = validate_link_selector(s.link_selector.as_deref()) else {
+            continue;
+        };
         let url = String::from(url);
         if db.source_id_by_feed_url(&url).map_err(e)?.is_some() {
             continue;
@@ -481,6 +498,7 @@ pub fn apply_restore(
                     site_url: validate_site_url(s.site_url.as_deref()),
                     title,
                     category_id,
+                    link_selector,
                 },
                 now,
             )

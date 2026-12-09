@@ -176,7 +176,10 @@ export function SourceList({
                       </span>
                     )}
                   </p>
-                  <p className="truncate text-xs text-zinc-500">{hostOf(source.feedUrl)}</p>
+                  <p className="truncate text-xs text-zinc-500">
+                    {source.kind === "page" && "Page suivie · "}
+                    {hostOf(source.feedUrl)}
+                  </p>
                   {source.lastError ? (
                     <p
                       className="truncate text-xs text-red-600 dark:text-red-400"

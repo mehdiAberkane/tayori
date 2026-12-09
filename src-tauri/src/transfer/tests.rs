@@ -32,6 +32,7 @@ fn source(db: &Database, url: &str, title: &str, category_id: Option<i64>) -> i6
             site_url: None,
             title: title.to_owned(),
             category_id,
+            link_selector: None,
         },
         NOW,
     )
@@ -344,6 +345,7 @@ fn restore_skips_invalid_entries_and_settings() {
         title: "Interne".to_owned(),
         category: None,
         refresh_interval_minutes: None,
+        link_selector: None,
     });
     backup.categories.push(BackupCategory {
         name: "Couleur piégée".to_owned(),
@@ -413,4 +415,82 @@ fn read_capped_refuses_large_files() {
     assert_eq!(read_capped(&path, 100).unwrap().len(), 100);
     assert!(read_capped(&path, 99).is_err());
     assert!(read_capped(&dir.path().join("absent"), 10).is_err());
+}
+
+// --- Pages suivies -------------------------------------------------------------
+
+fn with_page(db: &Database) -> i64 {
+    db.insert_source(
+        &NewSource {
+            feed_url: "https://page.example.com/actus".to_owned(),
+            site_url: None,
+            title: "Page suivie".to_owned(),
+            category_id: None,
+            link_selector: Some("article h2 a".to_owned()),
+        },
+        NOW,
+    )
+    .unwrap()
+}
+
+#[test]
+fn opml_export_leaves_out_watched_pages() {
+    let db = filled();
+    with_page(&db);
+    let opml = export_opml(&db).unwrap();
+    assert!(opml.contains("https://sec.example.com/feed"));
+    assert!(!opml.contains("page.example.com"), "{opml}");
+}
+
+#[test]
+fn backup_keeps_watched_pages_with_their_selector() {
+    let db = filled();
+    with_page(&db);
+    let backup = build_backup(&db, NOW).unwrap();
+    assert_eq!(backup.version, 2);
+    let json = serde_json::to_string(&backup).unwrap();
+    assert!(json.contains(r#""linkSelector":"article h2 a""#), "{json}");
+    // Un flux n'écrit pas de champ linkSelector.
+    assert_eq!(json.matches("linkSelector").count(), 1);
+
+    let mut target = db_empty();
+    apply_restore(&mut target, &parse_backup(json.as_bytes()).unwrap(), NOW).unwrap();
+    let sources = target.list_sources().unwrap();
+    let page = sources
+        .iter()
+        .find(|s| s.feed_url == "https://page.example.com/actus")
+        .unwrap();
+    assert_eq!(page.kind, "page");
+    assert_eq!(page.link_selector.as_deref(), Some("article h2 a"));
+    let feed = sources
+        .iter()
+        .find(|s| s.feed_url == "https://sec.example.com/feed")
+        .unwrap();
+    assert_eq!(
+        (feed.kind.as_str(), feed.link_selector.as_deref()),
+        ("feed", None)
+    );
+}
+
+#[test]
+fn restore_reads_version_1_backups_and_skips_bad_selectors() {
+    let mut backup = build_backup(&filled(), NOW).unwrap();
+    // Sauvegarde de la version 1 : pas de champ linkSelector.
+    backup.version = 1;
+    let json = serde_json::to_string(&backup).unwrap();
+    assert!(!json.contains("linkSelector"));
+    let mut target = db_empty();
+    let result = apply_restore(&mut target, &parse_backup(json.as_bytes()).unwrap(), NOW).unwrap();
+    assert_eq!(result.sources_added, 1);
+
+    // Un sélecteur invalide : la source est écartée, pas changée en flux.
+    let mut backup = build_backup(&filled(), NOW).unwrap();
+    backup.sources[0].link_selector = Some("h2 >> a".to_owned());
+    let mut target = db_empty();
+    let result = apply_restore(&mut target, &backup, NOW).unwrap();
+    assert_eq!(result.sources_added, 0);
+}
+
+fn db_empty() -> Database {
+    db()
 }

@@ -4,6 +4,7 @@ fn main() {
     let app_manifest = tauri_build::AppManifest::new().commands(&[
         "get_app_info",
         "discover_feeds",
+        "preview_page",
         "add_source",
         "list_sources",
         "rename_source",

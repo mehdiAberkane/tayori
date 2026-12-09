@@ -18,6 +18,8 @@ const source: Source = {
   createdAt: 0,
   refreshIntervalMinutes: null,
   consecutiveFailures: 0,
+  kind: "feed",
+  linkSelector: null,
 };
 
 function routes() {

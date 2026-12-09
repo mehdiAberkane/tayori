@@ -31,6 +31,8 @@ vi.mock("@tauri-apps/api/core", () => ({
           createdAt: 0,
           refreshIntervalMinutes: null,
           consecutiveFailures: 0,
+          kind: "feed",
+          linkSelector: null,
         },
       ];
     if (cmd === "unread_counts") return { total: 4, bySource: [{ sourceId: 1, count: 4 }], kept: 0 };

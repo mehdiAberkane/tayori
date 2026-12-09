@@ -40,6 +40,8 @@ pub struct ScheduleState {
     pub interval_minutes: Option<u32>,
     pub consecutive_failures: u32,
     pub retry_after_until: Option<i64>,
+    /// Page web suivie : actualisée moins souvent qu'un flux.
+    pub is_page: bool,
 }
 
 fn to_u32(value: Option<i64>) -> Option<u32> {
@@ -108,7 +110,7 @@ impl Database {
     pub fn schedule_states(&self) -> DbResult<Vec<ScheduleState>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, last_fetched_at, refresh_interval_minutes, consecutive_failures,
-                    retry_after_until
+                    retry_after_until, kind = 'page'
              FROM sources ORDER BY id",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -118,6 +120,7 @@ impl Database {
                 interval_minutes: to_u32(row.get(2)?),
                 consecutive_failures: to_u32(row.get(3)?).unwrap_or(0),
                 retry_after_until: row.get(4)?,
+                is_page: row.get(5)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

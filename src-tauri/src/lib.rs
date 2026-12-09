@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod db;
 pub mod feeds;
+pub mod kinds;
 pub mod net;
 pub mod reader;
 pub mod refresh;
@@ -72,6 +73,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             commands::discover_feeds,
+            commands::preview_page,
             commands::add_source,
             commands::list_sources,
             commands::rename_source,

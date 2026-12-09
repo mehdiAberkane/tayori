@@ -14,6 +14,7 @@ use crate::db::{
     Article, ArticleQuery, ArticleScope, Category, Database, NewSource, Source, UnreadCounts,
 };
 use crate::feeds::{self, FeedPreview, clean_text};
+use crate::kinds::page::{self, PagePreview};
 use crate::net::{AddressPolicy, Fetcher, check_url};
 use crate::reader::{self, Node};
 use crate::refresh::schedule::{MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES};
@@ -107,6 +108,30 @@ pub async fn discover_feeds(
         .map_err(|e| e.to_string())
 }
 
+/// Aperçu d'une page à suivre : les liens trouvés avec le sélecteur.
+#[tauri::command]
+pub async fn preview_page(
+    net: State<'_, AppNet>,
+    url: String,
+    selector: String,
+) -> Result<PagePreview, String> {
+    if url.chars().count() > MAX_URL_CHARS {
+        return Err("adresse trop longue".to_owned());
+    }
+    let fetcher = net.0.clone();
+    page::preview(&fetcher, &url, &selector, AddressPolicy::default())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Sélecteur d'une page suivie, vérifié ; `None` pour un flux.
+pub fn validate_link_selector(selector: Option<&str>) -> Result<Option<String>, String> {
+    selector
+        .map(|s| page::validate_selector(s).map_err(|e| e.to_string()))
+        .transpose()
+}
+
+/// Ajoute une source : un flux, ou une page suivie si `link_selector` est donné.
 #[tauri::command]
 pub fn add_source(
     db: State<'_, AppDb>,
@@ -114,12 +139,14 @@ pub fn add_source(
     title: String,
     site_url: Option<String>,
     category_id: Option<i64>,
+    link_selector: Option<String>,
 ) -> Result<Source, String> {
     let source = NewSource {
         feed_url: validate_feed_url(&feed_url)?.into(),
         site_url: validate_site_url(site_url.as_deref()),
         title: validate_title(&title)?,
         category_id,
+        link_selector: validate_link_selector(link_selector.as_deref())?,
     };
     let db = lock(&db)?;
     let id = db
@@ -738,6 +765,7 @@ mod tests {
                     site_url: None,
                     title: "Exemple".into(),
                     category_id: None,
+                    link_selector: None,
                 },
                 0,
             )
@@ -906,5 +934,16 @@ mod tests {
         assert_eq!(validate_site_url(Some("javascript:alert(1)")), None);
         assert_eq!(validate_site_url(Some("http://10.0.0.1/")), None);
         assert_eq!(validate_site_url(None), None);
+    }
+
+    #[test]
+    fn le_selecteur_d_une_page_suivie_est_verifie() {
+        assert_eq!(validate_link_selector(None), Ok(None));
+        assert_eq!(
+            validate_link_selector(Some("  h2 a ")),
+            Ok(Some("h2 a".to_owned()))
+        );
+        assert!(validate_link_selector(Some("")).is_err());
+        assert!(validate_link_selector(Some("h2 >> a")).is_err());
     }
 }

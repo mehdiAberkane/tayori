@@ -18,7 +18,7 @@ use serde::Serialize;
 use url::Url;
 
 use crate::db::Database;
-use crate::feeds::{self, MAX_FEED_BYTES};
+use crate::kinds::SourceKind;
 use crate::net::{Conditional, FeedFetch, NetError, Validators};
 
 /// Nombre de sources actualisées en même temps.
@@ -121,6 +121,10 @@ async fn refresh_inner<F: FeedFetch>(
         SourceOutcome::Failed { error }
     };
 
+    let kind = match SourceKind::from_db(&state.kind, state.link_selector.as_deref()) {
+        Ok(kind) => kind,
+        Err(e) => return fail(e, None),
+    };
     let Ok(url) = Url::parse(&state.feed_url) else {
         return fail("adresse du flux invalide".to_owned(), None);
     };
@@ -129,7 +133,7 @@ async fn refresh_inner<F: FeedFetch>(
         last_modified: state.last_modified,
     };
     let response = fetcher
-        .fetch_conditional(&url, MAX_FEED_BYTES, &validators)
+        .fetch_conditional(&url, kind.max_bytes(), &validators)
         .await;
 
     match response {
@@ -143,9 +147,9 @@ async fn refresh_inner<F: FeedFetch>(
             }
         }
         Ok(Conditional::Modified(fetched)) => {
-            let articles = match feeds::parse_articles(&fetched.body, &fetched.url) {
+            let articles = match kind.articles(&fetched.body, &fetched.url) {
                 Ok(articles) => articles,
-                Err(e) => return fail(e.to_string(), None),
+                Err(e) => return fail(e, None),
             };
             let mut guard = lock(db);
             let report = match guard.insert_articles(source_id, &articles, now) {
