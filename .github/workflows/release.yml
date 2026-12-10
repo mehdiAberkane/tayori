@@ -78,7 +78,12 @@ jobs:
           # Pas de cache (npm, Rust) à côté de la clé : la publication part de zéro.
           package-manager-cache: false
 
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      # Commit de la branche master, version choisie par `toolchain` : les
+      # commits des branches de version (stable…) sont réécrits et deviennent
+      # orphelins, ce que zizmor refuse (impostor-commit).
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
 
       - run: npm ci --ignore-scripts
 
