@@ -362,3 +362,53 @@ fn le_nettoyage_ne_coupe_pas_les_mots_et_ecarte_scripts_et_styles() {
         "ABC"
     );
 }
+
+// --- HTTP : HTTPS essayé d'abord ------------------------------------------------
+
+#[tokio::test]
+async fn une_adresse_en_http_est_d_abord_essayee_en_https() {
+    let net = FakeNet::default()
+        .with("https://exemple.fr/feed", RSS)
+        .with("http://exemple.fr/feed", RSS);
+
+    let r = discover(&net, "http://exemple.fr/feed", POLICY)
+        .await
+        .unwrap();
+
+    assert_eq!(r[0].feed_url, "https://exemple.fr/feed");
+    assert_eq!(net.asked(), ["https://exemple.fr/feed"]);
+}
+
+#[tokio::test]
+async fn sans_https_l_adresse_en_http_est_gardee() {
+    let net = FakeNet::default().with("http://exemple.fr/feed", RSS);
+
+    let r = discover(&net, "http://exemple.fr:80/feed", POLICY)
+        .await
+        .unwrap();
+
+    assert_eq!(r[0].feed_url, "http://exemple.fr/feed");
+    assert_eq!(
+        net.asked(),
+        ["https://exemple.fr/feed", "http://exemple.fr/feed"]
+    );
+}
+
+#[tokio::test]
+async fn un_flux_declare_en_http_est_d_abord_essaye_en_https() {
+    let page = r#"<html><head><link rel="alternate" type="application/rss+xml"
+        href="http://exemple.fr/flux.rss"></head></html>"#;
+    let net = FakeNet::default()
+        .with("https://exemple.fr/", page)
+        .with("https://exemple.fr/flux.rss", RSS)
+        .with("http://exemple.fr/flux.rss", RSS);
+
+    let r = discover(&net, "https://exemple.fr", POLICY).await.unwrap();
+
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].feed_url, "https://exemple.fr/flux.rss");
+    assert!(
+        !net.asked()
+            .contains(&"http://exemple.fr/flux.rss".to_owned())
+    );
+}

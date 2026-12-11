@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::db::NewArticle;
 use crate::feeds::{MAX_PAGE_BYTES, clean_text, parse_preview};
-use crate::net::{AddressPolicy, Fetch, NetError, parse_user_url};
+use crate::net::{AddressPolicy, Fetch, NetError, fetch_preferring_https, parse_user_url};
 
 /// Longueur maximale d'un sélecteur (en caractères).
 pub const MAX_SELECTOR_CHARS: usize = 300;
@@ -246,7 +246,7 @@ pub async fn preview<F: Fetch>(
 ) -> Result<PagePreview, PageError> {
     let selector = validate_selector(selector)?;
     let url = parse_user_url(input, policy)?;
-    let page = fetcher.fetch(&url, MAX_PAGE_BYTES).await?;
+    let page = fetch_preferring_https(fetcher, &url, MAX_PAGE_BYTES).await?;
     if parse_preview(&page.body, &page.url).is_some() {
         return Err(PageError::IsAFeed);
     }

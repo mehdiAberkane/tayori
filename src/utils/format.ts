@@ -24,6 +24,15 @@ export function formatRelative(seconds: number | null, nowMs: number = Date.now(
   return formatDate(seconds);
 }
 
+/** Vrai pour une adresse en HTTP : rien n'est chiffré. */
+export function isInsecure(url: string): boolean {
+  return url.trim().toLowerCase().startsWith("http:");
+}
+
+/** Texte d'avertissement d'une adresse en HTTP. */
+export const INSECURE_NOTE =
+  "Non chiffré (HTTP) : quelqu'un sur le réseau peut voir ou modifier ce flux.";
+
 /** Nom d'hôte d'une adresse, pour l'afficher sans tout le chemin. */
 export function hostOf(url: string): string {
   try {

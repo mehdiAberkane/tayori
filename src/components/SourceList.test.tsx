@@ -43,6 +43,18 @@ describe("SourceList", () => {
     expect(screen.getByText(/Page suivie ·/)).toBeTruthy();
   });
 
+  it("signale une source en HTTP, non chiffrée", () => {
+    render(
+      <SourceList
+        sources={[source, { ...source, id: 2, title: "Ancien", feedUrl: "http://ancien.fr/rss" }]}
+        onChanged={vi.fn()}
+      />,
+    );
+    const marks = screen.getAllByText(/HTTP ·/);
+    expect(marks).toHaveLength(1);
+    expect(marks[0].getAttribute("title")).toMatch(/Non chiffré/);
+  });
+
   it("affiche le nom et le site de chaque source", () => {
     render(<SourceList sources={[source]} onChanged={vi.fn()} />);
     expect(screen.getByText("Exemple")).toBeTruthy();

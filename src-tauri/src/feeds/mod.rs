@@ -11,7 +11,9 @@ use url::Url;
 
 use crate::db::NewArticle;
 use crate::kinds::youtube;
-use crate::net::{AddressPolicy, Fetch, NetError, check_url, parse_user_url};
+use crate::net::{
+    AddressPolicy, Fetch, NetError, check_url, fetch_preferring_https, parse_user_url,
+};
 
 /// Taille maximale d'une page web lue pour y chercher des flux.
 pub const MAX_PAGE_BYTES: usize = 5 * 1024 * 1024;
@@ -255,7 +257,7 @@ pub async fn discover<F: Fetch>(
         youtube::Lookup::NotYouTube => {}
     }
     let url = parse_user_url(input, policy)?;
-    let page = fetcher.fetch(&url, MAX_PAGE_BYTES).await?;
+    let page = fetch_preferring_https(fetcher, &url, MAX_PAGE_BYTES).await?;
 
     if let Some(preview) = parse_preview(&page.body, &page.url) {
         return Ok(vec![preview]);
@@ -275,7 +277,7 @@ pub async fn discover<F: Fetch>(
         if check_url(&candidate, policy).is_err() {
             continue;
         }
-        let Ok(fetched) = fetcher.fetch(&candidate, MAX_FEED_BYTES).await else {
+        let Ok(fetched) = fetch_preferring_https(fetcher, &candidate, MAX_FEED_BYTES).await else {
             continue;
         };
         if let Some(preview) = parse_preview(&fetched.body, &fetched.url)
