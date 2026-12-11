@@ -550,3 +550,16 @@ async fn les_echecs_youtube_donnent_un_message_lisible() {
         Err(DiscoverError::YouTubeNoChannel)
     );
 }
+
+#[tokio::test]
+async fn l_apercu_d_une_page_en_http_essaie_https_d_abord() {
+    let html = r#"<title>Actus</title><p class=t><a href="/a/1">Un</a></p>"#;
+    let net = FakeNet::default()
+        .redirect("https://exemple.fr/actus", "https://exemple.fr/actus", html)
+        .redirect("http://exemple.fr/actus", "http://exemple.fr/actus", html);
+    let preview = page::preview(&net, "http://exemple.fr/actus", "p.t a", POLICY)
+        .await
+        .unwrap();
+    assert_eq!(preview.page_url, "https://exemple.fr/actus");
+    assert_eq!(preview.links[0].url, "https://exemple.fr/a/1");
+}

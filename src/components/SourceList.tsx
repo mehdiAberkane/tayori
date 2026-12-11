@@ -6,7 +6,7 @@ import {
   renameSource,
   type Source,
 } from "../services/sources";
-import { formatRelative, hostOf } from "../utils/format";
+import { formatRelative, hostOf, INSECURE_NOTE, isInsecure } from "../utils/format";
 import { FLAG_AFTER_FAILURES } from "../services/settings";
 import { setSourceCategory, type Category } from "../services/categories";
 
@@ -178,6 +178,11 @@ export function SourceList({
                   </p>
                   <p className="truncate text-xs text-zinc-500">
                     {source.kind === "page" && "Page suivie · "}
+                    {isInsecure(source.feedUrl) && (
+                      <span className="text-amber-600 dark:text-amber-400" title={INSECURE_NOTE}>
+                        HTTP ·{" "}
+                      </span>
+                    )}
                     {hostOf(source.feedUrl)}
                   </p>
                   {source.lastError ? (

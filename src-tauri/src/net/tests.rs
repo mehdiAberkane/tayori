@@ -470,3 +470,50 @@ fn retry_after_accepte_des_secondes_ou_une_date() {
     assert_eq!(parse_retry_after("bientôt", now), None);
     let _ = SystemTime::now();
 }
+
+// --- HTTP et HTTPS -------------------------------------------------------------
+
+#[test]
+fn une_adresse_en_http_a_son_equivalent_en_https() {
+    assert_eq!(
+        https_upgrade(&url("http://exemple.fr/feed?a=1")),
+        Some(url("https://exemple.fr/feed?a=1"))
+    );
+    // Le port 80 est celui de HTTP : retiré ; un autre port est gardé.
+    assert_eq!(
+        https_upgrade(&url("http://exemple.fr:80/feed")),
+        Some(url("https://exemple.fr/feed"))
+    );
+    assert_eq!(
+        https_upgrade(&url("http://exemple.fr:8080/feed")),
+        Some(url("https://exemple.fr:8080/feed"))
+    );
+    assert_eq!(https_upgrade(&url("https://exemple.fr/feed")), None);
+}
+
+#[test]
+fn une_redirection_de_https_vers_http_est_une_retrogradation() {
+    let https = url("https://exemple.fr/feed");
+    let http = url("http://exemple.fr/feed");
+    assert!(is_downgrade(std::slice::from_ref(&https), &http));
+    // Même plus loin dans la chaîne.
+    assert!(is_downgrade(
+        &[http.clone(), https.clone()],
+        &url("http://autre.fr/")
+    ));
+    assert!(!is_downgrade(std::slice::from_ref(&http), &https));
+    assert!(!is_downgrade(
+        std::slice::from_ref(&http),
+        &url("http://autre.fr/")
+    ));
+    assert!(!is_downgrade(
+        std::slice::from_ref(&https),
+        &url("https://autre.fr/")
+    ));
+}
+
+#[test]
+fn le_refus_d_une_retrogradation_est_explique() {
+    let e = NetError::InsecureRedirect("exemple.fr".to_owned()).to_string();
+    assert!(e.contains("HTTPS") && e.contains("exemple.fr"), "{e}");
+}

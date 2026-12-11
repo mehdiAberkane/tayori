@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRelative } from "./format";
+import { formatRelative, isInsecure } from "./format";
 
 const NOW = Date.UTC(2026, 11, 8, 12, 0, 0);
 const s = NOW / 1000;
@@ -19,5 +19,14 @@ describe("formatRelative", () => {
   it("donne une date au-delà d'un mois, rien si inconnue", () => {
     expect(formatRelative(s - 60 * 86400, NOW)).toMatch(/2026/);
     expect(formatRelative(null, NOW)).toBe("");
+  });
+});
+
+describe("isInsecure", () => {
+  it("reconnaît une adresse en HTTP", () => {
+    expect(isInsecure("http://exemple.fr/feed")).toBe(true);
+    expect(isInsecure(" HTTP://exemple.fr")).toBe(true);
+    expect(isInsecure("https://exemple.fr/feed")).toBe(false);
+    expect(isInsecure("exemple.fr/http:")).toBe(false);
   });
 });

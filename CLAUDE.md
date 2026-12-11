@@ -27,6 +27,7 @@ Techno : **Tauri 2 (Rust) + React 19 + TypeScript + Vite + Tailwind CSS v4**, co
 - Aucun secret, aucune donnée personnelle, aucun export local dans le dépôt.
 - **Tout ce qui vient d'un flux** (titre, résumé, contenu, adresses, images) est non fiable : jamais de HTML de flux affiché tel quel (pas de `dangerouslySetInnerHTML` sur ce contenu), jamais de script exécuté, liens ouverts dans le navigateur du système en http(s) seulement.
 - **Le réseau se fait côté Rust**, jamais depuis la fenêtre. Adresses internes (localhost, réseau local) refusées sauf choix explicite de l'utilisateur.
+- **HTTPS d'abord, HTTP toléré** : des flux n'existent qu'en HTTP, donc `http://` reste accepté, mais une adresse en HTTP est d'abord essayée en HTTPS à l'ajout (adresse saisie et flux trouvés dans une page), une redirection HTTPS → HTTP est refusée, et une source restée en HTTP est signalée « non chiffrée » dans l'interface. Les images du lecteur restent en HTTPS seulement.
 - CSP stricte dans `src-tauri/tauri.conf.json` et capacités minimales : un ticket qui les élargit doit le dire et le justifier.
 - SQL : requêtes préparées uniquement, jamais de concaténation.
 - Actions GitHub épinglées par SHA de commit.

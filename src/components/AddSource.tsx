@@ -9,7 +9,7 @@ import {
   type PagePreview,
   type Source,
 } from "../services/sources";
-import { formatDate, hostOf } from "../utils/format";
+import { formatDate, hostOf, INSECURE_NOTE, isInsecure } from "../utils/format";
 import type { Category } from "../services/categories";
 
 interface Props {
@@ -241,6 +241,9 @@ export function AddSource({ onAdded, categories = [] }: Props) {
                     <p className="truncate text-xs text-zinc-500" title={preview.feedUrl}>
                       {preview.feedUrl}
                     </p>
+                    {isInsecure(preview.feedUrl) && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400">{INSECURE_NOTE}</p>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -288,6 +291,9 @@ export function AddSource({ onAdded, categories = [] }: Props) {
               <p className="truncate text-xs text-zinc-500" title={state.preview.pageUrl}>
                 {state.preview.pageUrl}
               </p>
+              {isInsecure(state.preview.pageUrl) && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">{INSECURE_NOTE}</p>
+              )}
             </div>
             <button
               type="button"

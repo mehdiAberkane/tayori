@@ -60,6 +60,18 @@ describe("AddSource", () => {
     expect(screen.queryByText("Premier article")).toBeNull();
   });
 
+  it("prévient quand le flux trouvé n'est qu'en HTTP", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "discover_feeds")
+        return [blog, { ...blog, title: "Ancien", feedUrl: "http://exemple.fr/rss" }];
+      throw new Error(cmd);
+    });
+    render(<AddSource onAdded={vi.fn()} />);
+    search("http://exemple.fr");
+    expect(await screen.findByText("Ancien")).toBeTruthy();
+    expect(screen.getAllByText(/Non chiffré \(HTTP\)/)).toHaveLength(1);
+  });
+
   it("laisse choisir quand le site propose plusieurs flux", async () => {
     invokeMock.mockResolvedValue([
       blog,

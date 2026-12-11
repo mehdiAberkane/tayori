@@ -1,7 +1,9 @@
 //! Accès réseau de Tayori : toujours côté Rust, jamais depuis la fenêtre.
 //!
 //! Règles appliquées à chaque requête :
-//! - adresses en http(s) seulement, sans identifiants ;
+//! - adresses en http(s) seulement, sans identifiants ; HTTP reste accepté
+//!   (des flux n'existent qu'en HTTP) mais une adresse en HTTP est d'abord
+//!   essayée en HTTPS à l'ajout, et une redirection HTTPS → HTTP est refusée ;
 //! - adresses internes refusées (localhost, réseau local, lien local…), que ce
 //!   soit l'adresse tapée, une redirection ou le résultat de la résolution DNS ;
 //! - nombre de redirections limité, délai maximal, taille de réponse plafonnée ;
@@ -34,6 +36,8 @@ pub enum NetError {
     UnsupportedScheme(String),
     CredentialsInUrl,
     BlockedAddress(String),
+    /// Redirection d'une adresse en HTTPS vers une adresse en HTTP.
+    InsecureRedirect(String),
     TooManyRedirects,
     HttpStatus(u16),
     /// Le site demande d'attendre avant de revenir (429 ou 503 avec Retry-After).
@@ -66,6 +70,10 @@ impl fmt::Display for NetError {
             NetError::BlockedAddress(host) => write!(
                 f,
                 "adresse interne refusée ({host}) : localhost et le réseau local ne sont pas autorisés"
+            ),
+            NetError::InsecureRedirect(to) => write!(
+                f,
+                "redirection refusée : le site renvoie de HTTPS vers une adresse non chiffrée ({to})"
             ),
             NetError::TooManyRedirects => {
                 write!(f, "trop de redirections (plus de {MAX_REDIRECTS})")
@@ -168,6 +176,40 @@ pub trait FeedFetch {
     ) -> impl std::future::Future<Output = Result<Conditional, NetError>> + Send;
 }
 
+/// La même adresse en HTTPS, pour une adresse en HTTP (port 80 retiré).
+pub fn https_upgrade(url: &Url) -> Option<Url> {
+    if url.scheme() != "http" {
+        return None;
+    }
+    let mut upgraded = url.clone();
+    if upgraded.port() == Some(80) {
+        upgraded.set_port(None).ok()?;
+    }
+    upgraded.set_scheme("https").ok()?;
+    Some(upgraded)
+}
+
+/// Vrai si une redirection passe de HTTPS à HTTP : une fois chiffrée, la
+/// chaîne de requêtes doit le rester.
+pub fn is_downgrade(previous: &[Url], next: &Url) -> bool {
+    next.scheme() == "http" && previous.iter().any(|u| u.scheme() == "https")
+}
+
+/// Récupère une adresse en essayant HTTPS d'abord si elle est en HTTP ; en cas
+/// d'échec en HTTPS, l'adresse en HTTP telle quelle.
+pub async fn fetch_preferring_https<F: Fetch>(
+    fetcher: &F,
+    url: &Url,
+    max_bytes: usize,
+) -> Result<Fetched, NetError> {
+    if let Some(secure) = https_upgrade(url)
+        && let Ok(fetched) = fetcher.fetch(&secure, max_bytes).await
+    {
+        return Ok(fetched);
+    }
+    fetcher.fetch(url, max_bytes).await
+}
+
 /// Durée demandée par `Retry-After` : des secondes, ou une date HTTP.
 pub fn parse_retry_after(value: &str, now: std::time::SystemTime) -> Option<u64> {
     let value = value.trim();
@@ -197,6 +239,10 @@ impl Fetcher {
         let redirect = reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= MAX_REDIRECTS {
                 return attempt.error(NetError::TooManyRedirects);
+            }
+            if is_downgrade(attempt.previous(), attempt.url()) {
+                let to = attempt.url().host_str().unwrap_or_default().to_owned();
+                return attempt.error(NetError::InsecureRedirect(to));
             }
             match check_url(attempt.url(), policy) {
                 Ok(()) => attempt.follow(),
