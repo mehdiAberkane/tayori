@@ -768,8 +768,15 @@ pub fn update_settings(
         .save_settings(&settings)
         .map_err(|e| e.to_string())?;
     // Le nouvel intervalle et le nettoyage s'appliquent tout de suite.
+    scheduler.0.purge_soon();
     scheduler.0.wake();
     Ok(settings)
+}
+
+/// Taille de la base sur le disque, en octets.
+#[tauri::command]
+pub fn get_database_size(db: State<'_, AppDb>) -> Result<u64, String> {
+    lock(&db)?.size_bytes().map_err(|e| e.to_string())
 }
 
 /// Intervalle propre à une source, ou `None` pour suivre les réglages.

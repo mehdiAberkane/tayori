@@ -177,20 +177,30 @@ pub struct InsertReport {
     pub already_known: usize,
     /// Articles sans identifiant ni adresse : impossibles à reconnaître, ignorés.
     pub without_identity: usize,
+    /// Articles laissés de côté : le nombre de nouveaux par passage est atteint.
+    pub postponed: usize,
 }
 
 fn non_blank(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|v| !v.is_empty())
 }
 
+/// Longueur d'un identifiant ou d'une adresse d'article ; au-delà, la valeur est
+/// ignorée (elle est aussi recopiée dans la trace des articles supprimés).
+pub(super) const MAX_IDENTITY_BYTES: usize = 4096;
+
+fn identity(value: Option<&str>) -> Option<&str> {
+    non_blank(value).filter(|v| v.len() <= MAX_IDENTITY_BYTES)
+}
+
 /// Clé qui reconnaît un article d'une même source : son identifiant de flux,
 /// ou à défaut son adresse. Les deux espaces de noms sont séparés par un préfixe
 /// pour qu'un guid ne puisse pas se confondre avec une adresse.
 pub(super) fn dedup_key(article: &NewArticle) -> Option<String> {
-    if let Some(guid) = non_blank(article.guid.as_deref()) {
+    if let Some(guid) = identity(article.guid.as_deref()) {
         return Some(format!("guid:{guid}"));
     }
-    non_blank(article.url.as_deref()).map(|url| format!("url:{url}"))
+    identity(article.url.as_deref()).map(|url| format!("url:{url}"))
 }
 
 /// Date de classement : la date de publication, sans dépasser la date de
@@ -249,17 +259,26 @@ impl Database {
         articles: &[NewArticle],
         received_at: i64,
     ) -> DbResult<InsertReport> {
-        self.insert_indexed(source_id, articles, &index_texts(articles), received_at)
+        self.insert_indexed(
+            source_id,
+            articles,
+            &index_texts(articles),
+            received_at,
+            usize::MAX,
+        )
     }
 
     /// Comme `insert_articles`, avec les textes de recherche (`index_texts`)
     /// déjà préparés : rien n'est analysé pendant que la base est verrouillée.
+    /// Au plus `max_new` nouveaux articles sont écrits ; les autres attendent un
+    /// prochain passage.
     pub fn insert_indexed(
         &mut self,
         source_id: i64,
         articles: &[NewArticle],
         index_texts: &[String],
         received_at: i64,
+        max_new: usize,
     ) -> DbResult<InsertReport> {
         let mut report = InsertReport::default();
         let tx = self.conn.transaction()?;
@@ -278,6 +297,10 @@ impl Database {
                 "INSERT INTO articles_fts (rowid, title, summary, body) VALUES (?1, ?2, ?3, ?4)",
             )?;
             for (position, article) in articles.iter().enumerate() {
+                if report.inserted >= max_new {
+                    report.postponed = articles.len() - position;
+                    break;
+                }
                 let Some(key) = dedup_key(article) else {
                     report.without_identity += 1;
                     continue;
@@ -285,8 +308,8 @@ impl Database {
                 let written = stmt.execute(params![
                     source_id,
                     key,
-                    non_blank(article.guid.as_deref()),
-                    non_blank(article.url.as_deref()),
+                    identity(article.guid.as_deref()),
+                    identity(article.url.as_deref()),
                     article.title,
                     article.summary,
                     article.author,

@@ -135,6 +135,7 @@ pub fn run() {
             commands::delete_category,
             commands::set_source_category,
             commands::get_settings,
+            commands::get_database_size,
             commands::update_settings,
             commands::set_source_interval,
             commands::set_online,

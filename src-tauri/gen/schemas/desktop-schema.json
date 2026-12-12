@@ -435,6 +435,12 @@
           "markdownDescription": "Enables the get_autostart command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_database_size command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-database-size",
+          "markdownDescription": "Enables the get_database_size command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-settings",
@@ -697,6 +703,12 @@
           "type": "string",
           "const": "deny-get-autostart",
           "markdownDescription": "Denies the get_autostart command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_database_size command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-database-size",
+          "markdownDescription": "Denies the get_database_size command without any pre-configured scope."
         },
         {
           "description": "Denies the get_settings command without any pre-configured scope.",

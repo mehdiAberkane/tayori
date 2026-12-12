@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use url::Url;
 
+use super::schedule::{PURGE_EVERY_SECS, purge_limits};
 use super::*;
-use crate::db::{NewArticle, NewSource};
+use crate::db::{MAX_ARTICLES_PER_SOURCE, NewArticle, NewSource};
 use crate::feeds::{self, MAX_FEED_BYTES, parse_articles};
 use crate::net::Fetched;
 
@@ -787,11 +788,7 @@ async fn un_article_nettoye_ne_revient_pas_s_il_est_encore_dans_le_flux() {
             NOW,
         )
         .unwrap();
-        assert_eq!(
-            db.purge_read_articles(NOW - 30 * 86_400, NOW, NOW - 365 * 86_400)
-                .unwrap(),
-            2
-        );
+        assert_eq!(db.purge_articles(&purge_limits(NOW, 30), NOW).unwrap(), 2);
     }
     let report = refresh_source(&feeds, &db, ids[0], NOW).await;
     assert_eq!(report.outcome, SourceOutcome::Updated { new_articles: 0 });
@@ -867,4 +864,148 @@ async fn un_flux_hostile_est_lu_vite_et_ne_retarde_pas_les_autres() {
     );
     let articles = db.lock().unwrap().list_articles(Some(ids[0]), 10).unwrap();
     assert_eq!(articles[0].summary.as_deref(), Some("début"));
+}
+
+// --- Base bornée --------------------------------------------------------------
+
+/// Flux de `n` entrées dont les identifiants dépendent du passage.
+fn churning_feed(pass: usize, n: usize, etag: Option<&str>) -> Result<Conditional, NetError> {
+    let items: String = (0..n)
+        .map(|i| {
+            format!(
+                "<item><title>P{pass} {i}</title><guid isPermaLink=\"false\">{pass}-{i}</guid>\
+                 <description>{}</description></item>",
+                format!("texte {pass} {i} ").repeat(100)
+            )
+        })
+        .collect();
+    modified(
+        &format!("<rss version=\"2.0\"><channel><title>B</title>{items}</channel></rss>"),
+        etag,
+    )
+}
+
+#[tokio::test]
+async fn un_flux_qui_renouvelle_tout_a_chaque_passage_ne_fait_pas_grossir_la_base() {
+    let passes = 60;
+    let feeds = FakeFeeds::default().on(
+        "https://a.fr/feed",
+        (0..passes).map(|p| churning_feed(p, 500, None)).collect(),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("base.db");
+    let db = Mutex::new(Database::open(&path).unwrap());
+    let id = db
+        .lock()
+        .unwrap()
+        .insert_source(
+            &NewSource {
+                feed_url: "https://a.fr/feed".into(),
+                site_url: None,
+                title: "A".into(),
+                category_id: None,
+                link_selector: None,
+            },
+            NOW,
+        )
+        .unwrap();
+    let cap = u64::from(MAX_ARTICLES_PER_SOURCE);
+    let scheduler = Scheduler::default();
+    let mut sizes = Vec::new();
+    for pass in 0..passes {
+        let now = NOW + pass as i64 * 1800;
+        let report = run_pass(&scheduler, &feeds, &db, now, true, &no_event)
+            .await
+            .unwrap();
+        let expected = if pass == 0 { 500 } else { MAX_NEW_PER_PASS };
+        assert_eq!(report.new_articles, expected, "passage {pass}");
+        let db = db.lock().unwrap();
+        assert!(db.count_articles(Some(id)).unwrap() <= cap);
+        sizes.push(db.size_bytes().unwrap());
+    }
+    let db = db.into_inner().unwrap();
+    assert_eq!(db.count_articles(Some(id)).unwrap(), cap);
+    assert_eq!(
+        db.list_articles(None, 1).unwrap()[0].received_at,
+        NOW + 59 * 1800
+    );
+    // Plafond atteint au passage 15 : ensuite, seules les traces s'ajoutent.
+    let (full, last) = (sizes[20], sizes[passes - 1]);
+    assert!(last < full + full / 4, "{full} puis {last} octets");
+}
+
+#[tokio::test]
+async fn les_articles_au_dela_du_quota_arrivent_au_passage_suivant() {
+    let feeds = FakeFeeds::default().on(
+        "https://a.fr/feed",
+        vec![
+            churning_feed(0, 1, Some("e0")),
+            churning_feed(1, MAX_NEW_PER_PASS + 20, Some("e1")),
+        ],
+    );
+    let (db, ids) = db_with(&["https://a.fr/feed"]);
+    let mut new = Vec::new();
+    for _ in 0..4 {
+        let SourceOutcome::Updated { new_articles } =
+            refresh_source(&feeds, &db, ids[0], NOW).await.outcome
+        else {
+            panic!("passage en échec");
+        };
+        new.push(new_articles);
+    }
+    assert_eq!(new, [1, MAX_NEW_PER_PASS, 20, 0]);
+    let etags: Vec<_> = feeds.calls().into_iter().map(|(_, v)| v.etag).collect();
+    assert_eq!(
+        etags,
+        [None, Some("e0".into()), None, Some("e1".into())],
+        "pas de validateur tant que des articles attendent"
+    );
+}
+
+#[tokio::test]
+async fn le_nettoyage_tourne_une_fois_par_heure_ou_sur_demande() {
+    let feeds = FakeFeeds::default();
+    let (db, ids) = db_with(&["https://a.fr/feed"]);
+    let scheduler = Scheduler::default();
+    let count = || db.lock().unwrap().count_articles(None).unwrap();
+    let add_old = |guid: &str| {
+        let mut db = db.lock().unwrap();
+        let article = NewArticle {
+            guid: Some(guid.to_owned()),
+            ..NewArticle::default()
+        };
+        db.insert_articles(ids[0], &[article], NOW - 400 * 86_400)
+            .unwrap();
+        db.record_fetch_success(ids[0], NOW, None).unwrap();
+    };
+    let pass = async |now: i64| {
+        run_pass(&scheduler, &feeds, &db, now, false, &no_event).await;
+    };
+
+    add_old("a");
+    pass(NOW).await;
+    assert_eq!(count(), 0, "un non lu de plus de 180 jours est supprimé");
+    add_old("b");
+    pass(NOW + 60).await;
+    assert_eq!(count(), 1, "pas à chaque tic");
+    scheduler.purge_soon();
+    pass(NOW + 120).await;
+    assert_eq!(count(), 0, "réglages changés : tout de suite");
+    add_old("c");
+    pass(NOW - 60).await;
+    assert_eq!(count(), 0, "horloge reculée");
+    add_old("d");
+    pass(NOW - 60 + PURGE_EVERY_SECS).await;
+    assert_eq!(count(), 0, "une heure après");
+}
+
+#[test]
+fn un_non_lu_n_est_jamais_supprime_plus_tot_qu_un_lu() {
+    let days = |keep| {
+        let limits = purge_limits(NOW, keep);
+        [limits.read_before, limits.unread_before].map(|b| b.map(|b| (NOW - b) / 86_400))
+    };
+    assert_eq!(days(30), [Some(30), Some(180)]);
+    assert_eq!(days(365), [Some(365), Some(365)]);
+    assert_eq!(days(0), [None, None], "Toujours");
 }

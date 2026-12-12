@@ -25,6 +25,7 @@ const source: Source = {
 function routes() {
   invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
     if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true };
+    if (cmd === "get_database_size") return 12_582_912;
     if (cmd === "update_settings") return args;
     if (cmd === "set_source_interval") return true;
     throw new Error(cmd);
@@ -101,6 +102,12 @@ describe("SettingsPanel", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "intervalle hors limites (5 minutes à 7 jours)",
     );
+  });
+
+  it("affiche la taille de la base", async () => {
+    routes();
+    render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
+    expect(await screen.findByText("Taille de la base : 12,6 Mo.")).toBeTruthy();
   });
 
   it("peut couper le chargement des images", async () => {

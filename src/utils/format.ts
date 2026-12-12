@@ -24,6 +24,13 @@ export function formatRelative(seconds: number | null, nowMs: number = Date.now(
   return formatDate(seconds);
 }
 
+/** Taille lisible (« 12,5 Mo »). */
+export function formatBytes(bytes: number): string {
+  const [value, unit] =
+    bytes >= 1e9 ? [bytes / 1e9, "Go"] : bytes >= 1e6 ? [bytes / 1e6, "Mo"] : [bytes / 1e3, "Ko"];
+  return `${value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${unit}`;
+}
+
 /** Vrai pour une adresse en HTTP : rien n'est chiffré. */
 export function isInsecure(url: string): boolean {
   return url.trim().toLowerCase().startsWith("http:");

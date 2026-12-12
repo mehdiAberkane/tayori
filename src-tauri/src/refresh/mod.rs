@@ -24,6 +24,8 @@ use crate::net::{Conditional, FeedFetch, Fetched, NetError, Validators};
 
 /// Nombre de sources actualisées en même temps.
 pub const MAX_PARALLEL_SOURCES: usize = 4;
+/// Nouveaux articles enregistrés par source et par passage, sauf au premier.
+pub const MAX_NEW_PER_PASS: usize = 100;
 
 /// Résultat de l'actualisation d'une source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -166,18 +168,36 @@ async fn refresh_inner<F: FeedFetch>(
                 Err(e) => return fail(e, None),
             };
             let mut guard = lock(db);
-            let report = match guard.insert_indexed(source_id, &articles, &texts, now) {
+            // Le premier passage prend tout le flux ; ensuite, un flux qui change
+            // ses identifiants à chaque fois ne remplit pas la base d'un coup.
+            let max_new = if state.is_new {
+                usize::MAX
+            } else {
+                MAX_NEW_PER_PASS
+            };
+            let written = guard
+                .insert_indexed(source_id, &articles, &texts, now, max_new)
+                .and_then(|report| {
+                    if report.inserted > 0 {
+                        guard.trim_source(source_id, now)?;
+                    }
+                    Ok(report)
+                });
+            let report = match written {
                 Ok(report) => report,
                 Err(e) => {
                     drop(guard);
                     return fail(e.to_string(), None);
                 }
             };
-            match guard.record_fetch_success(
-                source_id,
-                now,
-                Some((v.etag.as_deref(), v.last_modified.as_deref())),
-            ) {
+            // Des articles attendent : sans validateurs, le prochain passage
+            // reçoit de nouveau le flux entier au lieu d'un « rien de neuf ».
+            let validators = if report.postponed > 0 {
+                (None, None)
+            } else {
+                (v.etag.as_deref(), v.last_modified.as_deref())
+            };
+            match guard.record_fetch_success(source_id, now, Some(validators)) {
                 Ok(()) => SourceOutcome::Updated {
                     new_articles: report.inserted,
                 },

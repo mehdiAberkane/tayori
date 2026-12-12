@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRelative, isInsecure } from "./format";
+import { formatBytes, formatRelative, isInsecure } from "./format";
 
 const NOW = Date.UTC(2026, 11, 8, 12, 0, 0);
 const s = NOW / 1000;
@@ -28,5 +28,13 @@ describe("isInsecure", () => {
     expect(isInsecure(" HTTP://exemple.fr")).toBe(true);
     expect(isInsecure("https://exemple.fr/feed")).toBe(false);
     expect(isInsecure("exemple.fr/http:")).toBe(false);
+  });
+});
+
+describe("formatBytes", () => {
+  it("choisit l'unité selon la taille", () => {
+    expect(formatBytes(4096)).toBe("4,1 Ko");
+    expect(formatBytes(12_582_912)).toBe("12,6 Mo");
+    expect(formatBytes(2_000_000_000)).toBe("2 Go");
   });
 });

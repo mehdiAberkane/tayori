@@ -40,6 +40,11 @@ export function getSettings(): Promise<Settings> {
   return invoke<Settings>("get_settings");
 }
 
+/** Taille de la base sur le disque, en octets. */
+export function getDatabaseSize(): Promise<number> {
+  return invoke<number>("get_database_size");
+}
+
 export function updateSettings(settings: Settings): Promise<Settings> {
   return invoke<Settings>("update_settings", { ...settings });
 }

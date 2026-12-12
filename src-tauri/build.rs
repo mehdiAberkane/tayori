@@ -23,6 +23,7 @@ fn main() {
         "delete_category",
         "set_source_category",
         "get_settings",
+        "get_database_size",
         "update_settings",
         "set_source_interval",
         "set_online",

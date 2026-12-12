@@ -9,6 +9,7 @@ mod alerts;
 mod articles;
 mod categories;
 mod migrations;
+mod retention;
 mod settings;
 mod sources;
 mod transfer;
@@ -24,6 +25,7 @@ pub use articles::{
 };
 pub use categories::Category;
 pub use migrations::SCHEMA_VERSION;
+pub use retention::{MAX_ARTICLES_PER_SOURCE, MAX_PURGED_PER_SOURCE, PurgeLimits};
 pub use settings::{ScheduleState, Settings};
 pub use sources::{FetchState, NewSource, Source};
 pub use transfer::SavedArticle;
@@ -102,6 +104,10 @@ impl Database {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
+        // À faire avant WAL, qui écrit l'en-tête d'une base neuve. Si la réécriture
+        // d'une ancienne base échoue (disque plein), elle reste utilisable telle
+        // quelle et sera retentée à la prochaine ouverture.
+        let _ = Self::enable_incremental_vacuum(&conn);
         // WAL : une écriture interrompue ne corrompt pas la base, et la lecture
         // n'est pas bloquée pendant une actualisation.
         conn.pragma_update(None, "journal_mode", "WAL")?;

@@ -124,6 +124,10 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r#"
     DELETE FROM settings WHERE key = 'load_images' AND value = '1';
     "#,
+    // Version 9 : trouver les vieux articles à nettoyer sans tout parcourir.
+    r#"
+    CREATE INDEX idx_articles_purge ON articles(is_read, received_at) WHERE is_kept = 0;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

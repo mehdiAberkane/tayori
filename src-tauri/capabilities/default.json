@@ -28,6 +28,7 @@
     "allow-delete-category",
     "allow-set-source-category",
     "allow-get-settings",
+    "allow-get-database-size",
     "allow-update-settings",
     "allow-set-source-interval",
     "allow-set-online",
