@@ -19,3 +19,16 @@ export function installNavigationGuard(doc: Document = document): () => void {
     doc.removeEventListener("auxclick", block, true);
   };
 }
+
+/**
+ * Coupe le menu du navigateur embarqué (« Ouvrir dans une nouvelle fenêtre »,
+ * « Actualiser »…). Il reste dans les champs de saisie, pour couper et coller.
+ */
+export function disableContextMenu(doc: Document = document): () => void {
+  const block = (event: MouseEvent) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest("input, textarea")) event.preventDefault();
+  };
+  doc.addEventListener("contextmenu", block, true);
+  return () => doc.removeEventListener("contextmenu", block, true);
+}

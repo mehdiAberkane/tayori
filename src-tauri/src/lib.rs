@@ -10,6 +10,7 @@ pub mod refresh;
 pub mod transfer;
 pub mod tray;
 pub mod update;
+pub mod window;
 
 use std::sync::{Arc, Mutex};
 
@@ -76,6 +77,8 @@ pub fn run() {
             app.manage(commands::AppPending::default());
             app.manage(update::AppUpdate::default());
 
+            // Après les états ci-dessus : la page appelle les commandes dès son chargement.
+            window::create(app)?;
             tray::create(app.handle())?;
 
             // Actualisation en arrière-plan : au lancement, puis selon les
