@@ -1,7 +1,9 @@
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use url::Url;
 
+use super::images::{ArticleImages, MAX_PARALLEL, MAX_TOTAL_BYTES};
 use super::*;
 use crate::net::Fetched;
 
@@ -294,6 +296,11 @@ impl Fetch for FakeImages {
     }
 }
 
+/// Une image chargée seule, comme par `ArticleImages`.
+async fn load_image(net: &FakeImages, url: &Url) -> Result<String, ImageError> {
+    encode_image(&fetch_image(net, url).await?)
+}
+
 #[tokio::test]
 async fn une_image_est_rendue_en_adresse_data() {
     let net = FakeImages {
@@ -330,4 +337,116 @@ async fn une_image_non_https_interne_ou_deguisee_est_refusee() {
         1,
         "pas de requête pour les refus"
     );
+}
+
+// --- Images bornées ------------------------------------------------------------
+
+/// Faux réseau lent : compte les requêtes et le plus grand nombre à la fois.
+#[derive(Default)]
+struct SlowImages {
+    body: Vec<u8>,
+    too_large: bool,
+    calls: AtomicUsize,
+    in_flight: AtomicUsize,
+    max_in_flight: AtomicUsize,
+}
+
+impl SlowImages {
+    fn with(size: usize) -> Self {
+        let mut body = b"\x89PNG\r\n\x1a\n".to_vec();
+        body.resize(size, 0);
+        Self {
+            body,
+            ..Self::default()
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl Fetch for SlowImages {
+    async fn fetch(&self, url: &Url, max_bytes: usize) -> Result<Fetched, NetError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_in_flight.fetch_max(now, Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        if self.too_large {
+            return Err(NetError::TooLarge { max_bytes });
+        }
+        Ok(Fetched {
+            url: url.clone(),
+            content_type: None,
+            body: self.body.clone(),
+            validators: Default::default(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn un_article_de_vingt_mille_images_ne_lance_que_des_requetes_bornees() {
+    let html: String = (0..20_000)
+        .map(|i| format!("<img src='https://exemple.fr/{i}.png' alt='n{i}'>"))
+        .collect();
+    let s = sanitize(&html, None);
+    assert_eq!(s.images.len(), MAX_IMAGES);
+    // Les images en trop laissent leur texte alternatif.
+    assert_eq!(
+        s.nodes[MAX_IMAGES],
+        Node::Text {
+            text: "[n50]".to_owned()
+        }
+    );
+
+    let images = ArticleImages::default();
+    images.open(1, s.images);
+    let net = SlowImages::with(100);
+    // La fenêtre demanderait tout, y compris des numéros qui n'existent pas.
+    let results =
+        futures_util::future::join_all((0..20_000).map(|i| images.load(&net, 1, i))).await;
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), MAX_IMAGES);
+    assert_eq!(net.calls(), MAX_IMAGES);
+    assert!(net.max_in_flight.load(Ordering::SeqCst) <= MAX_PARALLEL);
+}
+
+#[tokio::test]
+async fn le_total_charge_par_article_est_borne() {
+    let urls: Vec<Url> = (0..MAX_IMAGES)
+        .map(|i| Url::parse(&format!("https://exemple.fr/{i}.png")).unwrap())
+        .collect();
+    // Des images trop lourdes sont refusées, mais ont coûté.
+    let refused = SlowImages {
+        too_large: true,
+        ..SlowImages::default()
+    };
+    for net in [SlowImages::with(MAX_IMAGE_BYTES), refused] {
+        let images = ArticleImages::default();
+        images.open(1, urls.clone());
+        let results =
+            futures_util::future::join_all((0..MAX_IMAGES).map(|i| images.load(&net, 1, i))).await;
+        assert!(net.calls() < MAX_TOTAL_BYTES / MAX_IMAGE_BYTES + MAX_PARALLEL);
+        assert_eq!(results.last(), Some(&Err(ImageError::BudgetSpent)));
+        // Rouvrir l'article redonne un budget.
+        images.open(1, urls.clone());
+        assert_ne!(images.load(&net, 1, 0).await, Err(ImageError::BudgetSpent));
+    }
+}
+
+#[tokio::test]
+async fn les_images_en_attente_d_un_article_quitte_ne_sont_pas_demandees() {
+    let url = Url::parse("https://exemple.fr/a.png").unwrap();
+    let images = ArticleImages::default();
+    let net = SlowImages::with(100);
+    assert_eq!(images.load(&net, 1, 0).await, Err(ImageError::NotOpen));
+
+    images.open(1, vec![url.clone(); MAX_IMAGES]);
+    let loads = futures_util::future::join_all((0..MAX_IMAGES).map(|i| images.load(&net, 1, i)));
+    // Avancé juste après le départ des premières requêtes, avant leur réponse.
+    let leave = async { images.open(2, vec![url]) };
+    let (results, ()) = tokio::join!(loads, leave);
+    assert_eq!(net.calls(), MAX_PARALLEL);
+    assert_eq!(results.last(), Some(&Err(ImageError::NotOpen)));
+    assert!(images.load(&net, 2, 0).await.is_ok());
 }

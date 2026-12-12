@@ -1,6 +1,7 @@
 import {
   createElement,
   useEffect,
+  useRef,
   useState,
   type MouseEvent,
   type ReactNode,
@@ -65,24 +66,51 @@ function safeHref(href: string): string | undefined {
   return /^https?:\/\//i.test(href) ? href : undefined;
 }
 
+/** Distance à la zone visible à partir de laquelle une image est demandée. */
+const IMAGE_MARGIN = "200px";
+
+function hasImages(nodes: ReaderNode[]): boolean {
+  return nodes.some(
+    (node) => node.type === "image" || ("children" in node && hasImages(node.children)),
+  );
+}
+
+/** Image de l'article, demandée à Rust quand elle approche de la zone visible. */
 function ReaderImage({
   articleId,
   index,
   alt,
   enabled,
+  requested,
 }: {
   articleId: number;
   index: number;
   alt: string;
   enabled: boolean;
+  requested: boolean;
 }) {
+  const placeholder = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!enabled) return;
+    const el = placeholder.current;
+    if (!enabled || near || !el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setNear(true);
+      },
+      { root: el.closest(".reader-content"), rootMargin: IMAGE_MARGIN },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [enabled, near]);
+
+  useEffect(() => {
+    if (!enabled || !near) return;
     let cancelled = false;
-    loadArticleImage(articleId, index)
+    loadArticleImage(articleId, index, requested)
       .then((data) => {
         // Rust ne rend que des images reconnues, en data: (seule forme permise par la CSP).
         if (!cancelled && data.startsWith("data:image/")) setSrc(data);
@@ -93,7 +121,7 @@ function ReaderImage({
     return () => {
       cancelled = true;
     };
-  }, [articleId, index, enabled]);
+  }, [articleId, index, enabled, near, requested]);
 
   if (src)
     return (
@@ -101,6 +129,7 @@ function ReaderImage({
     );
   return (
     <span
+      ref={placeholder}
       className="my-1 inline-block rounded border border-dashed border-zinc-300 px-2 py-1 text-xs text-zinc-500 dark:border-zinc-700"
       data-testid="image-placeholder"
     >
@@ -118,6 +147,7 @@ function render(
   ctx: {
     articleId: number;
     loadImages: boolean;
+    imagesRequested: boolean;
     onLinkError: (msg: string) => void;
   },
 ): ReactNode[] {
@@ -128,11 +158,12 @@ function render(
       case "image":
         return (
           <ReaderImage
-            key={i}
+            key={`${ctx.articleId}-${node.index}`}
             articleId={ctx.articleId}
             index={node.index}
             alt={node.alt}
-            enabled={ctx.loadImages}
+            enabled={ctx.loadImages || ctx.imagesRequested}
+            requested={ctx.imagesRequested}
           />
         );
       case "link": {
@@ -184,6 +215,10 @@ interface Props {
 export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
   const { article } = view;
   const [error, setError] = useState<string | null>(null);
+  /** Article dont les images ont été demandées : la demande ne vaut que pour lui. */
+  const [requestedFor, setRequestedFor] = useState<number | null>(null);
+  const imagesRequested = requestedFor === article.id;
+  const canLoadImages = !view.loadImages && !imagesRequested && hasImages(view.content);
 
   async function openOriginal() {
     setError(null);
@@ -239,6 +274,16 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
             Ouvrir l'article d'origine
           </button>
         )}
+        {canLoadImages && (
+          <button
+            type="button"
+            onClick={() => setRequestedFor(article.id)}
+            title="Les sites qui hébergent les images verront votre adresse IP et l'heure de lecture."
+            className="ml-3 text-xs text-sky-600 hover:underline"
+          >
+            Charger les images
+          </button>
+        )}
         {error && (
           <p role="alert" className="text-xs text-red-600 dark:text-red-400">
             {error}
@@ -250,6 +295,7 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
           render(view.content, {
             articleId: article.id,
             loadImages: view.loadImages,
+            imagesRequested,
             onLinkError: setError,
           })
         ) : (

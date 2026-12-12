@@ -119,6 +119,11 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE sources ADD COLUMN notify INTEGER NOT NULL DEFAULT 0 CHECK (notify IN (0, 1));
     ALTER TABLE categories ADD COLUMN notify INTEGER NOT NULL DEFAULT 0 CHECK (notify IN (0, 1));
     "#,
+    // Version 8 : les images ne se chargent plus d'office. L'ancien « oui » était
+    // écrit avec n'importe quel autre réglage : ce n'était pas un choix.
+    r#"
+    DELETE FROM settings WHERE key = 'load_images' AND value = '1';
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

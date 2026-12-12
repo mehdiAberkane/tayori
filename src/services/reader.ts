@@ -11,6 +11,7 @@ export type ReaderNode =
 export interface ArticleView {
   article: Article;
   content: ReaderNode[];
+  /** Réglage général : charger les images sans le demander. */
   loadImages: boolean;
 }
 
@@ -19,9 +20,16 @@ export function readArticle(id: number): Promise<ArticleView> {
   return invoke<ArticleView>("read_article", { id });
 }
 
-/** La n-ième image de l'article, chargée par Rust, en adresse `data:`. */
-export function loadArticleImage(articleId: number, index: number): Promise<string> {
-  return invoke<string>("load_article_image", { articleId, index });
+/**
+ * La n-ième image de l'article ouvert, chargée par Rust, en adresse `data:`.
+ * `requested` : l'utilisateur a demandé les images de cet article.
+ */
+export function loadArticleImage(
+  articleId: number,
+  index: number,
+  requested: boolean,
+): Promise<string> {
+  return invoke<string>("load_article_image", { articleId, index, requested });
 }
 
 /** Ouvre le n-ième lien de l'article dans le navigateur du système. */

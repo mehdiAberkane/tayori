@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { Reader } from "./Reader";
 import type { ArticleView, ReaderNode } from "../services/reader";
@@ -38,6 +38,28 @@ const el = (tag: string, ...children: ReaderNode[]): ReaderNode => ({
 });
 const t = (text: string): ReaderNode => ({ type: "text", text });
 
+/** Zone visible simulée : rien n'y entre tant que `show` n'est pas appelé. */
+const observed = new Map<Element, IntersectionObserverCallback>();
+class FakeObserver {
+  private readonly callback: IntersectionObserverCallback;
+  private readonly targets = new Set<Element>();
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
+  }
+  observe(el: Element) {
+    this.targets.add(el);
+    observed.set(el, this.callback);
+  }
+  disconnect() {
+    this.targets.forEach((el) => observed.delete(el));
+  }
+}
+function show(text: string | RegExp) {
+  const el = screen.getByText(text);
+  const entry = { isIntersecting: true, target: el } as unknown as IntersectionObserverEntry;
+  act(() => observed.get(el)?.([entry], {} as IntersectionObserver));
+}
+
 function setup(v: ArticleView) {
   const onClose = vi.fn();
   const r = render(<Reader view={v} sourceName="Exemple" onClose={onClose} />);
@@ -45,8 +67,13 @@ function setup(v: ArticleView) {
 }
 
 describe("Reader", () => {
+  beforeEach(() => {
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+  });
   afterEach(() => {
     cleanup();
+    observed.clear();
+    vi.unstubAllGlobals();
     invokeMock.mockReset();
   });
 
@@ -113,22 +140,72 @@ describe("Reader", () => {
   it("les images sont chargées par Rust et affichées en data:", async () => {
     invokeMock.mockResolvedValue(PNG);
     setup(view([{ type: "image", index: 0, alt: "Schéma" }]));
+    show(/Image : Schéma/);
     const img = (await screen.findByAltText("Schéma")) as HTMLImageElement;
     expect(img.getAttribute("src")).toBe(PNG);
-    expect(invokeMock).toHaveBeenCalledWith("load_article_image", { articleId: 9, index: 0 });
+    expect(invokeMock).toHaveBeenCalledWith("load_article_image", {
+      articleId: 9,
+      index: 0,
+      requested: false,
+    });
   });
 
   it("une réponse qui n'est pas une image data: est ignorée", async () => {
     invokeMock.mockResolvedValue("https://evil.fr/pixel.gif");
     setup(view([{ type: "image", index: 0, alt: "Pixel" }]));
+    show(/Image : Pixel/);
     await waitFor(() => expect(invokeMock).toHaveBeenCalled());
     expect(screen.queryByAltText("Pixel")).toBeNull();
   });
 
-  it("images désactivées : aucune requête, un texte à la place", () => {
-    setup(view([{ type: "image", index: 0, alt: "Photo" }], { loadImages: false }));
-    expect(screen.getByText("Image non chargée : Photo")).toBeTruthy();
+  it("seules les images proches de la zone visible sont demandées", async () => {
+    invokeMock.mockResolvedValue(PNG);
+    setup(
+      view([
+        { type: "image", index: 0, alt: "Haut" },
+        { type: "image", index: 1, alt: "Bas" },
+      ]),
+    );
     expect(invokeMock).not.toHaveBeenCalled();
+    show(/Image : Haut/);
+    await screen.findByAltText("Haut");
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByAltText("Bas")).toBeNull();
+  });
+
+  it("par défaut, aucune image n'est demandée avant le bouton, qui ne vaut que pour l'article", async () => {
+    invokeMock.mockResolvedValue(PNG);
+    const content = [el("p", { type: "image", index: 0, alt: "Photo" })];
+    const first = view(content, { loadImages: false });
+    const { rerender } = setup(first);
+    expect(screen.getByText("Image non chargée : Photo")).toBeTruthy();
+    expect(observed.size).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Charger les images" }));
+    expect(screen.queryByRole("button", { name: "Charger les images" })).toBeNull();
+    show(/Image : Photo/);
+    await screen.findByAltText("Photo");
+    expect(invokeMock).toHaveBeenCalledWith("load_article_image", {
+      articleId: 9,
+      index: 0,
+      requested: true,
+    });
+
+    // Article suivant : ni l'image du précédent, ni sa permission.
+    const next = { ...first, article: { ...first.article, id: 10 } };
+    rerender(<Reader view={next} sourceName="Exemple" onClose={vi.fn()} />);
+    expect(screen.queryByAltText("Photo")).toBeNull();
+    expect(screen.getByText("Image non chargée : Photo")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Charger les images" })).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sans image, ou si elles se chargent d'office, pas de bouton", () => {
+    setup(view([el("p", t("texte"))], { loadImages: false }));
+    expect(screen.queryByRole("button", { name: "Charger les images" })).toBeNull();
+    cleanup();
+    setup(view([{ type: "image", index: 0, alt: "Photo" }]));
+    expect(screen.queryByRole("button", { name: "Charger les images" })).toBeNull();
   });
 
   it("sans contenu, le résumé est affiché ; le bouton ouvre l'article d'origine", async () => {

@@ -18,6 +18,7 @@ use crate::db::{
 use crate::feeds::{self, FeedPreview, clean_text};
 use crate::kinds::page::{self, PagePreview};
 use crate::net::{AddressPolicy, Fetcher, check_url};
+use crate::reader::images::ArticleImages;
 use crate::reader::{self, Node};
 use crate::refresh::schedule::{MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES};
 use crate::refresh::scheduler::Scheduler;
@@ -463,44 +464,49 @@ fn sanitized(db: &Database, id: i64) -> Result<reader::Sanitized, String> {
 
 /// Ouvre un article dans le lecteur et le marque comme lu.
 #[tauri::command]
-pub fn read_article(db: State<'_, AppDb>, id: i64) -> Result<ArticleView, String> {
+pub fn read_article(
+    db: State<'_, AppDb>,
+    images: State<'_, ArticleImages>,
+    id: i64,
+) -> Result<ArticleView, String> {
     let db = lock(&db)?;
-    let content = sanitized(&db, id)?.nodes;
+    let sanitized = sanitized(&db, id)?;
     db.set_read(id, true).map_err(|e| e.to_string())?;
     let article = db
         .get_article(id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "cet article n'existe plus".to_owned())?;
     let load_images = db.settings().map_err(|e| e.to_string())?.load_images;
+    images.open(id, sanitized.images);
     Ok(ArticleView {
         article,
-        content,
+        content: sanitized.nodes,
         load_images,
     })
 }
 
-/// Charge la n-ième image d'un article (adresse relue dans son contenu) et la
-/// rend en adresse `data:`. Refusé si le chargement des images est coupé.
+/// Charge la n-ième image de l'article ouvert (la fenêtre ne donne qu'un
+/// numéro) et la rend en adresse `data:`. Sans le réglage général, il faut que
+/// l'utilisateur l'ait demandé pour cet article (`requested`).
 #[tauri::command]
 pub async fn load_article_image(
     db: State<'_, AppDb>,
     net: State<'_, AppNet>,
+    images: State<'_, ArticleImages>,
     article_id: i64,
     index: usize,
+    requested: bool,
 ) -> Result<String, String> {
-    let url = {
-        let db = lock(&db)?;
-        if !db.settings().map_err(|e| e.to_string())?.load_images {
-            return Err("chargement des images désactivé".to_owned());
-        }
-        sanitized(&db, article_id)?
-            .images
-            .get(index)
-            .cloned()
-            .ok_or_else(|| "image introuvable".to_owned())?
-    };
-    let fetcher = net.0.clone();
-    reader::load_image(&fetcher, &url)
+    if !requested
+        && !lock(&db)?
+            .settings()
+            .map_err(|e| e.to_string())?
+            .load_images
+    {
+        return Err("chargement des images désactivé".to_owned());
+    }
+    images
+        .load(&net.0, article_id, index)
         .await
         .map_err(|e| e.to_string())
 }
