@@ -19,8 +19,8 @@ use std::path::Path;
 use rusqlite::Connection;
 
 pub use articles::{
-    Article, ArticleQuery, ArticleScope, InsertReport, NewArticle, UnreadCount, UnreadCounts,
-    fts_query,
+    Article, ArticleFilter, ArticleQuery, ArticleScope, InsertReport, NewArticle, UnreadCount,
+    UnreadCounts, fts_query,
 };
 pub use categories::Category;
 pub use migrations::SCHEMA_VERSION;

@@ -141,8 +141,39 @@ describe("ArticleFeed", () => {
     await screen.findByText("Article 1");
     fireEvent.click(screen.getByRole("button", { name: "Tout marquer comme lu" }));
     await waitFor(() => expect(onReadChanged).toHaveBeenCalled());
-    expect(invokeMock).toHaveBeenCalledWith("mark_all_read", { scope: { kind: "source", id: 1 } });
+    expect(invokeMock).toHaveBeenCalledWith("mark_all_read", {
+      scope: { kind: "source", id: 1 },
+      search: null,
+      since: null,
+    });
     expect(screen.queryAllByLabelText("non lu")).toHaveLength(0);
+  });
+
+  it("avec une recherche et une période, seuls les résultats sont marqués", async () => {
+    routes([art(1), art(2)]);
+    setup();
+    await screen.findByText("Article 1");
+    fireEvent.change(screen.getByLabelText("Rechercher dans les articles"), {
+      target: { value: "CVE" },
+    });
+    fireEvent.change(screen.getByLabelText("Période"), { target: { value: "7" } });
+    // La recherche part après l'anti-rebond : on attend que la liste la reflète.
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "list_articles",
+        expect.objectContaining({ search: "CVE" }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Marquer les résultats comme lus" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "mark_all_read",
+        expect.objectContaining({ scope: { kind: "all" }, search: "CVE" }),
+      ),
+    );
+    const call = invokeMock.mock.calls.find(([c]) => c === "mark_all_read")!;
+    const since = (call[1] as { since: number }).since;
+    expect(Math.abs(since - (Date.now() / 1000 - 7 * 86400))).toBeLessThan(60);
   });
 
   it("états vides", async () => {

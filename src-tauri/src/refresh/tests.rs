@@ -782,7 +782,11 @@ async fn un_article_nettoye_ne_revient_pas_s_il_est_encore_dans_le_flux() {
     refresh_source(&feeds, &db, ids[0], NOW - 40 * 86_400).await;
     {
         let mut db = db.lock().unwrap();
-        db.mark_all_read(crate::db::ArticleScope::All, NOW).unwrap();
+        db.mark_all_read(
+            &crate::db::ArticleFilter::scope(crate::db::ArticleScope::All),
+            NOW,
+        )
+        .unwrap();
         assert_eq!(
             db.purge_read_articles(NOW - 30 * 86_400, NOW, NOW - 365 * 86_400)
                 .unwrap(),
