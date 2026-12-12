@@ -5,7 +5,7 @@
 //! Quand l'identifiant de la chaîne n'est pas dans l'adresse (`@pseudo`,
 //! `/c/…`), il est lu dans la page de la chaîne.
 
-use scraper::{Html, Selector};
+use scraper::Selector;
 use url::Url;
 
 use crate::feeds::find_feed_links;
@@ -118,7 +118,7 @@ pub fn channel_id_in(html: &str, page_url: &Url) -> Option<String> {
             .find(|(k, _)| k == "channel_id")
             .map(|(_, v)| v.into_owned())
     });
-    let doc = Html::parse_document(html);
+    let doc = crate::html::parse_document(html);
     let attr = |css: &str, name: &str| -> Option<String> {
         let sel = Selector::parse(css).ok()?;
         doc.select(&sel)

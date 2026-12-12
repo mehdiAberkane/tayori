@@ -822,3 +822,49 @@ fn actualiser_depuis_la_zone_de_notification_force_un_passage_complet_une_fois()
     assert!(scheduler.take_force());
     assert!(!scheduler.take_force());
 }
+
+// --- Flux hostile -------------------------------------------------------------------
+
+/// Un flux de 10 Mo fait de balises imbriquées est lu vite (en secondes même
+/// sans optimisation ; l'ancienne lecture aurait pris des heures), et les autres
+/// sources n'attendent pas la fin de son analyse.
+#[tokio::test]
+async fn un_flux_hostile_est_lu_vite_et_ne_retarde_pas_les_autres() {
+    let nested = "<div>".repeat(MAX_FEED_BYTES / 10 - 200);
+    let item = |guid: u8| {
+        format!(
+            "<item><guid>{guid}</guid><title>Piège</title>\
+             <description><![CDATA[début {nested}]]></description></item>"
+        )
+    };
+    let hostile = format!(
+        r#"<?xml version="1.0"?><rss version="2.0"><channel><title>H</title>{}{}</channel></rss>"#,
+        item(1),
+        item(2)
+    );
+    assert!(hostile.len() > MAX_FEED_BYTES * 9 / 10 && hostile.len() <= MAX_FEED_BYTES);
+    let (db, ids) = db_with(&["https://hostile.fr/rss", "https://ok.fr/rss"]);
+    let net = FakeFeeds::default()
+        .on("https://hostile.fr/rss", vec![modified(&hostile, None)])
+        .on("https://ok.fr/rss", vec![modified(RSS, None)]);
+
+    let start = std::time::Instant::now();
+    let finished = Mutex::new(Vec::new());
+    let run = async |id: i64| {
+        let report = refresh_source(&net, &db, id, NOW).await;
+        finished.lock().unwrap().push(id);
+        report.outcome
+    };
+    let (slow, quick) = tokio::join!(run(ids[0]), run(ids[1]));
+
+    assert_eq!(slow, SourceOutcome::Updated { new_articles: 2 });
+    assert_eq!(quick, SourceOutcome::Updated { new_articles: 2 });
+    assert_eq!(*finished.lock().unwrap(), [ids[1], ids[0]]);
+    assert!(
+        start.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        start.elapsed()
+    );
+    let articles = db.lock().unwrap().list_articles(Some(ids[0]), 10).unwrap();
+    assert_eq!(articles[0].summary.as_deref(), Some("début"));
+}

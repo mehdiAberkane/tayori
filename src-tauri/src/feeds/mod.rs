@@ -5,7 +5,7 @@
 //! garde réseau avant d'être visitées.
 
 use feed_rs::model::{Feed, Text};
-use scraper::{Html, Selector};
+use scraper::Selector;
 use serde::Serialize;
 use url::Url;
 
@@ -110,27 +110,7 @@ pub(crate) fn clean_text(raw: &str) -> String {
 
 /// Comme `clean_text`, avec une longueur maximale choisie.
 pub(crate) fn clean_text_max(raw: &str, max_chars: usize) -> String {
-    let text = if raw.contains('<') {
-        // Texte visible seulement : le contenu des scripts et styles est écarté.
-        let fragment = Html::parse_fragment(raw);
-        fragment
-            .root_element()
-            .descendants()
-            .filter_map(|node| {
-                let text = node.value().as_text()?;
-                let hidden = node.ancestors().any(|a| {
-                    a.value().as_element().is_some_and(|el| {
-                        matches!(el.name(), "script" | "style" | "noscript" | "template")
-                    })
-                });
-                (!hidden).then(|| text.to_string())
-            })
-            .collect::<String>()
-    } else {
-        raw.to_owned()
-    };
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(max_chars).collect()
+    crate::html::visible_text(raw, max_chars)
 }
 
 fn text_of(text: Option<&Text>) -> String {
@@ -191,7 +171,7 @@ pub fn parse_preview(body: &[u8], feed_url: &Url) -> Option<FeedPreview> {
 /// Flux déclarés par une page HTML (`<link rel="alternate" type="…">`),
 /// adresses rendues absolues, dans l'ordre de la page, sans doublon.
 pub fn find_feed_links(html: &str, page_url: &Url) -> Vec<Url> {
-    let doc = Html::parse_document(html);
+    let doc = crate::html::parse_document(html);
     let base = Selector::parse("base[href]")
         .ok()
         .and_then(|sel| doc.select(&sel).next())

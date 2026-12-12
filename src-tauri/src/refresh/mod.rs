@@ -6,7 +6,8 @@
 //! - Plusieurs sources en parallèle, avec une limite ; une source en erreur ne
 //!   bloque pas les autres, et son erreur est gardée pour l'affichage.
 //! - La base n'est verrouillée que le temps des lectures et écritures, jamais
-//!   pendant une requête réseau.
+//!   pendant une requête réseau ni pendant l'analyse de ce qui a été reçu.
+//! - L'analyse se fait sur un fil à part : un flux lourd ne retarde pas les autres.
 
 pub mod schedule;
 pub mod scheduler;
@@ -17,9 +18,9 @@ use futures_util::stream::{self, StreamExt};
 use serde::Serialize;
 use url::Url;
 
-use crate::db::Database;
+use crate::db::{Database, index_texts};
 use crate::kinds::SourceKind;
-use crate::net::{Conditional, FeedFetch, NetError, Validators};
+use crate::net::{Conditional, FeedFetch, Fetched, NetError, Validators};
 
 /// Nombre de sources actualisées en même temps.
 pub const MAX_PARALLEL_SOURCES: usize = 4;
@@ -147,19 +148,31 @@ async fn refresh_inner<F: FeedFetch>(
             }
         }
         Ok(Conditional::Modified(fetched)) => {
-            let articles = match kind.articles(&fetched.body, &fetched.url) {
-                Ok(articles) => articles,
+            let Fetched {
+                url,
+                body,
+                validators: v,
+                ..
+            } = fetched;
+            let parsed = tokio::task::spawn_blocking(move || {
+                let articles = kind.articles(&body, &url)?;
+                let texts = index_texts(&articles);
+                Ok::<_, String>((articles, texts))
+            })
+            .await
+            .unwrap_or_else(|_| Err("le contenu reçu n'a pas pu être analysé".to_owned()));
+            let (articles, texts) = match parsed {
+                Ok(parsed) => parsed,
                 Err(e) => return fail(e, None),
             };
             let mut guard = lock(db);
-            let report = match guard.insert_articles(source_id, &articles, now) {
+            let report = match guard.insert_indexed(source_id, &articles, &texts, now) {
                 Ok(report) => report,
                 Err(e) => {
                     drop(guard);
                     return fail(e.to_string(), None);
                 }
             };
-            let v = &fetched.validators;
             match guard.record_fetch_success(
                 source_id,
                 now,

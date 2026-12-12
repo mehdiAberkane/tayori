@@ -203,6 +203,21 @@ pub(super) fn sort_at(published_at: Option<i64>, received_at: i64) -> i64 {
 /// Longueur de contenu indexée pour la recherche.
 const MAX_INDEXED_CHARS: usize = 50_000;
 
+/// Texte de recherche du contenu de chaque article, dans l'ordre : texte brut
+/// seulement (le HTML est retiré).
+pub fn index_texts(articles: &[NewArticle]) -> Vec<String> {
+    articles
+        .iter()
+        .map(|article| {
+            article
+                .content
+                .as_deref()
+                .map(|c| crate::feeds::clean_text_max(c, MAX_INDEXED_CHARS))
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
 const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept, sort_at";
 
 fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
@@ -234,6 +249,18 @@ impl Database {
         articles: &[NewArticle],
         received_at: i64,
     ) -> DbResult<InsertReport> {
+        self.insert_indexed(source_id, articles, &index_texts(articles), received_at)
+    }
+
+    /// Comme `insert_articles`, avec les textes de recherche (`index_texts`)
+    /// déjà préparés : rien n'est analysé pendant que la base est verrouillée.
+    pub fn insert_indexed(
+        &mut self,
+        source_id: i64,
+        articles: &[NewArticle],
+        index_texts: &[String],
+        received_at: i64,
+    ) -> DbResult<InsertReport> {
         let mut report = InsertReport::default();
         let tx = self.conn.transaction()?;
         {
@@ -250,7 +277,7 @@ impl Database {
             let mut fts = tx.prepare_cached(
                 "INSERT INTO articles_fts (rowid, title, summary, body) VALUES (?1, ?2, ?3, ?4)",
             )?;
-            for article in articles {
+            for (position, article) in articles.iter().enumerate() {
                 let Some(key) = dedup_key(article) else {
                     report.without_identity += 1;
                     continue;
@@ -272,17 +299,11 @@ impl Database {
                     report.already_known += 1;
                 } else {
                     report.inserted += 1;
-                    // Index de recherche : texte brut seulement (le HTML est retiré).
-                    let body = article
-                        .content
-                        .as_deref()
-                        .map(|c| crate::feeds::clean_text_max(c, MAX_INDEXED_CHARS))
-                        .unwrap_or_default();
                     fts.execute(params![
                         tx.last_insert_rowid(),
                         article.title,
                         article.summary.as_deref().unwrap_or(""),
-                        body
+                        index_texts.get(position).map_or("", String::as_str)
                     ])?;
                 }
             }

@@ -10,7 +10,7 @@
 //!   relit l'adresse dans le contenu enregistré.
 
 use base64::Engine;
-use scraper::{ElementRef, Html, Node as HtmlNode};
+use scraper::{ElementRef, Node as HtmlNode};
 use serde::Serialize;
 use url::Url;
 
@@ -263,7 +263,7 @@ pub struct Sanitized {
 /// Nettoie un contenu HTML de flux. `base` : adresse de l'article, pour les
 /// liens et images relatifs.
 pub fn sanitize(html: &str, base: Option<&Url>) -> Sanitized {
-    let fragment = Html::parse_fragment(html);
+    let fragment = crate::html::parse_fragment(html);
     let mut walker = Walker {
         base,
         links: Vec::new(),
