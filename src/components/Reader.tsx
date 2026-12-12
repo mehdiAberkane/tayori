@@ -3,7 +3,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type MouseEvent,
   type ReactNode,
 } from "react";
 import { openArticle } from "../services/articles";
@@ -60,11 +59,6 @@ const TAGS = new Set([
   "div",
 ]);
 const VOID_TAGS = new Set(["br", "hr"]);
-
-/** Seules les adresses http(s) sont montrées au survol (Rust les a déjà filtrées). */
-function safeHref(href: string): string | undefined {
-  return /^https?:\/\//i.test(href) ? href : undefined;
-}
 
 /** Distance à la zone visible à partir de laquelle une image est demandée. */
 const IMAGE_MARGIN = "200px";
@@ -167,21 +161,24 @@ function render(
           />
         );
       case "link": {
-        const open = (e: MouseEvent) => {
-          // La fenêtre ne navigue jamais : le lien part dans le navigateur du système.
-          e.preventDefault();
+        const open = () => {
           openArticleLink(ctx.articleId, node.index).catch((err) =>
             ctx.onLinkError(errorMessage(err)),
           );
         };
         return (
+          // Sans `href` : la fenêtre n'a aucune adresse à charger, quel que soit le
+          // geste (clic milieu, menu, glisser). Rust ouvre le navigateur du système.
           <a
             key={i}
-            href={safeHref(node.href)}
+            role="link"
+            tabIndex={0}
             title={node.href}
             onClick={open}
-            onAuxClick={(e) => e.preventDefault()}
-            className="text-sky-600 underline decoration-sky-300 hover:decoration-sky-600 dark:text-sky-400"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") open();
+            }}
+            className="cursor-pointer text-sky-600 underline decoration-sky-300 hover:decoration-sky-600 dark:text-sky-400"
           >
             {render(node.children, ctx)}
           </a>

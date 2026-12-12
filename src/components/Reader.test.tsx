@@ -122,19 +122,24 @@ describe("Reader", () => {
     );
     const lien = screen.getByText("la doc").closest("a")!;
     expect(lien.getAttribute("title")).toBe("https://exemple.fr/doc");
-    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
-    lien.dispatchEvent(click);
-    expect(click.defaultPrevented).toBe(true);
+    expect(lien.hasAttribute("href")).toBe(false);
+    fireEvent.click(lien);
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("open_article_link", { articleId: 9, index: 2 }),
     );
   });
 
-  it("un lien non http(s) n'a pas d'adresse cliquable", () => {
-    setup(
-      view([{ type: "link", index: 0, href: "javascript:alert(1)", children: [t("piège")] }]),
+  it("un lien s'ouvre aussi au clavier", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    setup(view([{ type: "link", index: 0, href: "https://exemple.fr/", children: [t("ici")] }]));
+    const lien = screen.getByRole("link", { name: "ici" });
+    expect(lien.tabIndex).toBe(0);
+    fireEvent.keyDown(lien, { key: "a" });
+    expect(invokeMock).not.toHaveBeenCalled();
+    fireEvent.keyDown(lien, { key: "Enter" });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("open_article_link", { articleId: 9, index: 0 }),
     );
-    expect(screen.getByText("piège").closest("a")!.getAttribute("href")).toBeNull();
   });
 
   it("les images sont chargées par Rust et affichées en data:", async () => {
