@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::sync::Notify;
 
-use super::schedule::{FORGET_PURGED_AFTER_SECS, due_sources, purge_before};
+use super::schedule::{PURGE_EVERY_SECS, due_sources, purge_limits};
 use super::{RefreshReport, lock, refresh_sources};
 use crate::db::Database;
 use crate::net::FeedFetch;
@@ -35,6 +35,8 @@ pub struct Scheduler {
     wake: Notify,
     /// Un seul passage à la fois (automatique ou demandé).
     pass: tokio::sync::Mutex<()>,
+    /// Date du dernier nettoyage ; `None` : à faire au prochain passage.
+    last_purge: Mutex<Option<i64>>,
 }
 
 impl Default for Scheduler {
@@ -44,6 +46,7 @@ impl Default for Scheduler {
             force: AtomicBool::new(false),
             wake: Notify::new(),
             pass: tokio::sync::Mutex::new(()),
+            last_purge: Mutex::new(None),
         }
     }
 }
@@ -77,13 +80,31 @@ impl Scheduler {
         self.force.swap(false, Ordering::SeqCst)
     }
 
+    fn last_purge(&self) -> std::sync::MutexGuard<'_, Option<i64>> {
+        self.last_purge
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Le prochain passage nettoie la base sans attendre (durée de conservation
+    /// changée).
+    pub fn purge_soon(&self) {
+        *self.last_purge() = None;
+    }
+
+    /// Faut-il nettoyer maintenant ? Une horloge qui recule ne bloque rien.
+    fn purge_due(&self, now: i64) -> bool {
+        self.last_purge()
+            .is_none_or(|last| now < last || now - last >= PURGE_EVERY_SECS)
+    }
+
     /// Verrou d'un passage, à prendre aussi pour une actualisation demandée.
     pub async fn lock_pass(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.pass.lock().await
     }
 }
 
-/// Un passage : actualise les sources dues puis nettoie les vieux articles lus.
+/// Un passage : actualise les sources dues puis, une fois par heure, nettoie la base.
 /// `None` quand le PC est hors ligne ou qu'aucune source n'est due.
 pub async fn run_pass<F: FeedFetch>(
     scheduler: &Scheduler,
@@ -115,10 +136,18 @@ pub async fn run_pass<F: FeedFetch>(
         });
         Some(report)
     };
-    if let Some(before) = purge_before(now, settings.keep_read_days) {
+    if scheduler.purge_due(now) {
+        let mut db = lock(db);
+        // Les réglages ont pu changer pendant l'actualisation.
+        let keep_read_days = db.settings().unwrap_or(settings).keep_read_days;
         // Un nettoyage raté sera refait au passage suivant.
-        let _ =
-            lock(db).purge_read_articles(before, now, now.saturating_sub(FORGET_PURGED_AFTER_SECS));
+        if db
+            .purge_articles(&purge_limits(now, keep_read_days), now)
+            .and_then(|_| db.compact())
+            .is_ok()
+        {
+            *scheduler.last_purge() = Some(now);
+        }
     }
     report
 }

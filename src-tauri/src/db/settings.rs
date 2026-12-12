@@ -1,4 +1,4 @@
-//! Réglages, état de planification des sources et nettoyage des articles lus.
+//! Réglages et état de planification des sources.
 
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
@@ -125,33 +125,5 @@ impl Database {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    /// Supprime les articles lus reçus avant `before`, jamais ceux gardés « à
-    /// lire plus tard ». Leur clé est gardée pour qu'un article encore présent
-    /// dans le flux ne revienne pas comme nouveau ; ces traces sont oubliées
-    /// après `forget_before`.
-    pub fn purge_read_articles(
-        &mut self,
-        before: i64,
-        now: i64,
-        forget_before: i64,
-    ) -> DbResult<u64> {
-        let tx = self.conn.transaction()?;
-        tx.prepare_cached(
-            "INSERT OR IGNORE INTO purged_articles (source_id, dedup_key, purged_at)
-             SELECT source_id, dedup_key, ?2 FROM articles
-             WHERE is_read = 1 AND is_kept = 0 AND received_at < ?1",
-        )?
-        .execute(params![before, now])?;
-        let deleted = tx
-            .prepare_cached(
-                "DELETE FROM articles WHERE is_read = 1 AND is_kept = 0 AND received_at < ?1",
-            )?
-            .execute(params![before])?;
-        tx.prepare_cached("DELETE FROM purged_articles WHERE purged_at < ?1")?
-            .execute(params![forget_before])?;
-        tx.commit()?;
-        Ok(deleted as u64)
     }
 }

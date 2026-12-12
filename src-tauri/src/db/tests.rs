@@ -300,7 +300,8 @@ fn une_seconde_recuperation_ne_cree_aucun_doublon() {
         InsertReport {
             inserted: 2,
             already_known: 0,
-            without_identity: 1
+            without_identity: 1,
+            postponed: 0,
         }
     );
     assert_eq!(
@@ -308,7 +309,8 @@ fn une_seconde_recuperation_ne_cree_aucun_doublon() {
         InsertReport {
             inserted: 0,
             already_known: 2,
-            without_identity: 1
+            without_identity: 1,
+            postponed: 0,
         }
     );
     assert_eq!(db.count_articles(Some(id)).unwrap(), 2);
@@ -1218,4 +1220,129 @@ fn les_images_ne_se_chargent_plus_d_office_apres_la_version_8() {
         assert!(!settings.load_images, "{stored}");
         assert_eq!(settings.keep_read_days, 7, "les autres réglages restent");
     }
+}
+
+// --- Base bornée --------------------------------------------------------------
+
+#[test]
+fn le_plafond_par_source_garde_les_plus_recents_et_les_gardes() {
+    let cap = MAX_ARTICLES_PER_SOURCE as usize;
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    remplir(&mut db, a, cap + 10);
+    remplir(&mut db, b, 5);
+    // `remplir` numérote du plus ancien (0) au plus récent.
+    let oldest: i64 = db
+        .conn
+        .query_row(
+            "SELECT id FROM articles WHERE source_id = ?1 ORDER BY sort_at LIMIT 1",
+            [a],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.set_kept(oldest, true).unwrap();
+
+    assert_eq!(db.trim_source(a, NOW).unwrap(), 9);
+    assert_eq!(db.count_articles(Some(a)).unwrap(), cap as u64 + 1);
+    assert_eq!(db.count_articles(Some(b)).unwrap(), 5);
+    assert!(db.get_article(oldest).unwrap().is_some(), "gardé");
+    assert_eq!(db.trim_source(a, NOW).unwrap(), 0);
+
+    // Encore dans le flux, les supprimés ne reviennent pas.
+    remplir(&mut db, a, cap + 10);
+    assert_eq!(db.count_articles(Some(a)).unwrap(), cap as u64 + 1);
+}
+
+#[test]
+fn les_traces_d_articles_supprimes_sont_bornees_et_les_plus_recentes_restent() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    for i in 0..i64::from(MAX_PURGED_PER_SOURCE) + 50 {
+        db.conn
+            .execute(
+                "INSERT INTO purged_articles VALUES (?1, ?2, ?3)",
+                rusqlite::params![a, format!("guid:{i}"), NOW + i],
+            )
+            .unwrap();
+    }
+    db.purge_articles(&PurgeLimits::default(), NOW).unwrap();
+    let (n, oldest): (i64, i64) = db
+        .conn
+        .query_row(
+            "SELECT count(*), min(purged_at) FROM purged_articles",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(n, i64::from(MAX_PURGED_PER_SOURCE));
+    assert_eq!(oldest, NOW + 50);
+}
+
+#[test]
+fn un_identifiant_demesure_n_est_pas_enregistre() {
+    let long = "x".repeat(super::articles::MAX_IDENTITY_BYTES + 1);
+    let url = "https://a.fr/1";
+    assert_eq!(
+        dedup_key(&article(Some(&long), Some(url), "t")).as_deref(),
+        Some("url:https://a.fr/1")
+    );
+    assert_eq!(dedup_key(&article(Some(&long), Some(&long), "t")), None);
+
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    db.insert_articles(a, &[article(Some(&long), Some(url), "t")], NOW)
+        .unwrap();
+    assert_eq!(db.list_articles(None, 1).unwrap()[0].guid, None);
+}
+
+#[test]
+fn la_purge_se_sert_de_son_index() {
+    let db = Database::open_in_memory().unwrap();
+    let plan: String = db
+        .conn
+        .query_row(
+            "EXPLAIN QUERY PLAN DELETE FROM articles
+             WHERE is_kept = 0 AND is_read = ?1 AND received_at < ?2",
+            [0, 0],
+            |r| r.get(3),
+        )
+        .unwrap();
+    assert!(plan.contains("idx_articles_purge"), "{plan}");
+}
+
+#[test]
+fn le_fichier_retrecit_apres_un_nettoyage_meme_pour_une_ancienne_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DB_FILE_NAME);
+    {
+        // Base d'avant : WAL, sans auto_vacuum, schéma précédent.
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        migrations::migrate(&mut conn, &MIGRATIONS[..8]).unwrap();
+        let mode: i64 = conn
+            .pragma_query_value(None, "auto_vacuum", |r| r.get(0))
+            .unwrap();
+        assert_eq!(mode, 0);
+    }
+    let mut db = Database::open(&path).unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let articles: Vec<NewArticle> = (0..500)
+        .map(|i| NewArticle {
+            content: Some(format!("contenu {i} ").repeat(1000)),
+            ..article(Some(&i.to_string()), None, "t")
+        })
+        .collect();
+    db.insert_articles(a, &articles, NOW).unwrap();
+    let full = db.size_bytes().unwrap();
+
+    let limits = PurgeLimits {
+        unread_before: Some(NOW + 1),
+        ..PurgeLimits::default()
+    };
+    assert_eq!(db.purge_articles(&limits, NOW).unwrap(), 500);
+    db.compact().unwrap();
+    let after = std::fs::metadata(&path).unwrap().len();
+    assert!(after < full / 4, "{full} puis {after} octets");
+    assert_eq!(after, db.size_bytes().unwrap());
 }

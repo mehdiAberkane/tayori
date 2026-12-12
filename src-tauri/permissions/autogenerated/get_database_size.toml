@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-database-size"
+description = "Enables the get_database_size command without any pre-configured scope."
+commands.allow = ["get_database_size"]
+
+[[permission]]
+identifier = "deny-get-database-size"
+description = "Denies the get_database_size command without any pre-configured scope."
+commands.deny = ["get_database_size"]

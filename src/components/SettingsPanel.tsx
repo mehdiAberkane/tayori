@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  getDatabaseSize,
   getSettings,
   INTERVAL_CHOICES,
   KEEP_READ_CHOICES,
@@ -8,6 +9,7 @@ import {
   type Settings,
 } from "../services/settings";
 import { errorMessage, type Source } from "../services/sources";
+import { formatBytes } from "../utils/format";
 import { AlertsPanel } from "./AlertsPanel";
 import { TransferPanel } from "./TransferPanel";
 import { UpdatePanel } from "./UpdatePanel";
@@ -26,11 +28,16 @@ export function SettingsPanel({ sources, onChanged }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [size, setSize] = useState<number | null>(null);
 
   useEffect(() => {
     getSettings()
       .then(setSettings)
       .catch((err) => setError(errorMessage(err)));
+    // Simple information : son échec ne gêne pas les réglages.
+    getDatabaseSize()
+      .then(setSize)
+      .catch(() => setSize(null));
   }, []);
 
   async function save(next: Settings) {
@@ -103,8 +110,13 @@ export function SettingsPanel({ sources, onChanged }: Props) {
             </select>
           </label>
           <p className="text-xs text-zinc-500">
-            Les articles gardés « à lire plus tard » ne sont jamais supprimés.
+            Les articles gardés « à lire plus tard » ne sont jamais supprimés. Pour les autres,
+            Tayori garde les 2 000 plus récents de chaque source, et les non lus pendant 180 jours
+            au moins (« Toujours » les garde aussi sans limite d'âge).
           </p>
+          {size !== null && (
+            <p className="text-xs text-zinc-500">Taille de la base : {formatBytes(size)}.</p>
+          )}
           <label className="flex items-center justify-between gap-4 text-sm">
             Toujours charger les images des articles
             <input

@@ -1,7 +1,7 @@
 //! Règles de planification de l'actualisation automatique, sans horloge ni
 //! réseau : tout prend `now` en paramètre.
 
-use crate::db::ScheduleState;
+use crate::db::{PurgeLimits, ScheduleState};
 use crate::kinds::PAGE_MIN_INTERVAL_MINUTES;
 
 /// Bornes de l'intervalle d'actualisation, en minutes.
@@ -14,6 +14,12 @@ pub const MAX_BACKOFF_SECS: i64 = 24 * 3600;
 pub const FLAG_AFTER_FAILURES: u32 = 3;
 /// Trace des articles nettoyés gardée un an.
 pub const FORGET_PURGED_AFTER_SECS: i64 = 365 * 86_400;
+
+/// Temps entre deux nettoyages de la base.
+pub const PURGE_EVERY_SECS: i64 = 3600;
+/// Âge maximal d'un article non lu, en jours (ou la durée de conservation des
+/// articles lus si elle est plus longue).
+pub const KEEP_UNREAD_DAYS: u32 = 180;
 
 const DAY_SECS: i64 = 86_400;
 
@@ -80,10 +86,24 @@ pub fn due_sources(
         .collect()
 }
 
-/// Date avant laquelle les articles lus sont supprimés ; `None` si on les
+/// Date avant laquelle les articles sont supprimés ; `None` si on les
 /// garde pour toujours (`keep_days == 0`).
 pub fn purge_before(now: i64, keep_days: u32) -> Option<i64> {
     (keep_days > 0).then(|| now.saturating_sub(i64::from(keep_days) * DAY_SECS))
+}
+
+/// Limites du nettoyage selon la durée de conservation des articles lus. Un
+/// non lu n'est jamais supprimé plus tôt qu'un lu : « Toujours » vaut pour les deux.
+pub fn purge_limits(now: i64, keep_read_days: u32) -> PurgeLimits {
+    let keep_unread_days = match keep_read_days {
+        0 => 0,
+        days => days.max(KEEP_UNREAD_DAYS),
+    };
+    PurgeLimits {
+        read_before: purge_before(now, keep_read_days),
+        unread_before: purge_before(now, keep_unread_days),
+        forget_before: now.saturating_sub(FORGET_PURGED_AFTER_SECS),
+    }
 }
 
 /// Une source est signalée après plusieurs échecs d'affilée.

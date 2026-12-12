@@ -59,6 +59,8 @@ pub struct FetchState {
     pub retry_after_until: Option<i64>,
     pub kind: String,
     pub link_selector: Option<String>,
+    /// Aucun article de cette source n'a encore été enregistré.
+    pub is_new: bool,
 }
 
 const SOURCE_COLUMNS: &str =
@@ -159,7 +161,9 @@ impl Database {
         Ok(self
             .conn
             .prepare_cached(
-                "SELECT feed_url, etag, last_modified, retry_after_until, kind, link_selector
+                "SELECT feed_url, etag, last_modified, retry_after_until, kind, link_selector,
+                        NOT EXISTS (SELECT 1 FROM articles WHERE source_id = ?1)
+                        AND NOT EXISTS (SELECT 1 FROM purged_articles WHERE source_id = ?1)
                  FROM sources WHERE id = ?1",
             )?
             .query_row(params![source_id], |row| {
@@ -170,6 +174,7 @@ impl Database {
                     retry_after_until: row.get(3)?,
                     kind: row.get(4)?,
                     link_selector: row.get(5)?,
+                    is_new: row.get(6)?,
                 })
             })
             .optional()?)
