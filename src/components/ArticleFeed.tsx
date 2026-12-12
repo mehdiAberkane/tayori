@@ -243,7 +243,8 @@ export function ArticleFeed({
 
   async function markAll() {
     try {
-      await markAllRead(filter.scope);
+      // Les mêmes articles que ceux affichés : recherche et période comprises.
+      await markAllRead(filter);
       setArticles((prev) => prev.map((a) => ({ ...a, isRead: true })));
       onReadChanged();
     } catch (err) {
@@ -274,7 +275,9 @@ export function ArticleFeed({
               disabled={articles.length === 0}
               className="rounded px-2 py-0.5 text-sky-600 hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-900"
             >
-              Tout marquer comme lu
+              {search.trim() || periodDays > 0
+                ? "Marquer les résultats comme lus"
+                : "Tout marquer comme lu"}
             </button>
           </div>
         </header>

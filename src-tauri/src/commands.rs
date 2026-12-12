@@ -12,7 +12,8 @@ use url::Url;
 use crate::alerts::keywords::{self, Keyword, KeywordMode, MAX_KEYWORDS, Matcher};
 use crate::db::Settings;
 use crate::db::{
-    Article, ArticleQuery, ArticleScope, Category, Database, NewSource, Source, UnreadCounts,
+    Article, ArticleFilter, ArticleQuery, ArticleScope, Category, Database, NewSource, Source,
+    UnreadCounts,
 };
 use crate::feeds::{self, FeedPreview, clean_text};
 use crate::kinds::page::{self, PagePreview};
@@ -333,9 +334,22 @@ pub fn set_article_read(
 
 /// Marque comme lus les articles d'une source, ou de toutes, déjà reçus.
 #[tauri::command]
-pub fn mark_all_read(app: AppHandle, db: State<'_, AppDb>, scope: Scope) -> Result<u64, String> {
+pub fn mark_all_read(
+    app: AppHandle,
+    db: State<'_, AppDb>,
+    scope: Scope,
+    search: Option<String>,
+    since: Option<i64>,
+) -> Result<u64, String> {
+    // Les mêmes articles que ceux affichés : périmètre, recherche et période.
+    let search = validate_search(search)?;
+    let filter = ArticleFilter {
+        scope: scope.into(),
+        search: search.as_deref(),
+        since,
+    };
     let n = lock(&db)?
-        .mark_all_read(scope.into(), now())
+        .mark_all_read(&filter, now())
         .map_err(|e| e.to_string())?;
     crate::tray::update_unread(&app);
     Ok(n)

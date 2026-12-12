@@ -627,11 +627,19 @@ fn tout_marquer_comme_lu_respecte_la_source_et_les_arrivees_recentes() {
     db.insert_articles(a, &[article(Some("tardif"), None, "tardif")], NOW + 60)
         .unwrap();
 
-    assert_eq!(db.mark_all_read(ArticleScope::Source(a), NOW).unwrap(), 3);
+    assert_eq!(
+        db.mark_all_read(&ArticleFilter::scope(ArticleScope::Source(a)), NOW)
+            .unwrap(),
+        3
+    );
     let counts = db.unread_counts().unwrap();
     assert_eq!(counts.total, 3, "b intact, l'article tardif reste non lu");
 
-    assert_eq!(db.mark_all_read(ArticleScope::All, NOW + 60).unwrap(), 3);
+    assert_eq!(
+        db.mark_all_read(&ArticleFilter::scope(ArticleScope::All), NOW + 60)
+            .unwrap(),
+        3
+    );
     assert_eq!(db.unread_counts().unwrap().total, 0);
 }
 
@@ -799,7 +807,7 @@ fn le_fil_d_une_categorie_ne_montre_que_ses_sources() {
     assert!(sans.iter().all(|x| x.source_id == c));
 
     assert_eq!(
-        db.mark_all_read(ArticleScope::Category(Some(ia)), NOW)
+        db.mark_all_read(&ArticleFilter::scope(ArticleScope::Category(Some(ia))), NOW)
             .unwrap(),
         5
     );
@@ -1126,4 +1134,71 @@ fn la_base_refuse_un_type_de_source_inconnu() {
         .execute("UPDATE sources SET kind = 'autre' WHERE id = ?1", [id])
         .unwrap_err();
     assert!(err.to_string().contains("CHECK"), "{err}");
+}
+
+#[test]
+fn tout_marquer_comme_lu_ne_touche_que_les_resultats_de_la_recherche() {
+    let (db, a, _) = base_de_recherche();
+    let filter = |search| ArticleFilter {
+        scope: ArticleScope::All,
+        search: Some(search),
+        since: None,
+    };
+
+    assert_eq!(db.mark_all_read(&filter("securite"), NOW).unwrap(), 2);
+    // Les articles hors résultat restent non lus.
+    let non_lus: Vec<String> = db
+        .list_articles_page(&ArticleQuery {
+            unread_only: true,
+            limit: 100,
+            ..ArticleQuery::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|art| art.title)
+        .collect();
+    assert_eq!(non_lus.len(), 2, "{non_lus:?}");
+    assert!(non_lus.iter().all(|t| !t.contains("curité")), "{non_lus:?}");
+
+    // Une recherche qui ne peut rien trouver ne marque rien ; une recherche
+    // vide vaut le périmètre entier (ici, la source a).
+    assert_eq!(db.mark_all_read(&filter("!!!"), NOW).unwrap(), 0);
+    let source_a = ArticleFilter {
+        scope: ArticleScope::Source(a),
+        search: Some("  "),
+        since: None,
+    };
+    assert!(db.mark_all_read(&source_a, NOW).unwrap() > 0);
+}
+
+#[test]
+fn tout_marquer_comme_lu_respecte_la_periode() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let dated = |guid: &str, at: i64| NewArticle {
+        guid: Some(guid.to_owned()),
+        title: guid.to_owned(),
+        published_at: Some(at),
+        ..NewArticle::default()
+    };
+    db.insert_articles(
+        a,
+        &[
+            dated("ancien", NOW - 10 * 86400),
+            dated("recent", NOW - 3600),
+        ],
+        NOW,
+    )
+    .unwrap();
+    let last_day = ArticleFilter {
+        scope: ArticleScope::All,
+        search: None,
+        since: Some(NOW - 86400),
+    };
+    assert_eq!(db.mark_all_read(&last_day, NOW).unwrap(), 1);
+    assert_eq!(
+        db.unread_counts().unwrap().total,
+        1,
+        "l'ancien reste non lu"
+    );
 }

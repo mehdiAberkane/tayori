@@ -66,6 +66,72 @@ pub struct ArticleQuery {
     pub limit: u32,
 }
 
+/// Ce qui délimite les articles affichés, pour la liste comme pour
+/// « Tout marquer comme lu » : les deux doivent toucher les mêmes articles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArticleFilter<'a> {
+    pub scope: ArticleScope,
+    /// Texte cherché, tel que saisi.
+    pub search: Option<&'a str>,
+    /// Articles classés à partir de cette date (secondes Unix).
+    pub since: Option<i64>,
+}
+
+impl ArticleFilter<'_> {
+    /// Tout le périmètre, sans recherche ni période.
+    pub fn scope(scope: ArticleScope) -> Self {
+        Self {
+            scope,
+            search: None,
+            since: None,
+        }
+    }
+}
+
+/// Conditions SQL (paramètres nommés, jamais de valeur dans le texte) d'un filtre.
+struct FilterSql {
+    conditions: Vec<&'static str>,
+    params: Vec<(&'static str, Box<dyn rusqlite::ToSql>)>,
+}
+
+impl FilterSql {
+    /// `None` : la recherche ne peut rien trouver (que de la ponctuation).
+    fn new(filter: &ArticleFilter) -> Option<Self> {
+        let mut sql = Self {
+            conditions: Vec::new(),
+            params: Vec::new(),
+        };
+        match filter.scope {
+            ArticleScope::All => {}
+            ArticleScope::Kept => sql.conditions.push("is_kept = 1"),
+            ArticleScope::Source(id) => {
+                sql.conditions.push("source_id = :scope");
+                sql.params.push((":scope", Box::new(id)));
+            }
+            ArticleScope::Category(id) => {
+                sql.conditions
+                    .push("source_id IN (SELECT id FROM sources WHERE category_id IS :scope)");
+                sql.params.push((":scope", Box::new(id)));
+            }
+        }
+        if let Some(since) = filter.since {
+            sql.conditions.push("sort_at >= :since");
+            sql.params.push((":since", Box::new(since)));
+        }
+        if let Some(search) = filter.search.filter(|s| !s.trim().is_empty()) {
+            let fts = fts_query(search)?;
+            sql.conditions
+                .push("id IN (SELECT rowid FROM articles_fts WHERE articles_fts MATCH :search)");
+            sql.params.push((":search", Box::new(fts)));
+        }
+        Some(sql)
+    }
+
+    fn params(&self) -> Vec<(&str, &dyn rusqlite::ToSql)> {
+        self.params.iter().map(|(k, v)| (*k, v.as_ref())).collect()
+    }
+}
+
 /// Nombre de non lus d'une source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -241,57 +307,31 @@ impl Database {
     /// filtres présents ; toutes les valeurs (recherche comprise) sont liées
     /// comme paramètres, jamais écrites dans le SQL.
     pub fn list_articles_page(&self, query: &ArticleQuery) -> DbResult<Vec<Article>> {
-        let (before_sort, before_id) = query.before.unwrap_or((i64::MAX, i64::MAX));
-        let mut conditions = vec!["(sort_at, id) < (:before_sort, :before_id)"];
-        let mut params: Vec<(&str, &dyn rusqlite::ToSql)> = vec![
-            (":before_sort", &before_sort),
-            (":before_id", &before_id),
-            (":limit", &query.limit),
-        ];
-        let scope_id;
-        match query.scope {
-            ArticleScope::All => {}
-            ArticleScope::Kept => conditions.push("is_kept = 1"),
-            ArticleScope::Source(id) => {
-                scope_id = Some(id);
-                conditions.push("source_id = :scope");
-                params.push((":scope", &scope_id));
-            }
-            ArticleScope::Category(id) => {
-                scope_id = id;
-                conditions
-                    .push("source_id IN (SELECT id FROM sources WHERE category_id IS :scope)");
-                params.push((":scope", &scope_id));
-            }
-        }
-        if query.unread_only {
-            conditions.push("is_read = 0");
-        }
-        if let Some(since) = &query.since {
-            conditions.push("sort_at >= :since");
-            params.push((":since", since));
-        }
-        let fts = query.search.as_deref().and_then(fts_query);
-        if let Some(fts) = &fts {
-            conditions
-                .push("id IN (SELECT rowid FROM articles_fts WHERE articles_fts MATCH :search)");
-            params.push((":search", fts));
-        } else if query
-            .search
-            .as_deref()
-            .is_some_and(|s| !s.trim().is_empty())
-        {
-            // Rien de cherchable dans la saisie (que de la ponctuation) : aucun résultat.
+        let filter = ArticleFilter {
+            scope: query.scope,
+            search: query.search.as_deref(),
+            since: query.since,
+        };
+        let Some(mut sql) = FilterSql::new(&filter) else {
             return Ok(Vec::new());
+        };
+        let (before_sort, before_id) = query.before.unwrap_or((i64::MAX, i64::MAX));
+        sql.conditions
+            .push("(sort_at, id) < (:before_sort, :before_id)");
+        sql.params.push((":before_sort", Box::new(before_sort)));
+        sql.params.push((":before_id", Box::new(before_id)));
+        sql.params.push((":limit", Box::new(query.limit)));
+        if query.unread_only {
+            sql.conditions.push("is_read = 0");
         }
-        let sql = format!(
+        let text = format!(
             "SELECT {ARTICLE_COLUMNS} FROM articles WHERE {}
              ORDER BY sort_at DESC, id DESC LIMIT :limit",
-            conditions.join(" AND ")
+            sql.conditions.join(" AND ")
         );
-        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let mut stmt = self.conn.prepare_cached(&text)?;
         let rows = stmt
-            .query_map(params.as_slice(), article_from_row)?
+            .query_map(sql.params().as_slice(), article_from_row)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
@@ -322,39 +362,25 @@ impl Database {
         })
     }
 
-    /// Marque comme lus les articles du périmètre reçus au plus tard à
-    /// `received_before` : ceux arrivés après n'ont pas encore été vus.
-    pub fn mark_all_read(&self, scope: ArticleScope, received_before: i64) -> DbResult<u64> {
-        let n = match scope {
-            ArticleScope::All => self
-                .conn
-                .prepare_cached(
-                    "UPDATE articles SET is_read = 1 WHERE is_read = 0 AND received_at <= ?1",
-                )?
-                .execute(params![received_before])?,
-            ArticleScope::Source(source_id) => self
-                .conn
-                .prepare_cached(
-                    "UPDATE articles SET is_read = 1
-                     WHERE is_read = 0 AND received_at <= ?1 AND source_id = ?2",
-                )?
-                .execute(params![received_before, source_id])?,
-            ArticleScope::Category(category_id) => self
-                .conn
-                .prepare_cached(
-                    "UPDATE articles SET is_read = 1
-                     WHERE is_read = 0 AND received_at <= ?1
-                       AND source_id IN (SELECT id FROM sources WHERE category_id IS ?2)",
-                )?
-                .execute(params![received_before, category_id])?,
-            ArticleScope::Kept => self
-                .conn
-                .prepare_cached(
-                    "UPDATE articles SET is_read = 1
-                     WHERE is_read = 0 AND received_at <= ?1 AND is_kept = 1",
-                )?
-                .execute(params![received_before])?,
+    /// Marque comme lus les articles qui correspondent au filtre affiché
+    /// (périmètre, recherche, période), reçus au plus tard à `received_before` :
+    /// ceux arrivés après n'ont pas encore été vus.
+    pub fn mark_all_read(&self, filter: &ArticleFilter, received_before: i64) -> DbResult<u64> {
+        let Some(mut sql) = FilterSql::new(filter) else {
+            return Ok(0);
         };
+        sql.conditions.push("is_read = 0");
+        sql.conditions.push("received_at <= :received_before");
+        sql.params
+            .push((":received_before", Box::new(received_before)));
+        let text = format!(
+            "UPDATE articles SET is_read = 1 WHERE {}",
+            sql.conditions.join(" AND ")
+        );
+        let n = self
+            .conn
+            .prepare_cached(&text)?
+            .execute(sql.params().as_slice())?;
         Ok(n as u64)
     }
 

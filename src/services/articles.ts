@@ -76,8 +76,16 @@ export function setArticleKept(id: number, kept: boolean): Promise<boolean> {
   return invoke<boolean>("set_article_kept", { id, kept });
 }
 
-export function markAllRead(scope: Scope): Promise<number> {
-  return invoke<number>("mark_all_read", { scope });
+/**
+ * Marque comme lus les articles qui correspondent au filtre affiché : périmètre,
+ * recherche et période (« non lus seulement » ne change rien ici).
+ */
+export function markAllRead(filter: ArticleFilter): Promise<number> {
+  return invoke<number>("mark_all_read", {
+    scope: filter.scope,
+    search: filter.search?.trim() ? filter.search : null,
+    since: filter.since ?? null,
+  });
 }
 
 /** Ouvre l'article dans le navigateur du système (adresse vérifiée côté Rust) et le marque lu. */
