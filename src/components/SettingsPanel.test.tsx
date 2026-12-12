@@ -106,7 +106,7 @@ describe("SettingsPanel", () => {
   it("peut couper le chargement des images", async () => {
     routes();
     render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByLabelText("Charger les images des articles"));
+    fireEvent.click(await screen.findByLabelText("Toujours charger les images des articles"));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("update_settings", {
         refreshIntervalMinutes: 30,

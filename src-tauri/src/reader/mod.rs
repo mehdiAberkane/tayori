@@ -9,6 +9,8 @@
 //! - Liens et images sont numérotés : la fenêtre ne donne qu'un numéro, Rust
 //!   relit l'adresse dans le contenu enregistré.
 
+pub mod images;
+
 use base64::Engine;
 use scraper::{ElementRef, Node as HtmlNode};
 use serde::Serialize;
@@ -21,6 +23,8 @@ pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 /// Garde-fous sur la taille de l'arbre rendu.
 const MAX_NODES: usize = 20_000;
 const MAX_DEPTH: usize = 48;
+/// Nombre d'images gardées par article ; les suivantes laissent leur texte alternatif.
+pub const MAX_IMAGES: usize = 50;
 
 /// Nœud du contenu nettoyé.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -212,6 +216,7 @@ impl Walker<'_> {
                 match el
                     .value()
                     .attr("src")
+                    .filter(|_| self.images.len() < MAX_IMAGES)
                     .and_then(|s| image_target(s, self.base))
                 {
                     Some(url) => {
@@ -301,6 +306,10 @@ pub enum ImageError {
     NotHttps,
     Net(NetError),
     NotAnImage,
+    /// L'article n'est plus ouvert, ou n'a pas cette image.
+    NotOpen,
+    /// Trop d'octets déjà chargés pour cet article.
+    BudgetSpent,
 }
 
 impl std::fmt::Display for ImageError {
@@ -309,13 +318,14 @@ impl std::fmt::Display for ImageError {
             ImageError::NotHttps => write!(f, "image refusée : https seulement"),
             ImageError::Net(e) => write!(f, "image indisponible : {e}"),
             ImageError::NotAnImage => write!(f, "image refusée : format non reconnu"),
+            ImageError::NotOpen => write!(f, "image introuvable dans l'article ouvert"),
+            ImageError::BudgetSpent => write!(f, "trop d'images lourdes dans cet article"),
         }
     }
 }
 
-/// Charge une image et la rend en adresse `data:` (seule forme que la CSP de
-/// la fenêtre accepte). Mêmes garde-fous réseau que les flux.
-pub async fn load_image<F: Fetch>(fetcher: &F, url: &Url) -> Result<String, ImageError> {
+/// Télécharge une image. Mêmes garde-fous réseau que les flux.
+async fn fetch_image<F: Fetch>(fetcher: &F, url: &Url) -> Result<Vec<u8>, ImageError> {
     if url.scheme() != "https" {
         return Err(ImageError::NotHttps);
     }
@@ -324,8 +334,13 @@ pub async fn load_image<F: Fetch>(fetcher: &F, url: &Url) -> Result<String, Imag
         .fetch(url, MAX_IMAGE_BYTES)
         .await
         .map_err(ImageError::Net)?;
-    let mime = sniff_image(&fetched.body).ok_or(ImageError::NotAnImage)?;
-    let data = base64::engine::general_purpose::STANDARD.encode(&fetched.body);
+    Ok(fetched.body)
+}
+
+/// Une image en adresse `data:`, seule forme que la CSP de la fenêtre accepte.
+fn encode_image(body: &[u8]) -> Result<String, ImageError> {
+    let mime = sniff_image(body).ok_or(ImageError::NotAnImage)?;
+    let data = base64::engine::general_purpose::STANDARD.encode(body);
     Ok(format!("data:{mime};base64,{data}"))
 }
 

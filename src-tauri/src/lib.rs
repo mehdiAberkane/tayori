@@ -71,6 +71,7 @@ pub fn run() {
             app.manage(AppNet(fetcher.clone()));
             let scheduler = Arc::new(Scheduler::default());
             app.manage(AppScheduler(Arc::clone(&scheduler)));
+            app.manage(reader::images::ArticleImages::default());
             app.manage(commands::AppPending::default());
             app.manage(update::AppUpdate::default());
 

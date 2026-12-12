@@ -7,7 +7,7 @@ export interface Settings {
   refreshIntervalMinutes: number;
   /** Conservation des articles lus, en jours ; 0 : pour toujours. */
   keepReadDays: number;
-  /** Charger les images des articles dans le lecteur. */
+  /** Charger les images sans le demander ; sinon, un bouton du lecteur les charge. */
   loadImages: boolean;
 }
 

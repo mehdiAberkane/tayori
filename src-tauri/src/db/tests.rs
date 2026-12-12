@@ -1202,3 +1202,20 @@ fn tout_marquer_comme_lu_respecte_la_periode() {
         "l'ancien reste non lu"
     );
 }
+
+#[test]
+fn les_images_ne_se_chargent_plus_d_office_apres_la_version_8() {
+    for stored in ["1", "0"] {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrations::migrate(&mut conn, &MIGRATIONS[..7]).unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('load_images', ?1), ('keep_read_days', '7')",
+            [stored],
+        )
+        .unwrap();
+        migrations::migrate(&mut conn, MIGRATIONS).unwrap();
+        let settings = Database { conn }.settings().unwrap();
+        assert!(!settings.load_images, "{stored}");
+        assert_eq!(settings.keep_read_days, 7, "les autres réglages restent");
+    }
+}

@@ -13,7 +13,8 @@ pub struct Settings {
     pub refresh_interval_minutes: u32,
     /// Durée de conservation des articles lus, en jours ; 0 : pour toujours.
     pub keep_read_days: u32,
-    /// Charger les images des articles (sinon, rien n'est demandé aux sites).
+    /// Charger les images des articles à l'ouverture. Coupé par défaut : les
+    /// demander dit aux sites qui lit et quand ; un bouton du lecteur les charge.
     pub load_images: bool,
 }
 
@@ -22,7 +23,7 @@ impl Default for Settings {
         Self {
             refresh_interval_minutes: 30,
             keep_read_days: 30,
-            load_images: true,
+            load_images: false,
         }
     }
 }
