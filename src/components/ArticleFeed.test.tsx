@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { ArticleFeed, SEARCH_DEBOUNCE_MS } from "./ArticleFeed";
-import type { Article } from "../services/articles";
+import { PAGE_SIZE, type Article } from "../services/articles";
 import type { Source } from "../services/sources";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -247,5 +247,125 @@ describe("ArticleFeed", () => {
     expect(
       await screen.findByText("Aucun article gardé : appuyez sur s pour en garder un."),
     ).toBeTruthy();
+  });
+
+  describe("nouveaux articles arrivés en arrière-plan", () => {
+    it("proposés dans un bandeau, sans recharger la liste ni perdre sa place", async () => {
+      let served = [art(2), art(3)];
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "list_articles") return served;
+        throw new Error(cmd);
+      });
+      const { rerender } = render(
+        <ArticleFeed
+          scope={{ kind: "all" }}
+          title="Tous"
+          sources={[source]}
+          reloadKey={0}
+          arrivalsKey={0}
+          onReadChanged={vi.fn()}
+        />,
+      );
+      const list = await screen.findByRole("listbox", { name: "Articles" });
+      fireEvent.keyDown(window, { key: "j" });
+      fireEvent.keyDown(window, { key: "j" });
+      const selected = () => list.querySelector('[aria-selected="true"]')?.id;
+      expect(selected()).toBe("article-3");
+      list.scrollTop = 120;
+
+      served = [art(1), art(2), art(3)];
+      rerender(
+        <ArticleFeed
+          scope={{ kind: "all" }}
+          title="Tous"
+          sources={[source]}
+          reloadKey={0}
+          arrivalsKey={1}
+          onReadChanged={vi.fn()}
+        />,
+      );
+      const banner = await screen.findByRole("button", { name: "1 nouvel article — Afficher" });
+      // La liste est la même : mêmes lignes, même défilement, même sélection.
+      expect(screen.getByRole("listbox", { name: "Articles" })).toBe(list);
+      expect(screen.queryByText("Article 1")).toBeNull();
+      expect(list.scrollTop).toBe(120);
+      expect(selected()).toBe("article-3");
+
+      fireEvent.click(banner);
+      expect(await screen.findByText("Article 1")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /nouvel article/ })).toBeNull();
+    });
+
+    it("rien de nouveau pour ce fil : pas de bandeau", async () => {
+      routes([art(1), art(2)]);
+      const { rerender } = render(
+        <ArticleFeed
+          scope={{ kind: "all" }}
+          title="Tous"
+          sources={[source]}
+          reloadKey={0}
+          onReadChanged={vi.fn()}
+        />,
+      );
+      await screen.findByText("Article 1");
+      rerender(
+        <ArticleFeed
+          scope={{ kind: "all" }}
+          title="Tous"
+          sources={[source]}
+          reloadKey={0}
+          arrivalsKey={1}
+          onReadChanged={vi.fn()}
+        />,
+      );
+      await waitFor(() =>
+        expect(invokeMock.mock.calls.filter(([c]) => c === "list_articles")).toHaveLength(2),
+      );
+      expect(screen.queryByRole("button", { name: /nouve/ })).toBeNull();
+    });
+
+    it("un fil vide se remplit directement", async () => {
+      let served: Article[] = [];
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "list_articles") return served;
+        throw new Error(cmd);
+      });
+      const props = {
+        scope: { kind: "all" } as const,
+        title: "Tous",
+        sources: [source],
+        reloadKey: 0,
+        onReadChanged: vi.fn(),
+      };
+      const { rerender } = render(<ArticleFeed {...props} arrivalsKey={0} />);
+      await screen.findByText(/Aucun article pour l'instant/);
+      served = [art(1), art(2)];
+      rerender(<ArticleFeed {...props} arrivalsKey={1} />);
+      expect(await screen.findByText("Article 1")).toBeTruthy();
+    });
+
+    it("compte au plus une page", async () => {
+      let served = [art(1000)];
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "list_articles") return served;
+        throw new Error(cmd);
+      });
+      const props = {
+        scope: { kind: "all" } as const,
+        title: "Tous",
+        sources: [source],
+        reloadKey: 0,
+        onReadChanged: vi.fn(),
+      };
+      const { rerender } = render(<ArticleFeed {...props} arrivalsKey={0} />);
+      await screen.findByText("Article 1000");
+      served = Array.from({ length: PAGE_SIZE }, (_, i) => art(i + 1));
+      rerender(<ArticleFeed {...props} arrivalsKey={1} />);
+      expect(
+        await screen.findByRole("button", {
+          name: `${PAGE_SIZE} nouveaux articles ou plus — Afficher`,
+        }),
+      ).toBeTruthy();
+    });
   });
 });

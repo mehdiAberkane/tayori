@@ -116,6 +116,33 @@ describe("App", () => {
     await waitFor(() => expect(appels()).toBeGreaterThan(avant));
   });
 
+  it("un passage sans nouveauté ne recharge pas le fil", async () => {
+    render(<App />);
+    await screen.findByText("Exemple");
+    await waitFor(() => expect(listeners.length).toBe(1));
+    const articles = () =>
+      vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "list_articles").length;
+    await waitFor(() => expect(articles()).toBeGreaterThan(0));
+    const avant = articles();
+
+    act(() =>
+      listeners[0]({
+        payload: { kind: "finished", at: 0, report: { sources: [], newArticles: 0, failed: 0 } },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(articles()).toBe(avant);
+
+    // Avec des nouveautés : le fil regarde, sans se remettre en chargement.
+    act(() =>
+      listeners[0]({
+        payload: { kind: "finished", at: 0, report: { sources: [], newArticles: 2, failed: 0 } },
+      }),
+    );
+    expect(screen.queryByText("Chargement…")).toBeNull();
+    await waitFor(() => expect(articles()).toBe(avant + 1));
+  });
+
   it("hors ligne, l'actualisation est en pause et Rust est prévenu", async () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     render(<App />);
