@@ -66,8 +66,9 @@ pub fn run() {
         .setup(|app| {
             let path = app.path().app_data_dir()?.join(db::DB_FILE_NAME);
             let database = db::Database::open(&path)?;
-            app.manage(AppDb(Mutex::new(database)));
             let fetcher = net::Fetcher::new()?;
+            fetcher.set_generic_user_agent(database.settings()?.generic_user_agent);
+            app.manage(AppDb(Mutex::new(database)));
             app.manage(AppNet(fetcher.clone()));
             let scheduler = Arc::new(Scheduler::default());
             app.manage(AppScheduler(Arc::clone(&scheduler)));

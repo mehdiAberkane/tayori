@@ -7,6 +7,7 @@
 //! - adresses internes refusées (localhost, réseau local, lien local…), que ce
 //!   soit l'adresse tapée, une redirection ou le résultat de la résolution DNS ;
 //! - nombre de redirections limité, délai maximal, taille de réponse plafonnée ;
+//! - pas d'en-tête `Referer` ;
 //! - HTTPS vérifié avec les certificats du système, pas de proxy (un proxy
 //!   résoudrait les noms lui-même et contournerait la garde).
 
@@ -14,11 +15,13 @@ mod guard;
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use reqwest::StatusCode;
 use reqwest::header::{
     ACCEPT, CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED, RETRY_AFTER,
+    USER_AGENT,
 };
 use url::Url;
 
@@ -223,10 +226,20 @@ pub fn parse_retry_after(value: &str, now: std::time::SystemTime) -> Option<u64>
 /// Délai d'attente maximal accepté d'un `Retry-After` (une semaine).
 pub const MAX_RETRY_AFTER_SECS: u64 = 7 * 24 * 3600;
 
-/// Client HTTP partagé de l'application.
+/// Se présente honnêtement : un site peut savoir qui le lit et nous joindre.
+const USER_AGENT_TAYORI: &str = concat!(
+    "Tayori/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/mehdiAberkane/tayori)"
+);
+/// En option : ne désigne ni Tayori ni un navigateur précis.
+const USER_AGENT_GENERIC: &str = "Mozilla/5.0";
+
+/// Client HTTP partagé de l'application. Les clones partagent leurs réglages.
 #[derive(Clone)]
 pub struct Fetcher {
     client: reqwest::Client,
+    generic_user_agent: Arc<AtomicBool>,
     policy: AddressPolicy,
 }
 
@@ -250,19 +263,33 @@ impl Fetcher {
             }
         });
         let client = reqwest::Client::builder()
-            .user_agent(concat!(
-                "Tayori/",
-                env!("CARGO_PKG_VERSION"),
-                " (+https://github.com/mehdiAberkane/tayori)"
-            ))
             .timeout(REQUEST_TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)
             .redirect(redirect)
+            // Sinon chaque redirection donne l'adresse d'origine au site suivant.
+            .referer(false)
             .no_proxy()
             .dns_resolver(Arc::new(guard::GuardedResolver::new(policy)))
             .build()
             .map_err(|e| NetError::Network(error_chain(&e)))?;
-        Ok(Self { client, policy })
+        Ok(Self {
+            client,
+            generic_user_agent: Arc::default(),
+            policy,
+        })
+    }
+
+    /// Choisit comment l'application se présente aux sites, dès la requête suivante.
+    pub fn set_generic_user_agent(&self, generic: bool) {
+        self.generic_user_agent.store(generic, Ordering::Relaxed);
+    }
+
+    fn user_agent(&self) -> &'static str {
+        if self.generic_user_agent.load(Ordering::Relaxed) {
+            USER_AGENT_GENERIC
+        } else {
+            USER_AGENT_TAYORI
+        }
     }
 
     async fn get(
@@ -272,12 +299,16 @@ impl Fetcher {
         validators: Option<&Validators>,
     ) -> Result<Conditional, NetError> {
         check_url(url, self.policy)?;
-        let mut request = self.client.get(url.clone()).header(
-            ACCEPT,
-            "application/rss+xml, application/atom+xml, application/feed+json, \
+        let mut request = self
+            .client
+            .get(url.clone())
+            .header(USER_AGENT, self.user_agent())
+            .header(
+                ACCEPT,
+                "application/rss+xml, application/atom+xml, application/feed+json, \
              application/xml;q=0.9, text/xml;q=0.9, application/json;q=0.8, \
              text/html;q=0.7, */*;q=0.5",
-        );
+            );
         if let Some(v) = validators {
             if let Some(etag) = &v.etag {
                 request = request.header(IF_NONE_MATCH, etag);

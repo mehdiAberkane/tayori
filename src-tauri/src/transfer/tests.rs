@@ -252,6 +252,7 @@ fn filled() -> Database {
         refresh_interval_minutes: 60,
         keep_read_days: 7,
         load_images: false,
+        generic_user_agent: true,
     })
     .unwrap();
     db
@@ -288,6 +289,7 @@ fn backup_round_trip_restores_everything() {
             refresh_interval_minutes: 60,
             keep_read_days: 7,
             load_images: false,
+            generic_user_agent: true,
         }
     );
     let src = &target.list_sources().unwrap()[0];
@@ -544,4 +546,14 @@ fn backup_keeps_keywords_and_notification_settings() {
         .unwrap()
         .replace(r#""keywords":"#, r#""ignored":"#);
     assert!(parse_backup(old.as_bytes()).unwrap().keywords.is_empty());
+}
+
+#[test]
+fn une_sauvegarde_d_avant_le_user_agent_generique_reste_lisible() {
+    let mut json = serde_json::to_value(build_backup(&filled(), NOW).unwrap()).unwrap();
+    let settings = json["settings"].as_object_mut().unwrap();
+    assert_eq!(settings.remove("genericUserAgent"), Some(true.into()));
+    let parsed = parse_backup(&serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(!parsed.settings.generic_user_agent);
+    assert_eq!(parsed.settings.keep_read_days, 7);
 }

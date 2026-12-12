@@ -57,17 +57,16 @@ fn is_blocked_v4(ip: Ipv4Addr) -> bool {
         || a >= 224 // multicast, réservé, diffusion
 }
 
+/// Liste blanche : seul `2000::/3` est attribué à l'Internet public. Tout le
+/// reste est refusé (locales, multicast, NAT64, compatibles IPv4…), ainsi que
+/// les plages de `2000::/3` qui ne mènent pas à un site ou cachent une IPv4.
 fn is_blocked_v6(ip: Ipv6Addr) -> bool {
-    let first = ip.segments()[0];
-    ip.is_unspecified()                 // ::
-        || ip.is_loopback()             // ::1
-        || (first & 0xfe00) == 0xfc00   // fc00::/7, adresses locales uniques
-        || (first & 0xffc0) == 0xfe80   // fe80::/10, lien local
-        || (first & 0xffc0) == 0xfec0   // fec0::/10, site local (obsolète)
-        || (first & 0xff00) == 0xff00   // multicast
-        || first == 0x2001 && ip.segments()[1] == 0x0db8 // documentation
-        || first == 0x0064 && ip.segments()[1] == 0xff9b // NAT64, peut viser de l'IPv4 interne
-        || ip.to_ipv4().is_some_and(is_blocked_v4) // ::a.b.c.d (compatible IPv4)
+    let [first, second, ..] = ip.segments();
+    (first & 0xe000) != 0x2000                  // hors de 2000::/3
+        || first == 0x2002                      // 2002::/16, 6to4 (contient une IPv4)
+        || first == 0x2001 && second < 0x0200   // 2001::/23, usages spéciaux dont Teredo (2001::/32)
+        || first == 0x2001 && second == 0x0db8  // documentation
+        || first == 0x3fff && second < 0x1000 // 3fff::/20, documentation
 }
 
 /// Noms qui désignent toujours le PC ou le réseau local, sans passer par le DNS.

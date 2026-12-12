@@ -16,6 +16,8 @@ pub struct Settings {
     /// Charger les images des articles à l'ouverture. Coupé par défaut : les
     /// demander dit aux sites qui lit et quand ; un bouton du lecteur les charge.
     pub load_images: bool,
+    /// Se présenter aux sites sous un nom générique au lieu de « Tayori ».
+    pub generic_user_agent: bool,
 }
 
 impl Default for Settings {
@@ -24,6 +26,7 @@ impl Default for Settings {
             refresh_interval_minutes: 30,
             keep_read_days: 30,
             load_images: false,
+            generic_user_agent: false,
         }
     }
 }
@@ -31,6 +34,7 @@ impl Default for Settings {
 const KEY_INTERVAL: &str = "refresh_interval_minutes";
 const KEY_KEEP_READ: &str = "keep_read_days";
 const KEY_LOAD_IMAGES: &str = "load_images";
+const KEY_GENERIC_USER_AGENT: &str = "generic_user_agent";
 
 /// Ce qu'il faut à la planification pour une source.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -84,6 +88,9 @@ impl Database {
             load_images: self
                 .setting(KEY_LOAD_IMAGES)?
                 .map_or(defaults.load_images, |v| v != "0"),
+            generic_user_agent: self
+                .setting(KEY_GENERIC_USER_AGENT)?
+                .map_or(defaults.generic_user_agent, |v| v != "0"),
         })
     }
 
@@ -94,6 +101,14 @@ impl Database {
         self.set_setting(
             KEY_LOAD_IMAGES,
             if settings.load_images { "1" } else { "0" },
+        )?;
+        self.set_setting(
+            KEY_GENERIC_USER_AGENT,
+            if settings.generic_user_agent {
+                "1"
+            } else {
+                "0"
+            },
         )?;
         Ok(())
     }

@@ -39,7 +39,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "list_articles") return [];
     if (cmd === "list_categories") return [];
     if (cmd === "set_online") return null;
-    if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true };
+    if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true, genericUserAgent: false };
     if (cmd === "refresh_all_sources")
       return {
         sources: [{ sourceId: 1, status: "failed", error: "délai dépassé" }],
