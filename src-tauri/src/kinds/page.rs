@@ -19,6 +19,9 @@ pub const MAX_PAGE_LINKS: usize = 200;
 /// Nombre de liens montrés dans l'aperçu.
 pub const PREVIEW_LINKS: usize = 10;
 
+/// Texte lu au plus dans un élément, en octets, avant d'en garder un titre.
+const MAX_TEXT_BYTES: usize = 16 * 1024;
+
 /// Lien d'article trouvé sur la page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -125,19 +128,9 @@ fn anchor_of(el: ElementRef<'_>) -> Option<ElementRef<'_>> {
         .find(|d| d.value().name() == "a" && d.value().attr("href").is_some())
 }
 
-/// Texte visible d'un élément : le contenu des scripts et styles est écarté.
+/// Texte visible d'un élément, assez long pour en tirer un titre.
 fn visible_text(el: ElementRef<'_>) -> String {
-    el.descendants()
-        .filter_map(|node| {
-            let text = node.value().as_text()?;
-            let hidden = node.ancestors().any(|a| {
-                a.value().as_element().is_some_and(|e| {
-                    matches!(e.name(), "script" | "style" | "noscript" | "template")
-                })
-            });
-            (!hidden).then(|| text.to_string())
-        })
-        .collect()
+    crate::html::element_text(el, MAX_TEXT_BYTES)
 }
 
 /// Titre d'un lien : le texte visible de l'élément trouvé, sinon les
@@ -164,7 +157,7 @@ pub fn extract_links(
     selector: &str,
 ) -> Result<Vec<PageLink>, PageError> {
     let selector = compile(selector)?;
-    let doc = Html::parse_document(html);
+    let doc = crate::html::parse_document(html);
     let base = base_of(&doc, page_url);
     let mut page_itself = page_url.clone();
     page_itself.set_fragment(None);
@@ -200,7 +193,7 @@ pub fn extract_links(
 
 /// Titre de la page : `<title>`, sinon le nom d'hôte.
 fn page_title(html: &str, page_url: &Url) -> String {
-    let doc = Html::parse_document(html);
+    let doc = crate::html::parse_document(html);
     Selector::parse("title")
         .ok()
         .and_then(|sel| doc.select(&sel).next())

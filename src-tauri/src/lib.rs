@@ -2,6 +2,7 @@ pub mod alerts;
 pub mod commands;
 pub mod db;
 pub mod feeds;
+pub mod html;
 pub mod kinds;
 pub mod net;
 pub mod reader;

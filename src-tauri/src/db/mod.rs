@@ -20,7 +20,7 @@ use rusqlite::Connection;
 
 pub use articles::{
     Article, ArticleFilter, ArticleQuery, ArticleScope, InsertReport, NewArticle, UnreadCount,
-    UnreadCounts, fts_query,
+    UnreadCounts, fts_query, index_texts,
 };
 pub use categories::Category;
 pub use migrations::SCHEMA_VERSION;
