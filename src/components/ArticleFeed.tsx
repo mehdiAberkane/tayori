@@ -24,6 +24,11 @@ interface Props {
   sources: Source[];
   /** Change quand il faut recharger la liste (après une actualisation). */
   reloadKey: number;
+  /**
+   * Change quand une actualisation en arrière-plan a apporté des articles : le
+   * fil propose de les afficher, sans recharger la liste qu'on est en train de lire.
+   */
+  arrivalsKey?: number;
   /** Appelé quand des articles changent d'état lu / non lu. */
   onReadChanged: () => void;
 }
@@ -34,6 +39,7 @@ export function ArticleFeed({
   title,
   sources,
   reloadKey,
+  arrivalsKey = 0,
   onReadChanged,
 }: Props) {
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -49,6 +55,10 @@ export function ArticleFeed({
   const [error, setError] = useState<string | null>(null);
   /** Article affiché dans le lecteur. */
   const [view, setView] = useState<ArticleView | null>(null);
+  /** Nouveaux articles arrivés en arrière-plan, pas encore affichés. */
+  const [arrivals, setArrivals] = useState(0);
+  /** Recharge demandée depuis le bandeau des nouveaux articles. */
+  const [showKey, setShowKey] = useState(0);
   // Chaque chargement porte un numéro : une réponse d'un filtre précédent est ignorée.
   const generation = useRef(0);
   const loadingMore = useRef(false);
@@ -105,6 +115,7 @@ export function ArticleFeed({
     loadingMore.current = false;
     setLoading(true);
     setError(null);
+    setArrivals(0);
     listArticles(filter, null)
       .then((page) => {
         if (gen !== generation.current) return;
@@ -117,7 +128,34 @@ export function ArticleFeed({
       .finally(() => {
         if (gen === generation.current) setLoading(false);
       });
-  }, [filter, reloadKey]);
+  }, [filter, reloadKey, showKey]);
+
+  // Après une actualisation en arrière-plan : on compte, sans toucher à la
+  // liste, les articles de la première page qu'elle ne contient pas encore.
+  const articlesRef = useRef(articles);
+  articlesRef.current = articles;
+  useEffect(() => {
+    if (arrivalsKey === 0) return;
+    const gen = generation.current;
+    listArticles(filter, null)
+      .then((page) => {
+        if (gen !== generation.current) return;
+        const shown = new Set(articlesRef.current.map((a) => a.id));
+        const fresh = page.filter((a) => !shown.has(a.id)).length;
+        if (fresh === 0) return;
+        if (articlesRef.current.length === 0) {
+          // Rien à lire pour l'instant : la liste se remplit directement.
+          setShowKey((k) => k + 1);
+        } else {
+          setArrivals(fresh);
+        }
+      })
+      .catch(() => {
+        // Les nouveautés seront visibles au prochain chargement du fil.
+      });
+    // Seule une nouvelle arrivée relance ce calcul, pas un changement de filtre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrivalsKey]);
 
   // Changer de périmètre ferme le lecteur ; une actualisation ne le ferme pas.
   useEffect(() => {
@@ -269,6 +307,20 @@ export function ArticleFeed({
             <option value={30}>30 derniers jours</option>
           </select>
         </div>
+        {arrivals > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowKey((k) => k + 1)}
+            className="border-b border-sky-200 bg-sky-50 px-4 py-1.5 text-left text-xs font-medium text-sky-700 hover:bg-sky-100 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-300"
+          >
+            {arrivals >= PAGE_SIZE
+              ? `${PAGE_SIZE} nouveaux articles ou plus`
+              : arrivals === 1
+                ? "1 nouvel article"
+                : `${arrivals} nouveaux articles`}{" "}
+            — Afficher
+          </button>
+        )}
         {source?.lastError && (
           <p className="border-b border-red-200 bg-red-50 px-4 py-1.5 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
             Dernière actualisation en échec : {source.lastError}

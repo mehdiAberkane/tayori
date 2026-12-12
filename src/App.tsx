@@ -44,6 +44,8 @@ export default function App() {
   const [online, setOnlineState] = useState(() => navigator.onLine);
   /** Incrémenté pour recharger le fil (après une actualisation). */
   const [reloadKey, setReloadKey] = useState(0);
+  /** Change quand un passage en arrière-plan a apporté des articles. */
+  const [arrivalsKey, setArrivalsKey] = useState(0);
 
   const loadCounts = useCallback(() => {
     unreadCounts()
@@ -125,7 +127,8 @@ export default function App() {
     };
   }, []);
 
-  // Actualisation en arrière-plan : indicateur, puis rechargement à la fin.
+  // Actualisation en arrière-plan : indicateur, puis, s'il y a des nouveautés,
+  // un signal au fil, qui propose de les afficher sans perdre sa place.
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     let cancelled = false;
@@ -134,7 +137,7 @@ export default function App() {
         setBackground(true);
       } else {
         setBackground(false);
-        setReloadKey((k) => k + 1);
+        if (event.report.newArticles > 0) setArrivalsKey((k) => k + 1);
         refresh();
       }
     })
@@ -305,6 +308,7 @@ export default function App() {
             title={feedTitle}
             sources={sources}
             reloadKey={reloadKey}
+            arrivalsKey={arrivalsKey}
             onReadChanged={loadCounts}
           />
         )}
