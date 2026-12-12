@@ -679,6 +679,7 @@ pub async fn pick_backup(
 #[tauri::command]
 pub fn confirm_restore(
     db: State<'_, AppDb>,
+    net: State<'_, AppNet>,
     pending: State<'_, AppPending>,
     scheduler: State<'_, AppScheduler>,
 ) -> Result<RestoreResult, String> {
@@ -687,7 +688,10 @@ pub fn confirm_restore(
     };
     let result = {
         let mut db = lock(&db)?;
-        transfer::apply_restore(&mut db, &backup, now())?
+        let result = transfer::apply_restore(&mut db, &backup, now())?;
+        let settings = db.settings().map_err(|e| e.to_string())?;
+        net.0.set_generic_user_agent(settings.generic_user_agent);
+        result
     };
     scheduler.0.wake();
     Ok(result)
@@ -754,20 +758,24 @@ pub fn get_settings(db: State<'_, AppDb>) -> Result<Settings, String> {
 #[tauri::command]
 pub fn update_settings(
     db: State<'_, AppDb>,
+    net: State<'_, AppNet>,
     scheduler: State<'_, AppScheduler>,
     refresh_interval_minutes: u32,
     keep_read_days: u32,
     load_images: bool,
+    generic_user_agent: bool,
 ) -> Result<Settings, String> {
     let settings = Settings {
         refresh_interval_minutes: validate_interval(refresh_interval_minutes)?,
         keep_read_days: validate_keep_read_days(keep_read_days)?,
         load_images,
+        generic_user_agent,
     };
     lock(&db)?
         .save_settings(&settings)
         .map_err(|e| e.to_string())?;
     // Le nouvel intervalle et le nettoyage s'appliquent tout de suite.
+    net.0.set_generic_user_agent(settings.generic_user_agent);
     scheduler.0.purge_soon();
     scheduler.0.wake();
     Ok(settings)

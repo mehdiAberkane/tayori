@@ -804,6 +804,7 @@ async fn les_reglages_par_defaut_puis_enregistres_sont_relus() {
         refresh_interval_minutes: 60,
         keep_read_days: 0,
         load_images: true,
+        generic_user_agent: true,
     };
     db.save_settings(&s).unwrap();
     assert_eq!(db.settings().unwrap(), s);

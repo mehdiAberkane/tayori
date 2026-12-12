@@ -24,7 +24,7 @@ const source: Source = {
 
 function routes() {
   invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
-    if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true };
+    if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true, genericUserAgent: false };
     if (cmd === "get_database_size") return 12_582_912;
     if (cmd === "update_settings") return args;
     if (cmd === "set_source_interval") return true;
@@ -50,6 +50,7 @@ describe("SettingsPanel", () => {
         refreshIntervalMinutes: 60,
         keepReadDays: 30,
         loadImages: true,
+        genericUserAgent: false,
       }),
     );
     expect(await screen.findByText("Réglages enregistrés.")).toBeTruthy();
@@ -66,6 +67,7 @@ describe("SettingsPanel", () => {
         refreshIntervalMinutes: 30,
         keepReadDays: 0,
         loadImages: true,
+        genericUserAgent: false,
       }),
     );
   });
@@ -92,7 +94,7 @@ describe("SettingsPanel", () => {
 
   it("affiche l'erreur d'un réglage refusé", async () => {
     invokeMock.mockImplementation(async (cmd: string) => {
-      if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true };
+      if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true, genericUserAgent: false };
       throw "intervalle hors limites (5 minutes à 7 jours)";
     });
     render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
@@ -119,6 +121,23 @@ describe("SettingsPanel", () => {
         refreshIntervalMinutes: 30,
         keepReadDays: 30,
         loadImages: false,
+        genericUserAgent: false,
+      }),
+    );
+  });
+
+  it("peut cacher aux sites le nom de l'application", async () => {
+    routes();
+    render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
+    const choix = await screen.findByLabelText("Ne pas se présenter aux sites comme Tayori");
+    expect((choix as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(choix);
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("update_settings", {
+        refreshIntervalMinutes: 30,
+        keepReadDays: 30,
+        loadImages: true,
+        genericUserAgent: true,
       }),
     );
   });

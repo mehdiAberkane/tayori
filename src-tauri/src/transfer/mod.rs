@@ -290,6 +290,9 @@ pub struct BackupSettings {
     pub refresh_interval_minutes: u32,
     pub keep_read_days: u32,
     pub load_images: bool,
+    /// Absent des sauvegardes plus anciennes.
+    #[serde(default)]
+    pub generic_user_agent: bool,
 }
 
 /// Fichier de sauvegarde (JSON).
@@ -358,6 +361,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
             refresh_interval_minutes: settings.refresh_interval_minutes,
             keep_read_days: settings.keep_read_days,
             load_images: settings.load_images,
+            generic_user_agent: settings.generic_user_agent,
         },
         categories: categories
             .into_iter()
@@ -485,6 +489,7 @@ pub fn apply_restore(
             refresh_interval_minutes: interval,
             keep_read_days: keep,
             load_images: backup.settings.load_images,
+            generic_user_agent: backup.settings.generic_user_agent,
         })
         .map_err(e)?;
     }

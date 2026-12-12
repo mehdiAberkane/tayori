@@ -47,6 +47,25 @@ fn les_adresses_internes_sont_bloquees() {
         "::127.0.0.1",
         "64:ff9b::a00:1",
         "2001:db8::1",
+        "2001:db8:ffff::1",
+        "3fff::1",
+        "3fff:fff::1",
+        // NAT64 local et plages jamais attribuées.
+        "64:ff9b:1::1",
+        "100::1",
+        "1fff::1",
+        "4000::1",
+        "5f00::1",
+        // 6to4 : visent 192.168.1.1, 127.0.0.1, et même une IPv4 publique.
+        "2002:c0a8:101::",
+        "2002:7f00:1::1",
+        "2002:808:808::1",
+        // Teredo et le reste de 2001::/23.
+        "2001::1",
+        "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+        "2001:2::1",
+        "2001:20::1",
+        "2001:1ff::1",
     ] {
         let ip: IpAddr = ip.parse().unwrap();
         assert!(is_blocked_ip(ip), "{ip} devrait être bloquée");
@@ -63,6 +82,15 @@ fn les_adresses_publiques_sont_autorisees() {
         "100.128.0.1",
         "2606:4700::1111",
         "2a00:1450:4007::200e",
+        // Juste à côté des plages refusées.
+        "2000::1",
+        "2001:200::1",
+        "2001:db7::1",
+        "2001:db9::1",
+        "2001:4860:4860::8888",
+        "2003::1",
+        "3ffe::1",
+        "3fff:1000::1",
     ] {
         let ip: IpAddr = ip.parse().unwrap();
         assert!(!is_blocked_ip(ip), "{ip} devrait être autorisée");
@@ -110,6 +138,8 @@ fn les_adresses_internes_sont_refusees_sous_toutes_leurs_formes() {
         "http://[::1]/",
         "http://[::ffff:192.168.0.1]/",
         "http://[fe80::1]/",
+        "http://[2002:c0a8:101::]/",
+        "http://[2001:0:4136:e378::1]/",
     ] {
         assert!(
             matches!(
@@ -516,4 +546,80 @@ fn une_redirection_de_https_vers_http_est_une_retrogradation() {
 fn le_refus_d_une_retrogradation_est_explique() {
     let e = NetError::InsecureRedirect("exemple.fr".to_owned()).to_string();
     assert!(e.contains("HTTPS") && e.contains("exemple.fr"), "{e}");
+}
+
+// --- Ce que les sites apprennent de nous ----------------------------------------
+
+/// Serveur qui garde les en-têtes reçus ; `/vers` redirige vers `/fin`.
+async fn serve_recording() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !request.ends_with(b"\r\n\r\n") {
+                match socket.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&buf[..n]),
+                }
+            }
+            let request = String::from_utf8_lossy(&request).to_ascii_lowercase();
+            let reply = if request.starts_with("get /vers") {
+                response("302 Found", &[("Location", "/fin")], b"")
+            } else {
+                response("200 OK", &[], b"ok")
+            };
+            log.lock().unwrap().push(request);
+            let _ = socket.write_all(&reply).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test]
+async fn aucun_referer_ne_part_meme_apres_une_redirection() {
+    let (port, seen) = serve_recording().await;
+    let fetcher = Fetcher::with_policy(TESTS).unwrap();
+    fetcher
+        .fetch(&url(&format!("http://127.0.0.1:{port}/vers?jeton=1")), MO)
+        .await
+        .unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "la redirection est suivie");
+    for request in seen.iter() {
+        assert!(!request.contains("referer"), "{request}");
+    }
+}
+
+#[tokio::test]
+async fn le_user_agent_generique_s_applique_aussitot_a_tous_les_clones() {
+    let (port, seen) = serve_recording().await;
+    let fetcher = Fetcher::with_policy(TESTS).unwrap();
+    let clone = fetcher.clone();
+    let address = url(&format!("http://127.0.0.1:{port}/vers"));
+    clone.fetch(&address, MO).await.unwrap();
+    fetcher.set_generic_user_agent(true);
+    clone.fetch(&address, MO).await.unwrap();
+    fetcher.set_generic_user_agent(false);
+    clone.fetch(&address, MO).await.unwrap();
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 6);
+    for (i, request) in seen.iter().enumerate() {
+        let agents: Vec<_> = request
+            .lines()
+            .filter_map(|l| l.strip_prefix("user-agent: "))
+            .collect();
+        // Les deux requêtes du milieu (redirection comprise) sont génériques.
+        if i / 2 == 1 {
+            assert_eq!(agents, ["mozilla/5.0"]);
+            assert!(!request.contains("tayori"), "{request}");
+        } else {
+            assert!(agents.len() == 1 && agents[0].starts_with("tayori/"));
+        }
+    }
 }

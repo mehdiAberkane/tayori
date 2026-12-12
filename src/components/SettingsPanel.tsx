@@ -129,6 +129,18 @@ export function SettingsPanel({ sources, onChanged }: Props) {
             Désactivé, les images d'un article ne sont demandées qu'avec le bouton « Charger les
             images » : sinon, les sites voient votre adresse IP et l'heure de lecture.
           </p>
+          <label className="flex items-center justify-between gap-4 text-sm">
+            Ne pas se présenter aux sites comme Tayori
+            <input
+              type="checkbox"
+              checked={settings.genericUserAgent}
+              onChange={(e) => save({ ...settings, genericUserAgent: e.target.checked })}
+            />
+          </label>
+          <p className="text-xs text-zinc-500">
+            Les sites reçoivent un nom générique, plus difficile à recouper d'un site à l'autre. Ils
+            voient toujours votre adresse IP, et certains peuvent refuser de répondre.
+          </p>
           <p role="status" className="text-xs text-emerald-600">
             {saved ? "Réglages enregistrés." : ""}
           </p>

@@ -9,6 +9,8 @@ export interface Settings {
   keepReadDays: number;
   /** Charger les images sans le demander ; sinon, un bouton du lecteur les charge. */
   loadImages: boolean;
+  /** Se présenter aux sites sous un nom générique au lieu de « Tayori ». */
+  genericUserAgent: boolean;
 }
 
 /** Événement envoyé par l'actualisation en arrière-plan. */
