@@ -351,6 +351,12 @@
           "markdownDescription": "Enables the add_keyword command without any pre-configured scope."
         },
         {
+          "description": "Enables the add_product command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-product",
+          "markdownDescription": "Enables the add_product command without any pre-configured scope."
+        },
+        {
           "description": "Enables the add_source command without any pre-configured scope.",
           "type": "string",
           "const": "allow-add-source",
@@ -417,6 +423,18 @@
           "markdownDescription": "Enables the delete_keyword command without any pre-configured scope."
         },
         {
+          "description": "Enables the delete_product command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-product",
+          "markdownDescription": "Enables the delete_product command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-project",
+          "markdownDescription": "Enables the delete_project command without any pre-configured scope."
+        },
+        {
           "description": "Enables the delete_source command without any pre-configured scope.",
           "type": "string",
           "const": "allow-delete-source",
@@ -469,6 +487,18 @@
           "type": "string",
           "const": "allow-get-settings",
           "markdownDescription": "Enables the get_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_watchlist command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-watchlist",
+          "markdownDescription": "Enables the get_watchlist command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the import_sbom command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-import-sbom",
+          "markdownDescription": "Enables the import_sbom command without any pre-configured scope."
         },
         {
           "description": "Enables the install_update command without any pre-configured scope.",
@@ -621,6 +651,12 @@
           "markdownDescription": "Enables the set_online command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_products_notify command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-products-notify",
+          "markdownDescription": "Enables the set_products_notify command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_source_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-source-category",
@@ -667,6 +703,12 @@
           "type": "string",
           "const": "deny-add-keyword",
           "markdownDescription": "Denies the add_keyword command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_product command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-product",
+          "markdownDescription": "Denies the add_product command without any pre-configured scope."
         },
         {
           "description": "Denies the add_source command without any pre-configured scope.",
@@ -735,6 +777,18 @@
           "markdownDescription": "Denies the delete_keyword command without any pre-configured scope."
         },
         {
+          "description": "Denies the delete_product command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-product",
+          "markdownDescription": "Denies the delete_product command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_project command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-project",
+          "markdownDescription": "Denies the delete_project command without any pre-configured scope."
+        },
+        {
           "description": "Denies the delete_source command without any pre-configured scope.",
           "type": "string",
           "const": "deny-delete-source",
@@ -787,6 +841,18 @@
           "type": "string",
           "const": "deny-get-settings",
           "markdownDescription": "Denies the get_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_watchlist command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-watchlist",
+          "markdownDescription": "Denies the get_watchlist command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the import_sbom command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-import-sbom",
+          "markdownDescription": "Denies the import_sbom command without any pre-configured scope."
         },
         {
           "description": "Denies the install_update command without any pre-configured scope.",
@@ -937,6 +1003,12 @@
           "type": "string",
           "const": "deny-set-online",
           "markdownDescription": "Denies the set_online command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_products_notify command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-products-notify",
+          "markdownDescription": "Denies the set_products_notify command without any pre-configured scope."
         },
         {
           "description": "Denies the set_source_category command without any pre-configured scope.",

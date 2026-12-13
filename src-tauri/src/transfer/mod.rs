@@ -4,7 +4,7 @@
 
 pub mod opml;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::Read;
 use std::path::Path;
 
@@ -17,6 +17,9 @@ use crate::commands::{
 };
 use crate::db::{Database, NewArticle, NewSource, Settings};
 use crate::feeds::clean_text_max;
+use crate::products::{
+    MAX_PACKAGES_PER_PROJECT, MAX_PRODUCTS, MAX_PROJECTS, Package, sbom, validate_product,
+};
 use opml::{ExportFeed, OpmlFeed};
 
 /// Taille maximale d'un fichier de sauvegarde.
@@ -310,6 +313,32 @@ pub struct Backup {
     /// Mots-clés suivis ou masqués (absents des sauvegardes plus anciennes).
     #[serde(default)]
     pub keywords: Vec<BackupKeyword>,
+    /// Produits surveillés et dépendances des projets (idem).
+    #[serde(default)]
+    pub products: Vec<String>,
+    #[serde(default)]
+    pub projects: Vec<BackupProject>,
+    #[serde(default = "default_true")]
+    pub products_notify: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupProject {
+    pub name: String,
+    pub imported_at: i64,
+    pub packages: Vec<BackupPackage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupPackage {
+    pub ecosystem: String,
+    pub name: String,
+    pub version: String,
 }
 
 /// Construit la sauvegarde complète.
@@ -353,7 +382,27 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
             kept: a.is_kept,
         })
         .collect();
+    let watchlist = db.watchlist().map_err(e)?;
+    let mut projects = Vec::new();
+    for p in watchlist.projects {
+        let packages = db.project_packages(p.id).map_err(e)?;
+        projects.push(BackupProject {
+            name: p.name,
+            imported_at: p.imported_at,
+            packages: packages
+                .into_iter()
+                .map(|p| BackupPackage {
+                    ecosystem: p.ecosystem,
+                    name: p.name,
+                    version: p.version,
+                })
+                .collect(),
+        });
+    }
     Ok(Backup {
+        products: watchlist.products.into_iter().map(|p| p.label).collect(),
+        projects,
+        products_notify: watchlist.notify,
         format: BACKUP_FORMAT.to_owned(),
         version: BACKUP_VERSION,
         exported_at: now,
@@ -568,6 +617,8 @@ pub fn apply_restore(
         }
     }
 
+    restore_products(db, backup, now)?;
+
     for a in &backup.articles {
         let Ok(feed) = validate_feed_url(&a.feed_url) else {
             continue;
@@ -590,6 +641,7 @@ pub fn apply_restore(
             published_at: a.published_at,
             content: None,
             advisory: None,
+            affected: Vec::new(),
         };
         if db
             .restore_article(source_id, &article, a.received_at.min(now), a.read, a.kept)
@@ -599,6 +651,43 @@ pub fn apply_restore(
         }
     }
     Ok(result)
+}
+
+/// Produits et projets : validés comme une saisie ; ceux déjà là sont gardés.
+fn restore_products(db: &mut Database, backup: &Backup, now: i64) -> Result<(), String> {
+    let e = |e: crate::db::DbError| e.to_string();
+    let known = db.watchlist().map_err(e)?;
+    if known.products.is_empty() && known.projects.is_empty() {
+        db.set_products_notify(backup.products_notify).map_err(e)?;
+    }
+    let room = MAX_PRODUCTS.saturating_sub(known.products.len());
+    let labels = backup
+        .products
+        .iter()
+        .filter_map(|p| validate_product(p).ok());
+    for label in labels.take(room) {
+        db.add_product(&label).map_err(e)?;
+    }
+    let room = MAX_PROJECTS.saturating_sub(known.projects.len());
+    for project in backup.projects.iter().take(room) {
+        let Some(name) = sbom::project_name(&project.name) else {
+            continue;
+        };
+        if known.projects.iter().any(|p| p.name == name) {
+            continue;
+        }
+        let packages: BTreeSet<Package> = project
+            .packages
+            .iter()
+            .filter_map(|p| Package::new(&p.ecosystem, &p.name, &p.version))
+            .take(MAX_PACKAGES_PER_PROJECT)
+            .collect();
+        if !packages.is_empty() {
+            db.save_project(&name, &packages, project.imported_at.min(now))
+                .map_err(e)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

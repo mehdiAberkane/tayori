@@ -227,6 +227,7 @@ pub fn parse_articles(
             published_at: None,
             content: None,
             advisory: None,
+            affected: Vec::new(),
         })
         .collect())
 }

@@ -8,7 +8,7 @@ const COLORS: Record<Severity, string> = {
   critical: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
 };
 
-const PILL = "shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium leading-none";
+const PILL = "shrink-0 max-w-full rounded px-1.5 py-0.5 text-[11px] font-medium leading-none";
 
 const decimal = new Intl.NumberFormat("fr-FR", {
   minimumFractionDigits: 1,
@@ -16,16 +16,24 @@ const decimal = new Intl.NumberFormat("fr-FR", {
 });
 
 interface Props {
-  article: Pick<Article, "severity" | "cvss" | "epss" | "exploited">;
-  /** Ajoute la probabilité d'exploitation (EPSS), pour le lecteur. */
+  article: Pick<Article, "severity" | "cvss" | "epss" | "exploited" | "products">;
+  /** Nomme les produits touchés et ajoute l'EPSS, pour le lecteur. */
   detailed?: boolean;
 }
 
-/** Pastilles d'une vulnérabilité : exploitée, sévérité et score. Rien pour un autre article. */
+/** Pastilles d'une vulnérabilité : produits surveillés, exploitée, sévérité et score. Rien pour un autre article. */
 export function VulnBadges({ article, detailed = false }: Props) {
-  const { severity, cvss, epss, exploited } = article;
+  const { severity, cvss, epss, exploited, products = [] } = article;
   return (
     <>
+      {products.length > 0 && (
+        <span
+          className={`${PILL} bg-sky-600 text-white`}
+          title={`Touche vos produits : ${products.join(", ")}`}
+        >
+          {detailed ? `Vos produits : ${products.join(", ")}` : "Vos produits"}
+        </span>
+      )}
       {exploited && (
         <span
           className={`${PILL} bg-red-600 text-white`}

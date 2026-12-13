@@ -25,6 +25,8 @@ export interface Article {
   epss?: number | null;
   /** L'article cite une faille dont l'exploitation est constatée (catalogue KEV). */
   exploited?: boolean;
+  /** Produits surveillés touchés par cet avis. */
+  products?: string[];
   /** Mots-clés suivis trouvés dans l'article : il est mis en avant. */
   watched?: string[];
   /** Mot-clé masqué trouvé : l'article est replié. */
@@ -54,6 +56,8 @@ export interface ArticleFilter {
   since?: number | null;
   /** Seulement les articles qui citent une faille exploitée. */
   exploitedOnly?: boolean;
+  /** Seulement les articles qui touchent un produit surveillé. */
+  productsOnly?: boolean;
 }
 
 export const PAGE_SIZE = 200;
@@ -72,6 +76,7 @@ export function listArticles(
     search: filter.search?.trim() ? filter.search : null,
     since: filter.since ?? null,
     exploitedOnly: filter.exploitedOnly ?? false,
+    productsOnly: filter.productsOnly ?? false,
   });
 }
 
@@ -98,6 +103,7 @@ export function markAllRead(filter: ArticleFilter): Promise<number> {
     search: filter.search?.trim() ? filter.search : null,
     since: filter.since ?? null,
     exploitedOnly: filter.exploitedOnly ?? false,
+    productsOnly: filter.productsOnly ?? false,
   });
 }
 

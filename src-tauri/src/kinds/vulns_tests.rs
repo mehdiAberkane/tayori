@@ -194,6 +194,20 @@ fn un_avis_github_porte_severite_scores_et_paquets() {
     assert!(content.contains("<p>Deux &lt;img src=x onerror=y&gt;.</p>"));
     assert!(content.contains("href=\"https://exemple.fr/a&quot;b\""));
     assert!(!content.contains("javascript:"));
+    let affected: Vec<_> = a
+        .affected
+        .iter()
+        .map(|p| (p.ecosystem.as_str(), p.name.as_str(), p.range.as_str()))
+        .collect();
+    assert_eq!(
+        affected,
+        [
+            ("rust", "crw", "<= 0.29.0"),
+            ("", "crw", ""),
+            ("rust", "autre", ""),
+            ("", "autre", "")
+        ]
+    );
     // Sans score ni adresse de GitHub : rien d'inventé.
     assert_eq!(found[1].advisory, Some(Advisory::default()));
     assert_eq!(found[1].url, None);
@@ -282,4 +296,29 @@ async fn les_bases_reelles_se_lisent() {
         }
         assert!(!found.is_empty());
     }
+}
+
+#[test]
+fn la_nvd_et_kev_nomment_editeurs_et_produits() {
+    let mut item = cve("CVE-2026-0001", "2026-12-01T00:00:00.000", &json!({}));
+    item["cve"]["affected"] = json!([{ "affectedData": [
+        { "vendor": "home-assistant", "product": "Core" }, { "vendor": "n/a", "product": null } ] }]);
+    item["cve"]["configurations"] = json!([{ "nodes": [{ "cpeMatch": [
+        { "vulnerable": true, "criteria": "cpe:2.3:a:mariadb:maria\\:db_x:10:*:*:*:*:*:*:*" },
+        { "vulnerable": false, "criteria": "cpe:2.3:o:linux:linux_kernel:-:*:*:*:*:*:*:*" },
+        { "vulnerable": true, "criteria": "n'importe quoi" } ] }] }]);
+    let body = json!({ "totalResults": 1, "vulnerabilities": [item] });
+    let found = articles(&nvd("docker"), &body).unwrap();
+    let names =
+        |a: &NewArticle| -> Vec<String> { a.affected.iter().map(|p| p.name.clone()).collect() };
+    assert_eq!(
+        names(&found[0]),
+        ["core", "home assistant", "maria db x", "mariadb"]
+    );
+
+    let mut body = kev();
+    body["vulnerabilities"][1]["vendorProject"] = json!("Vite");
+    body["vulnerabilities"][1]["product"] = json!("Dev Server");
+    let found = articles(&Provider::Kev, &body).unwrap();
+    assert_eq!(names(&found[0]), ["vite", "dev server"]);
 }

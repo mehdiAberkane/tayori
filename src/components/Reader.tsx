@@ -253,7 +253,10 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
             .filter(Boolean)
             .join(" · ")}
         </p>
-        {(article.exploited || article.severity || article.epss != null) && (
+        {(article.exploited ||
+          article.severity ||
+          article.epss != null ||
+          !!article.products?.length) && (
           <p className="flex flex-wrap gap-2 py-1">
             <VulnBadges article={article} detailed />
           </p>

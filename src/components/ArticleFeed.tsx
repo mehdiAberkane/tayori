@@ -54,6 +54,9 @@ export function ArticleFeed({
   // Sans source de vulnérabilités, la case disparaît et le filtre avec elle.
   const tracksVulns = sources.some(isVulnSource);
   const exploitedOnly = exploitedChoice && tracksVulns;
+  /** Seulement les avis qui touchent un produit surveillé. */
+  const [productsChoice, setProductsOnly] = useState(false);
+  const productsOnly = productsChoice && tracksVulns;
   const searchBox = useRef<HTMLInputElement>(null);
   const [articles, setArticles] = useState<Article[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -89,8 +92,9 @@ export function ArticleFeed({
           ? Math.floor(Date.now() / 1000) - periodDays * 86400
           : null,
       exploitedOnly,
+      productsOnly,
     }),
-    [scopeKey, unreadOnly, search, periodDays, exploitedOnly],
+    [scopeKey, unreadOnly, search, periodDays, exploitedOnly, productsOnly],
   );
 
   // Anti-rebond : la recherche part quand la frappe s'arrête.
@@ -289,13 +293,26 @@ export function ArticleFeed({
                 Exploitées seulement
               </label>
             )}
+            {tracksVulns && (
+              <label
+                className="flex items-center gap-1"
+                title="Avis qui touchent vos produits (Réglages, « Mes produits »)"
+              >
+                <input
+                  type="checkbox"
+                  checked={productsOnly}
+                  onChange={(e) => setProductsOnly(e.target.checked)}
+                />
+                Mes produits seulement
+              </label>
+            )}
             <button
               type="button"
               onClick={markAll}
               disabled={articles.length === 0}
               className="rounded px-2 py-0.5 text-sky-600 hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-900"
             >
-              {search.trim() || periodDays > 0 || exploitedOnly
+              {search.trim() || periodDays > 0 || exploitedOnly || productsOnly
                 ? "Marquer les résultats comme lus"
                 : "Tout marquer comme lu"}
             </button>
@@ -364,7 +381,9 @@ export function ArticleFeed({
             <p className="p-4 text-sm text-zinc-500">
               {search.trim()
                 ? "Aucun article ne correspond à cette recherche."
-                : exploitedOnly
+                : productsOnly
+                  ? "Aucun avis reçu ne touche vos produits (Réglages, « Mes produits »)."
+                  : exploitedOnly
                   ? "Aucun article ne cite une faille exploitée connue."
                 : scope.kind === "kept"
                   ? "Aucun article gardé : appuyez sur s pour en garder un."

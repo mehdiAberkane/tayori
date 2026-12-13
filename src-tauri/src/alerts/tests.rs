@@ -121,6 +121,7 @@ fn item(title: &str, source: &str, notifies: bool) -> NewItem {
         summary: None,
         source_title: source.to_owned(),
         source_notifies: notifies,
+        products: Vec::new(),
     }
 }
 
@@ -334,4 +335,15 @@ fn une_source_muette_ne_notifie_pas() {
         .insert_articles(id, &[article("a", "Nouveau")], NOW)
         .unwrap();
     assert_eq!(watcher.finish(&db), None);
+}
+
+#[test]
+fn les_produits_surveilles_passent_avant_les_autres_articles() {
+    let mut items: Vec<NewItem> = (1..=4)
+        .map(|n| item(&format!("Article {n}"), "Blog", true))
+        .collect();
+    items[3].products = vec!["tar 7.5.2".to_owned()];
+    let notice = plan(&items, &Matcher::default()).unwrap();
+    assert_eq!(notice.title, "4 nouveaux articles (vos produits : 1)");
+    assert!(notice.body.starts_with("Article 4\n"), "{}", notice.body);
 }

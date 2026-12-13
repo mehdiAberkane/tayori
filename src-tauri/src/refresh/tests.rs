@@ -1161,3 +1161,132 @@ async fn un_score_revu_est_mis_a_jour_sans_toucher_a_l_etat_lu() {
     );
     assert!(after.is_read);
 }
+
+// --- Produits surveillés ----------------------------------------------------------
+
+fn tar_advisory(range: &str) -> String {
+    serde_json::json!([{ "ghsa_id": "GHSA-tar", "summary": "Une faille dans une archive",
+        "severity": "high", "vulnerabilities": [{
+            "package": { "ecosystem": "rust", "name": "tar" },
+            "vulnerable_version_range": range, "first_patched_version": null }] }])
+    .to_string()
+}
+
+fn import(db: &Mutex<Database>, purls: &[&str]) {
+    let components: Vec<_> = purls
+        .iter()
+        .map(|p| serde_json::json!({ "name": "x", "purl": p }))
+        .collect();
+    let body = serde_json::json!({ "bomFormat": "CycloneDX", "components": components,
+        "metadata": { "component": { "name": "Tayori" } } });
+    let sbom = crate::products::sbom::parse(body.to_string().as_bytes()).unwrap();
+    crate::products::save_sbom(&mut lock(db), &sbom, None, None, NOW).unwrap();
+}
+
+/// Produits cités par article, en vérifiant que le filtre dit la même chose.
+fn touched(db: &Mutex<Database>) -> Vec<Vec<String>> {
+    use crate::db::ArticleQuery;
+    let db = lock(db);
+    let only = db
+        .list_articles_page(&ArticleQuery {
+            products_only: true,
+            limit: 100,
+            ..ArticleQuery::default()
+        })
+        .unwrap();
+    let mut marked = db.list_articles(None, 100).unwrap();
+    marked.retain(|a| !a.products.is_empty());
+    assert_eq!(only, marked);
+    only.into_iter().map(|a| a.products).collect()
+}
+
+#[tokio::test]
+async fn un_avis_sur_une_dependance_du_sbom_declenche_une_notification() {
+    use crate::alerts::Watcher;
+    for (version, announced) in [("7.5.2", true), ("8.0.0", false)] {
+        let (db, ids) = db_with(&[GITHUB_RUST]);
+        import(
+            &db,
+            &[&format!("pkg:cargo/tar@{version}"), "pkg:npm/autre@1.0.0"],
+        );
+        let net =
+            FakeFeeds::default().on(GITHUB_RUST, vec![modified(&tar_advisory("< 8.0.0"), None)]);
+        let watcher = Watcher::default();
+        watcher.start(&db);
+        refresh_sources(&net, &db, ids, NOW).await;
+        let notice = watcher.finish(&db);
+        assert_eq!(notice.is_some(), announced);
+        if let Some(notice) = notice {
+            assert_eq!(notice.title, "Vos produits : tar 7.5.2 (Tayori)");
+            assert_eq!(notice.body, "Une faille dans une archive");
+            assert_eq!(touched(&db), [["tar 7.5.2 (Tayori)"]]);
+        } else {
+            assert!(touched(&db).is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn les_notifications_des_produits_se_coupent() {
+    use crate::alerts::Watcher;
+    let (db, ids) = db_with(&[GITHUB_RUST]);
+    import(&db, &["pkg:cargo/tar@7.5.2"]);
+    lock(&db).set_products_notify(false).unwrap();
+    let net = FakeFeeds::default().on(GITHUB_RUST, vec![modified(&tar_advisory("< 8.0.0"), None)]);
+    let watcher = Watcher::default();
+    watcher.start(&db);
+    refresh_sources(&net, &db, ids, NOW).await;
+    assert_eq!(watcher.finish(&db), None);
+    assert_eq!(touched(&db).len(), 1, "l'article reste mis en avant");
+}
+
+#[tokio::test]
+async fn un_avis_deja_recu_suit_le_sbom_et_la_plage_revue() {
+    let (db, ids) = db_with(&[GITHUB_RUST]);
+    let net = FakeFeeds::default().on(
+        GITHUB_RUST,
+        vec![
+            modified(&tar_advisory("< 7.0.0"), None),
+            modified(&tar_advisory("< 8.0.0"), None),
+        ],
+    );
+    refresh_sources(&net, &db, ids.clone(), NOW).await;
+    import(&db, &["pkg:cargo/tar@7.5.2"]);
+    assert!(touched(&db).is_empty());
+    refresh_sources(&net, &db, ids, NOW + 1).await;
+    assert_eq!(touched(&db).len(), 1);
+    let project = lock(&db).watchlist().unwrap().projects[0].id;
+    assert!(lock(&db).delete_project(project).unwrap());
+    assert!(touched(&db).is_empty());
+}
+
+#[tokio::test]
+async fn un_nom_de_produit_vaut_pour_les_avis_et_pas_pour_l_actualite() {
+    const CERTFR: &str = crate::kinds::vulns::CERTFR_AVIS_URL;
+    const BLOG: &str = "https://exemple.fr/feed";
+    let rss = |id: &str| {
+        format!(
+            "<rss version=\"2.0\"><channel><title>t</title><item><title>Multiples vulnérabilités \
+             dans MariaDB</title><guid>{id}</guid></item></channel></rss>"
+        )
+    };
+    let (db, ids) = db_with(&[CERTFR, BLOG, GITHUB_RUST]);
+    let net = FakeFeeds::default()
+        .on(CERTFR, vec![modified(&rss("avis"), None)])
+        .on(BLOG, vec![modified(&rss("blog"), None)])
+        .on(GITHUB_RUST, vec![modified(&tar_advisory("< 8.0.0"), None)]);
+    refresh_sources(&net, &db, ids, NOW).await;
+    assert!(lock(&db).add_product("MariaDB").unwrap());
+    assert!(!lock(&db).add_product("mariadb").unwrap(), "déjà là");
+    assert_eq!(touched(&db), [["MariaDB"]]);
+    // Un nom de paquet suffit, sans version.
+    assert!(lock(&db).add_product("Tar").unwrap());
+    assert_eq!(touched(&db).len(), 2);
+}
+
+#[test]
+fn les_avis_github_manquants_sont_signales() {
+    let (db, _) = db_with(&[GITHUB_RUST]);
+    import(&db, &["pkg:cargo/tar@7.5.2", "pkg:npm/autre@1.0.0"]);
+    assert_eq!(lock(&db).watchlist().unwrap().missing_ecosystems, ["npm"]);
+}

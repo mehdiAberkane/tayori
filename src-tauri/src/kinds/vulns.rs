@@ -17,6 +17,7 @@ use url::Url;
 
 use crate::db::NewArticle;
 use crate::feeds::{MAX_CONTENT_BYTES, MAX_ENTRIES_PER_FEED, MAX_SUMMARY_CHARS, clean_text};
+use crate::products::Affected;
 
 pub const KEV_URL: &str =
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
@@ -415,6 +416,10 @@ struct KevEntry {
     #[serde(rename = "cveID")]
     cve_id: String,
     #[serde(default)]
+    vendor_project: String,
+    #[serde(default)]
+    product: String,
+    #[serde(default)]
     vulnerability_name: String,
     #[serde(default)]
     date_added: String,
@@ -472,6 +477,10 @@ fn kev_articles(body: &[u8], now: i64) -> Result<Vec<NewArticle>, String> {
                 // La CISA ne note pas la sévérité : être dans ce catalogue
                 // suffit à dire que la faille est exploitée.
                 advisory: None,
+                affected: [&v.vendor_project, &v.product]
+                    .into_iter()
+                    .filter_map(|name| Affected::product(name))
+                    .collect(),
                 guid: Some(id),
             })
         })
@@ -524,7 +533,25 @@ struct GithubPackage {
 
 #[derive(Deserialize)]
 struct GithubPackageName {
+    ecosystem: Option<String>,
     name: Option<String>,
+}
+
+/// Le paquet avec sa plage de versions, et son nom seul pour les produits donnés
+/// à la main.
+fn github_affected(p: &GithubPackage) -> Vec<Affected> {
+    let Some(package) = &p.package else {
+        return Vec::new();
+    };
+    let name = package.name.as_deref().unwrap_or_default();
+    let range = p.vulnerable_version_range.as_deref().unwrap_or_default();
+    let ecosystem = package.ecosystem.as_deref().filter(|e| !e.is_empty());
+    ecosystem
+        .filter(|_| !name.is_empty())
+        .map(|e| Affected::package(e, name, range))
+        .into_iter()
+        .chain(Affected::product(name))
+        .collect()
 }
 
 fn github_articles(body: &[u8]) -> Result<Vec<NewArticle>, String> {
@@ -554,6 +581,7 @@ fn github_articles(body: &[u8]) -> Result<Vec<NewArticle>, String> {
                     ))
                 }),
             );
+            let affected = packages.iter().flat_map(github_affected).collect();
             let description = a.description.unwrap_or_default();
             content.paragraphs(&description);
             let references = a.references.unwrap_or_default();
@@ -576,6 +604,7 @@ fn github_articles(body: &[u8]) -> Result<Vec<NewArticle>, String> {
                     cvss: score(v4, 10.0).or(score(v3, 10.0)),
                     epss: score(a.epss.and_then(|e| e.percentage), 1.0),
                 }),
+                affected,
                 guid: Some(clean_text(&a.ghsa_id)),
             }
         })
@@ -608,6 +637,86 @@ struct NvdCve {
     metrics: NvdMetrics,
     #[serde(default)]
     references: Vec<NvdReference>,
+    #[serde(default)]
+    affected: Vec<NvdAffected>,
+    #[serde(default)]
+    configurations: Vec<NvdConfiguration>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NvdAffected {
+    #[serde(default)]
+    affected_data: Vec<NvdProduct>,
+}
+
+#[derive(Deserialize)]
+struct NvdProduct {
+    vendor: Option<String>,
+    product: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NvdConfiguration {
+    #[serde(default)]
+    nodes: Vec<NvdNode>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NvdNode {
+    #[serde(default)]
+    cpe_match: Vec<NvdCpe>,
+}
+
+#[derive(Deserialize)]
+struct NvdCpe {
+    #[serde(default)]
+    vulnerable: bool,
+    #[serde(default)]
+    criteria: String,
+}
+
+/// Éditeur et produit d'un CPE 2.3 (`cpe:2.3:a:editeur:produit:…`). Un `:` du nom
+/// y est précédé d'une barre oblique inverse.
+fn cpe_names(criteria: &str) -> Vec<String> {
+    let mut fields = vec![String::new()];
+    let mut escaped = false;
+    for c in criteria.chars().take(500) {
+        match c {
+            '\\' if !escaped => escaped = true,
+            ':' if !escaped => fields.push(String::new()),
+            _ => {
+                escaped = false;
+                if let Some(field) = fields.last_mut() {
+                    field.push(c);
+                }
+            }
+        }
+    }
+    fields.into_iter().skip(3).take(2).collect()
+}
+
+impl NvdCve {
+    /// Éditeurs et produits, sans doublon : une même CVE peut lister des
+    /// centaines de versions.
+    fn affected(&self) -> Vec<Affected> {
+        let declared = self
+            .affected
+            .iter()
+            .flat_map(|a| &a.affected_data)
+            .flat_map(|p| [p.vendor.clone(), p.product.clone()])
+            .flatten();
+        let cpes = self
+            .configurations
+            .iter()
+            .flat_map(|c| &c.nodes)
+            .flat_map(|n| &n.cpe_match)
+            .filter(|c| c.vulnerable)
+            .flat_map(|c| cpe_names(&c.criteria));
+        let names: BTreeSet<String> = declared.chain(cpes).collect();
+        names.iter().filter_map(|n| Affected::product(n)).collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -709,6 +818,7 @@ fn nvd_articles(body: &[u8]) -> Result<Vec<NewArticle>, String> {
                 published_at: cve.published.as_deref().and_then(date),
                 content: Some(content.0),
                 advisory: Some(cve.metrics.advisory()),
+                affected: cve.affected(),
                 guid: Some(id),
             })
         })

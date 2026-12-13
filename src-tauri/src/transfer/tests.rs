@@ -49,6 +49,7 @@ fn article(guid: &str) -> NewArticle {
         published_at: Some(NOW - 100),
         content: Some("<p>contenu</p>".to_owned()),
         advisory: None,
+        affected: Vec::new(),
     }
 }
 
@@ -585,4 +586,31 @@ fn une_base_de_vulnerabilites_passe_par_la_sauvegarde_mais_pas_par_l_opml() {
         (sources[0].kind.as_str(), &sources[0].feed_url),
         ("vuln", &feed_url)
     );
+}
+
+#[test]
+fn les_produits_surveilles_passent_par_la_sauvegarde() {
+    use crate::products::sbom::package;
+    let mut db = Database::open_in_memory().unwrap();
+    db.add_product("Home Assistant").unwrap();
+    db.set_products_notify(false).unwrap();
+    let packages = [package("pkg:cargo/tar@7.5.2").unwrap()]
+        .into_iter()
+        .collect();
+    db.save_project("Tayori", &packages, NOW).unwrap();
+    let mut backup = build_backup(&db, NOW).unwrap();
+    // Un fichier modifié à la main ne fait rien entrer d'invalide.
+    backup.products.push("x".repeat(500));
+    backup.projects[0].packages.push(BackupPackage {
+        ecosystem: "inconnu".to_owned(),
+        name: "y".to_owned(),
+        version: String::new(),
+    });
+    let bytes = serde_json::to_vec(&backup).unwrap();
+
+    let mut restored = Database::open_in_memory().unwrap();
+    for _ in 0..2 {
+        apply_restore(&mut restored, &parse_backup(&bytes).unwrap(), NOW).unwrap();
+        assert_eq!(restored.watchlist().unwrap(), db.watchlist().unwrap());
+    }
 }

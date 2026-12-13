@@ -147,6 +147,45 @@ pub(super) const MIGRATIONS: &[&str] = &[
         cve TEXT PRIMARY KEY
     ) WITHOUT ROWID;
     "#,
+    // Version 11 : produits surveillés (noms et dépendances d'un SBOM) et produits
+    // touchés par les avis. Les validateurs des avis sont oubliés : les avis déjà
+    // reçus doivent être relus pour connaître leurs paquets.
+    r#"
+    ALTER TABLE sources ADD COLUMN is_vuln INTEGER NOT NULL DEFAULT 0;
+    UPDATE sources SET is_vuln = 1, etag = NULL, last_modified = NULL
+        WHERE feed_url IN (
+            'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json',
+            'https://cert.cyber.gouv.fr/avis/feed/',
+            'https://cert.cyber.gouv.fr/alerte/feed/')
+        OR feed_url LIKE 'https://api.github.com/advisories?%'
+        OR feed_url LIKE 'https://services.nvd.nist.gov/rest/json/cves/2.0?%';
+
+    CREATE TABLE watched_projects (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT    NOT NULL UNIQUE,
+        imported_at INTEGER NOT NULL
+    );
+    CREATE TABLE watched_products (
+        id         INTEGER PRIMARY KEY,
+        project_id INTEGER REFERENCES watched_projects(id) ON DELETE CASCADE,
+        ecosystem  TEXT    NOT NULL,
+        name       TEXT    NOT NULL,
+        version    TEXT    NOT NULL,
+        label      TEXT    NOT NULL
+    );
+    CREATE UNIQUE INDEX idx_watched_products
+        ON watched_products(coalesce(project_id, 0), ecosystem, name, version);
+    CREATE INDEX idx_watched_products_name ON watched_products(ecosystem, name);
+
+    CREATE TABLE affected_products (
+        article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+        ecosystem  TEXT    NOT NULL,
+        name       TEXT    NOT NULL,
+        range      TEXT    NOT NULL,
+        PRIMARY KEY (article_id, ecosystem, name, range)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_affected_products_name ON affected_products(ecosystem, name);
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

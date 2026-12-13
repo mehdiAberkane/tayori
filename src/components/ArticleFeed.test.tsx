@@ -87,6 +87,7 @@ describe("ArticleFeed", () => {
       search: null,
       since: null,
       exploitedOnly: false,
+      productsOnly: false,
     });
   });
 
@@ -147,6 +148,7 @@ describe("ArticleFeed", () => {
       search: null,
       since: null,
       exploitedOnly: false,
+      productsOnly: false,
     });
     expect(screen.queryAllByLabelText("non lu")).toHaveLength(0);
   });
@@ -212,6 +214,17 @@ describe("ArticleFeed", () => {
           "mark_all_read",
           expect.objectContaining({ exploitedOnly: true }),
         ),
+      );
+    });
+
+    it("filtre sur mes produits", async () => {
+      routes([]);
+      setup({ sources: [kev] });
+      fireEvent.click(screen.getByLabelText("Mes produits seulement"));
+      expect(await screen.findByText(/Aucun avis reçu ne touche vos produits/)).toBeTruthy();
+      expect(invokeMock).toHaveBeenCalledWith(
+        "list_articles",
+        expect.objectContaining({ productsOnly: true, exploitedOnly: false }),
       );
     });
 

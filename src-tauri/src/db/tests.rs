@@ -56,6 +56,7 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
     assert_eq!(
         table_names(&db.conn),
         [
+            "affected_products",
             "article_cves",
             "articles",
             "articles_fts",
@@ -64,7 +65,9 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
             "keywords",
             "purged_articles",
             "settings",
-            "sources"
+            "sources",
+            "watched_products",
+            "watched_projects"
         ]
     );
     let journal: String = db
@@ -428,6 +431,7 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
     assert_eq!(
         table_names(&db.conn),
         [
+            "affected_products",
             "article_cves",
             "articles",
             "articles_fts",
@@ -436,7 +440,9 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
             "keywords",
             "purged_articles",
             "settings",
-            "sources"
+            "sources",
+            "watched_products",
+            "watched_projects"
         ]
     );
 }
@@ -1147,6 +1153,7 @@ fn tout_marquer_comme_lu_ne_touche_que_les_resultats_de_la_recherche() {
     let (db, a, _) = base_de_recherche();
     let filter = |search| ArticleFilter {
         exploited_only: false,
+        products_only: false,
         scope: ArticleScope::All,
         search: Some(search),
         since: None,
@@ -1172,6 +1179,7 @@ fn tout_marquer_comme_lu_ne_touche_que_les_resultats_de_la_recherche() {
     assert_eq!(db.mark_all_read(&filter("!!!"), NOW).unwrap(), 0);
     let source_a = ArticleFilter {
         exploited_only: false,
+        products_only: false,
         scope: ArticleScope::Source(a),
         search: Some("  "),
         since: None,
@@ -1200,6 +1208,7 @@ fn tout_marquer_comme_lu_respecte_la_periode() {
     .unwrap();
     let last_day = ArticleFilter {
         exploited_only: false,
+        products_only: false,
         scope: ArticleScope::All,
         search: None,
         since: Some(NOW - 86400),

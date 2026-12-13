@@ -28,3 +28,12 @@ it("montre l'exploitation et la sévérité avec son score", () => {
 it("une sévérité sans score s'affiche seule", () => {
   expect(badges(<VulnBadges article={{ severity: "low", cvss: null }} />)).toEqual(["Faible"]);
 });
+
+it("signale les produits surveillés, nommés dans le lecteur", () => {
+  const article = { products: ["tar 7.5.2 (Tayori)", "MariaDB"] };
+  expect(badges(<VulnBadges article={article} />)).toEqual(["Vos produits"]);
+  cleanup();
+  expect(badges(<VulnBadges article={article} detailed />)).toEqual([
+    "Vos produits : tar 7.5.2 (Tayori), MariaDB",
+  ]);
+});

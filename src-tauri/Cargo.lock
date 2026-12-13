@@ -4743,6 +4743,7 @@ dependencies = [
  "httpdate",
  "jiff 1.1.0",
  "keyring",
+ "percent-encoding",
  "quick-xml",
  "reqwest",
  "rusqlite",

@@ -99,7 +99,7 @@ impl Database {
     /// elle (ou sa catégorie) envoie des notifications. Au plus `limit`.
     pub fn new_items_after(&self, after_id: i64, limit: u32) -> DbResult<Vec<NewItem>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT a.title, a.summary, s.title, s.notify OR coalesce(c.notify, 0)
+            "SELECT a.title, a.summary, s.title, s.notify OR coalesce(c.notify, 0), a.id, a.source_id
              FROM articles a
              JOIN sources s ON s.id = a.source_id
              LEFT JOIN categories c ON c.id = s.category_id
@@ -108,13 +108,23 @@ impl Database {
              LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![after_id, limit], |row| {
-            Ok(NewItem {
+            let item = NewItem {
                 title: row.get(0)?,
                 summary: row.get(1)?,
                 source_title: row.get(2)?,
                 source_notifies: row.get(3)?,
-            })
+                products: Vec::new(),
+            };
+            Ok((item, row.get(4)?, row.get(5)?))
         })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let mut found: Vec<(NewItem, i64, i64)> = rows.collect::<Result<_, _>>()?;
+        if self.products_notify()?
+            && let Some(mut finder) = self.product_finder()?
+        {
+            for (item, id, source_id) in &mut found {
+                item.products = finder.find(*id, *source_id, &item.title)?;
+            }
+        }
+        Ok(found.into_iter().map(|(item, ..)| item).collect())
     }
 }

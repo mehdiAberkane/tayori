@@ -25,6 +25,7 @@ const source: Source = {
 function routes() {
   invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
     if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true, genericUserAgent: false };
+    if (cmd === "get_watchlist") return { products: [], projects: [], notify: true, missingEcosystems: [] };
     if (cmd === "get_ai_settings") return { provider: "off", ollamaModel: "", hasClaudeKey: false };
     if (cmd === "get_database_size") return 12_582_912;
     if (cmd === "update_settings") return args;
@@ -96,7 +97,8 @@ describe("SettingsPanel", () => {
   it("affiche l'erreur d'un réglage refusé", async () => {
     invokeMock.mockImplementation(async (cmd: string) => {
       if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true, genericUserAgent: false };
-      if (cmd === "get_ai_settings") return { provider: "off", ollamaModel: "", hasClaudeKey: false };
+      if (cmd === "get_watchlist") return { products: [], projects: [], notify: true, missingEcosystems: [] };
+    if (cmd === "get_ai_settings") return { provider: "off", ollamaModel: "", hasClaudeKey: false };
       throw "intervalle hors limites (5 minutes à 7 jours)";
     });
     render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);

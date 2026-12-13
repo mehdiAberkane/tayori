@@ -2,8 +2,9 @@
 //! quel que soit le nombre d'articles.
 //!
 //! Un nouvel article est annoncé si sa source (ou sa catégorie) envoie des
-//! notifications, ou s'il contient un mot-clé suivi qui en demande ; jamais
-//! s'il contient un mot-clé masqué. Tout est coupé par défaut.
+//! notifications, s'il contient un mot-clé suivi qui en demande, ou s'il touche
+//! un produit surveillé ; jamais s'il contient un mot-clé masqué. Rien n'est
+//! annoncé tant que l'utilisateur n'a rien choisi.
 //!
 //! Le texte vient des flux : il est réduit à une ligne de texte brut (sans
 //! caractère de contrôle ni d'inversion de sens), puis tronqué.
@@ -25,6 +26,8 @@ pub struct NewItem {
     pub source_title: String,
     /// La source, ou sa catégorie, envoie des notifications.
     pub source_notifies: bool,
+    /// Produits surveillés touchés, si leurs notifications sont voulues.
+    pub products: Vec<String>,
 }
 
 /// Notification à montrer.
@@ -70,11 +73,13 @@ fn title_or_default(title: &str) -> String {
 
 /// La notification d'un passage, ou `None` s'il n'y a rien à annoncer.
 pub fn plan(items: &[NewItem], matcher: &Matcher) -> Option<Notice> {
-    let announced: Vec<(&NewItem, Vec<String>)> = items
+    let mut announced: Vec<(&NewItem, Vec<String>)> = items
         .iter()
         .filter_map(|item| {
             let marks = matcher.marks(&item.title, item.summary.as_deref());
-            if marks.muted_by.is_some() || !(item.source_notifies || marks.notify) {
+            if marks.muted_by.is_some()
+                || !(item.source_notifies || marks.notify || !item.products.is_empty())
+            {
                 return None;
             }
             let keywords = if marks.notify {
@@ -85,13 +90,16 @@ pub fn plan(items: &[NewItem], matcher: &Matcher) -> Option<Notice> {
             Some((item, keywords))
         })
         .collect();
+    // Les produits surveillés d'abord : seuls les premiers titres sont cités.
+    announced.sort_by_key(|(item, _)| item.products.is_empty());
 
     match announced.as_slice() {
         [] => None,
         [(item, keywords)] => {
-            let title = match keywords.first() {
-                Some(k) => format!("« {k} » · {}", item.source_title),
-                None => item.source_title.clone(),
+            let title = match (item.products.first(), keywords.first()) {
+                (Some(p), _) => format!("Vos produits : {p}"),
+                (None, Some(k)) => format!("« {k} » · {}", item.source_title),
+                (None, None) => item.source_title.clone(),
             };
             Some(Notice {
                 title: safe_line(&title, MAX_TITLE_CHARS),
@@ -99,9 +107,12 @@ pub fn plan(items: &[NewItem], matcher: &Matcher) -> Option<Notice> {
             })
         }
         many => {
+            let with_product = many.iter().filter(|(i, _)| !i.products.is_empty()).count();
             let with_keyword = many.iter().filter(|(_, k)| !k.is_empty()).count();
             let mut title = format!("{} nouveaux articles", many.len());
-            if with_keyword > 0 {
+            if with_product > 0 {
+                title.push_str(&format!(" (vos produits : {with_product})"));
+            } else if with_keyword > 0 {
                 title.push_str(&format!(" (mots-clés : {with_keyword})"));
             }
             let mut lines: Vec<String> = many

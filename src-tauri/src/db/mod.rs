@@ -9,6 +9,7 @@ mod alerts;
 mod articles;
 mod categories;
 mod migrations;
+mod products;
 mod retention;
 mod settings;
 mod sources;
@@ -125,6 +126,7 @@ impl Database {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        products::register(&conn)?;
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
         let mut db = Self { conn };
         db.index_old_cves()?;

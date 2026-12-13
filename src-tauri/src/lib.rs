@@ -5,6 +5,7 @@ pub mod feeds;
 pub mod html;
 pub mod kinds;
 pub mod net;
+pub mod products;
 pub mod reader;
 pub mod refresh;
 pub mod summary;
@@ -125,6 +126,12 @@ pub fn run() {
             commands::preview_page,
             commands::add_source,
             commands::add_vuln_source,
+            commands::get_watchlist,
+            commands::add_product,
+            commands::delete_product,
+            commands::import_sbom,
+            commands::delete_project,
+            commands::set_products_notify,
             commands::list_sources,
             commands::rename_source,
             commands::delete_source,
