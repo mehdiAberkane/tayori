@@ -230,4 +230,53 @@ describe("AddSource", () => {
       ).toBe("true");
     });
   });
+
+  describe("vulnérabilités", () => {
+    function open() {
+      const onAdded = vi.fn();
+      invokeMock.mockResolvedValue({ id: 9, title: "Base" });
+      render(<AddSource onAdded={onAdded} />);
+      fireEvent.click(screen.getByRole("button", { name: "Vulnérabilités" }));
+      return onAdded;
+    }
+    const choose = (kind: string) =>
+      fireEvent.change(screen.getByLabelText("Base à suivre"), { target: { value: kind } });
+    const follow = () => screen.getByRole("button", { name: "Suivre" }) as HTMLButtonElement;
+
+    it.each(["kev", "certfrAvis", "certfrAlertes"])("suit %s en un clic", async (kind) => {
+      const onAdded = open();
+      choose(kind);
+      fireEvent.click(follow());
+      await waitFor(() => expect(onAdded).toHaveBeenCalled());
+      expect(invokeMock).toHaveBeenCalledWith("add_vuln_source", {
+        provider: { kind },
+        categoryId: null,
+      });
+    });
+
+    it("demande le langage pour GitHub", async () => {
+      const onAdded = open();
+      choose("github");
+      fireEvent.change(screen.getByLabelText("Langage ou gestionnaire de paquets"), {
+        target: { value: "rust" },
+      });
+      fireEvent.click(follow());
+      await waitFor(() => expect(onAdded).toHaveBeenCalled());
+      expect(invokeMock).toHaveBeenCalledWith("add_vuln_source", {
+        provider: { kind: "github", ecosystem: "rust" },
+        categoryId: null,
+      });
+    });
+
+    it("exige un mot-clé pour la NVD et montre un refus", async () => {
+      const onAdded = open();
+      choose("nvd");
+      expect(follow().disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText("Mot-clé"), { target: { value: "é" } });
+      invokeMock.mockRejectedValue("mot-clé refusé");
+      fireEvent.click(follow());
+      expect(await screen.findByText(/mot-clé refusé/)).toBeTruthy();
+      expect(onAdded).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -12,6 +12,7 @@ import {
 import { errorMessage, type Source } from "../services/sources";
 import { ArticleList } from "./ArticleList";
 import { Reader } from "./Reader";
+import { isVulnSource } from "../services/vulns";
 import { readArticle, type ArticleView } from "../services/reader";
 
 /** Délai d'anti-rebond de la recherche. */
@@ -48,6 +49,11 @@ export function ArticleFeed({
   const [search, setSearch] = useState("");
   /** Période : nombre de jours, ou 0 pour toute période. */
   const [periodDays, setPeriodDays] = useState(0);
+  /** Seulement les articles qui citent une faille exploitée. */
+  const [exploitedChoice, setExploitedOnly] = useState(false);
+  // Sans source de vulnérabilités, la case disparaît et le filtre avec elle.
+  const tracksVulns = sources.some(isVulnSource);
+  const exploitedOnly = exploitedChoice && tracksVulns;
   const searchBox = useRef<HTMLInputElement>(null);
   const [articles, setArticles] = useState<Article[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -82,8 +88,9 @@ export function ArticleFeed({
         periodDays > 0
           ? Math.floor(Date.now() / 1000) - periodDays * 86400
           : null,
+      exploitedOnly,
     }),
-    [scopeKey, unreadOnly, search, periodDays],
+    [scopeKey, unreadOnly, search, periodDays, exploitedOnly],
   );
 
   // Anti-rebond : la recherche part quand la frappe s'arrête.
@@ -243,7 +250,7 @@ export function ArticleFeed({
 
   async function markAll() {
     try {
-      // Les mêmes articles que ceux affichés : recherche et période comprises.
+      // Les mêmes articles que ceux affichés : recherche, période et failles comprises.
       await markAllRead(filter);
       setArticles((prev) => prev.map((a) => ({ ...a, isRead: true })));
       onReadChanged();
@@ -269,13 +276,26 @@ export function ArticleFeed({
               />
               Non lus seulement
             </label>
+            {tracksVulns && (
+              <label
+                className="flex items-center gap-1"
+                title="Articles qui citent une faille du catalogue KEV de la CISA"
+              >
+                <input
+                  type="checkbox"
+                  checked={exploitedOnly}
+                  onChange={(e) => setExploitedOnly(e.target.checked)}
+                />
+                Exploitées seulement
+              </label>
+            )}
             <button
               type="button"
               onClick={markAll}
               disabled={articles.length === 0}
               className="rounded px-2 py-0.5 text-sky-600 hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-900"
             >
-              {search.trim() || periodDays > 0
+              {search.trim() || periodDays > 0 || exploitedOnly
                 ? "Marquer les résultats comme lus"
                 : "Tout marquer comme lu"}
             </button>
@@ -344,6 +364,8 @@ export function ArticleFeed({
             <p className="p-4 text-sm text-zinc-500">
               {search.trim()
                 ? "Aucun article ne correspond à cette recherche."
+                : exploitedOnly
+                  ? "Aucun article ne cite une faille exploitée connue."
                 : scope.kind === "kept"
                   ? "Aucun article gardé : appuyez sur s pour en garder un."
                   : unreadOnly

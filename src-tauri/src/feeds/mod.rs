@@ -391,6 +391,7 @@ pub fn parse_articles(body: &[u8], feed_url: &Url) -> Result<Vec<NewArticle>, Fe
                     .or(entry.updated.as_ref())
                     .map(|d| d.timestamp().as_second()),
                 content,
+                advisory: None,
             }
         })
         .collect())

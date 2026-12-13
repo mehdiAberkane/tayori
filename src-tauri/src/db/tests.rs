@@ -56,9 +56,11 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
     assert_eq!(
         table_names(&db.conn),
         [
+            "article_cves",
             "articles",
             "articles_fts",
             "categories",
+            "exploited_cves",
             "keywords",
             "purged_articles",
             "settings",
@@ -426,9 +428,11 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
     assert_eq!(
         table_names(&db.conn),
         [
+            "article_cves",
             "articles",
             "articles_fts",
             "categories",
+            "exploited_cves",
             "keywords",
             "purged_articles",
             "settings",
@@ -1116,13 +1120,13 @@ fn une_page_suivie_garde_son_type_et_son_selecteur() {
         (state.kind.as_str(), state.link_selector.as_deref()),
         ("page", Some(".liste a"))
     );
-    let pages: Vec<bool> = db
+    let minimums: Vec<u32> = db
         .schedule_states()
         .unwrap()
         .iter()
-        .map(|s| s.is_page)
+        .map(|s| s.min_interval_minutes)
         .collect();
-    assert_eq!(pages, [false, true]);
+    assert_eq!(minimums, [5, crate::kinds::PAGE_MIN_INTERVAL_MINUTES]);
 }
 
 #[test]
@@ -1142,6 +1146,7 @@ fn la_base_refuse_un_type_de_source_inconnu() {
 fn tout_marquer_comme_lu_ne_touche_que_les_resultats_de_la_recherche() {
     let (db, a, _) = base_de_recherche();
     let filter = |search| ArticleFilter {
+        exploited_only: false,
         scope: ArticleScope::All,
         search: Some(search),
         since: None,
@@ -1166,6 +1171,7 @@ fn tout_marquer_comme_lu_ne_touche_que_les_resultats_de_la_recherche() {
     // vide vaut le périmètre entier (ici, la source a).
     assert_eq!(db.mark_all_read(&filter("!!!"), NOW).unwrap(), 0);
     let source_a = ArticleFilter {
+        exploited_only: false,
         scope: ArticleScope::Source(a),
         search: Some("  "),
         since: None,
@@ -1193,6 +1199,7 @@ fn tout_marquer_comme_lu_respecte_la_periode() {
     )
     .unwrap();
     let last_day = ArticleFilter {
+        exploited_only: false,
         scope: ArticleScope::All,
         search: None,
         since: Some(NOW - 86400),
@@ -1380,4 +1387,31 @@ fn les_reglages_de_resume_sont_gardes_hors_de_la_sauvegarde() {
     db.save_ai_settings(AiProvider::Off, "mistral-secret")
         .unwrap();
     assert_eq!(db.ai_settings().unwrap().ready(), None);
+}
+
+#[test]
+fn les_cve_des_articles_deja_recus_sont_relevees_a_la_mise_a_jour() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tayori.db");
+    {
+        let mut conn = Connection::open(&path).unwrap();
+        migrations::migrate(&mut conn, &MIGRATIONS[..9]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sources (id, feed_url, title, created_at) VALUES (1, 'https://a.fr/f', 'A', 0);
+             INSERT INTO articles (id, source_id, dedup_key, title, content, received_at, sort_at) VALUES
+                (1, 1, 'a', 'Titre', '<p>La faille <b>cve-2021-44228</b></p>', 0, 0),
+                (2, 1, 'b', 'Sans faille', NULL, 0, 0);",
+        )
+        .unwrap();
+    }
+    let mut db = Database::open(&path).unwrap();
+    db.replace_exploited(&["CVE-2021-44228".to_owned()], None, None)
+        .unwrap();
+    let marked = |db: &Database| -> Vec<i64> {
+        let all = db.list_articles(None, 10).unwrap();
+        all.iter().filter(|a| a.exploited).map(|a| a.id).collect()
+    };
+    assert_eq!(marked(&db), [1]);
+    drop(db);
+    assert_eq!(marked(&Database::open(&path).unwrap()), [1]);
 }

@@ -6,6 +6,7 @@ fn main() {
         "discover_feeds",
         "preview_page",
         "add_source",
+        "add_vuln_source",
         "list_sources",
         "rename_source",
         "delete_source",

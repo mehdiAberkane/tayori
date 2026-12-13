@@ -226,6 +226,7 @@ pub fn parse_articles(
             author: None,
             published_at: None,
             content: None,
+            advisory: None,
         })
         .collect())
 }

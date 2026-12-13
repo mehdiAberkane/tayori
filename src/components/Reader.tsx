@@ -15,6 +15,7 @@ import {
 import { errorMessage } from "../services/sources";
 import { formatRelative } from "../utils/format";
 import { ArticleSummary } from "./ArticleSummary";
+import { VulnBadges } from "./VulnBadges";
 
 /**
  * Balises que la fenêtre accepte de construire : la même liste blanche que
@@ -252,6 +253,11 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
             .filter(Boolean)
             .join(" · ")}
         </p>
+        {(article.exploited || article.severity || article.epss != null) && (
+          <p className="flex flex-wrap gap-2 py-1">
+            <VulnBadges article={article} detailed />
+          </p>
+        )}
         {onToggleKept && (
           <button
             type="button"

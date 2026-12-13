@@ -196,15 +196,15 @@ pub fn apply_import(db: &Database, feeds: &[OpmlFeed], now: i64) -> Result<Impor
     Ok(result)
 }
 
-/// Export OPML des flux, rangés par catégorie. Les pages suivies n'y sont
-/// pas : l'OPML n'a pas de place pour leur sélecteur, et un lecteur de flux
+/// Export OPML des flux, rangés par catégorie. Les pages suivies et les
+/// bases de vulnérabilités n'y sont pas : l'OPML n'a pas de place pour leur sélecteur, et un lecteur de flux
 /// ne saurait pas les lire (la sauvegarde complète les garde).
 pub fn export_opml(db: &Database) -> Result<String, String> {
     let sources: Vec<_> = db
         .list_sources()
         .map_err(|e| e.to_string())?
         .into_iter()
-        .filter(|s| s.link_selector.is_none())
+        .filter(|s| s.kind == crate::kinds::FEED)
         .collect();
     let categories = db.list_categories().map_err(|e| e.to_string())?;
     fn feed(s: &crate::db::Source) -> ExportFeed<'_> {
@@ -589,6 +589,7 @@ pub fn apply_restore(
             author: None,
             published_at: a.published_at,
             content: None,
+            advisory: None,
         };
         if db
             .restore_article(source_id, &article, a.received_at.min(now), a.read, a.kept)

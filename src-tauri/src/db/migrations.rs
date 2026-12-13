@@ -128,6 +128,25 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r#"
     CREATE INDEX idx_articles_purge ON articles(is_read, received_at) WHERE is_kept = 0;
     "#,
+    // Version 10 : veille de vulnérabilités. Sévérité et scores sur l'article ;
+    // CVE citées et failles exploitées (catalogue KEV) à croiser.
+    r#"
+    ALTER TABLE articles ADD COLUMN severity TEXT
+        CHECK (severity IN ('low', 'medium', 'high', 'critical'));
+    ALTER TABLE articles ADD COLUMN cvss REAL;
+    ALTER TABLE articles ADD COLUMN epss REAL;
+
+    CREATE TABLE article_cves (
+        article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+        cve        TEXT    NOT NULL,
+        PRIMARY KEY (article_id, cve)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_article_cves_cve ON article_cves(cve);
+
+    CREATE TABLE exploited_cves (
+        cve TEXT PRIMARY KEY
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

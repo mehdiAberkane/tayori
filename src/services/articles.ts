@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Severity } from "./vulns";
 
 /** Article tel que renvoyé par Rust. Titre et résumé sont du texte brut. */
 export interface Article {
@@ -16,6 +17,14 @@ export interface Article {
   isKept: boolean;
   /** Date de classement : avec `id`, curseur de la page suivante. */
   sortAt: number;
+  /** Sévérité et scores donnés par une base de vulnérabilités. */
+  severity?: Severity | null;
+  /** Score CVSS, de 0 à 10. */
+  cvss?: number | null;
+  /** Probabilité d'exploitation (EPSS), de 0 à 1. */
+  epss?: number | null;
+  /** L'article cite une faille dont l'exploitation est constatée (catalogue KEV). */
+  exploited?: boolean;
   /** Mots-clés suivis trouvés dans l'article : il est mis en avant. */
   watched?: string[];
   /** Mot-clé masqué trouvé : l'article est replié. */
@@ -43,6 +52,8 @@ export interface ArticleFilter {
   search?: string;
   /** Articles à partir de cette date (secondes Unix). */
   since?: number | null;
+  /** Seulement les articles qui citent une faille exploitée. */
+  exploitedOnly?: boolean;
 }
 
 export const PAGE_SIZE = 200;
@@ -60,6 +71,7 @@ export function listArticles(
     limit,
     search: filter.search?.trim() ? filter.search : null,
     since: filter.since ?? null,
+    exploitedOnly: filter.exploitedOnly ?? false,
   });
 }
 
@@ -78,13 +90,14 @@ export function setArticleKept(id: number, kept: boolean): Promise<boolean> {
 
 /**
  * Marque comme lus les articles qui correspondent au filtre affiché : périmètre,
- * recherche et période (« non lus seulement » ne change rien ici).
+ * recherche, période et failles exploitées (« non lus seulement » ne change rien ici).
  */
 export function markAllRead(filter: ArticleFilter): Promise<number> {
   return invoke<number>("mark_all_read", {
     scope: filter.scope,
     search: filter.search?.trim() ? filter.search : null,
     since: filter.since ?? null,
+    exploitedOnly: filter.exploitedOnly ?? false,
   });
 }
 

@@ -12,6 +12,7 @@
     "allow-discover-feeds",
     "allow-preview-page",
     "allow-add-source",
+    "allow-add-vuln-source",
     "allow-list-sources",
     "allow-rename-source",
     "allow-delete-source",

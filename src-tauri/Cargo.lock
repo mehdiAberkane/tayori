@@ -4741,6 +4741,7 @@ dependencies = [
  "futures-util",
  "html5ever",
  "httpdate",
+ "jiff 1.1.0",
  "keyring",
  "quick-xml",
  "reqwest",

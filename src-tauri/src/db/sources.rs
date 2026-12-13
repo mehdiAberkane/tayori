@@ -2,6 +2,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
 use super::{Database, DbError, DbResult};
+use crate::kinds::{SourceKind, VULN};
 
 /// Source à enregistrer. Les adresses sont supposées déjà validées
 /// (http(s), pas d'adresse interne) par l'appelant.
@@ -41,7 +42,8 @@ pub struct Source {
     pub refresh_interval_minutes: Option<i64>,
     /// Échecs d'affilée ; remis à zéro au premier succès.
     pub consecutive_failures: i64,
-    /// « feed » (flux) ou « page » (page web suivie).
+    /// « feed » (flux), « page » (page web suivie) ou « vuln » (base de
+    /// vulnérabilités).
     pub kind: String,
     /// Sélecteur CSS des liens d'articles d'une page suivie.
     pub link_selector: Option<String>,
@@ -68,9 +70,16 @@ const SOURCE_COLUMNS: &str =
      refresh_interval_minutes, consecutive_failures, kind, link_selector, notify";
 
 fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
+    let feed_url: String = row.get(1)?;
+    let kind: String = row.get(10)?;
+    let link_selector: Option<String> = row.get(11)?;
+    let is_vuln = matches!(
+        SourceKind::from_db(&kind, link_selector.as_deref(), &feed_url),
+        Ok(SourceKind::Vuln(_))
+    );
     Ok(Source {
         id: row.get(0)?,
-        feed_url: row.get(1)?,
+        feed_url,
         site_url: row.get(2)?,
         title: row.get(3)?,
         category_id: row.get(4)?,
@@ -79,8 +88,8 @@ fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
         created_at: row.get(7)?,
         refresh_interval_minutes: row.get(8)?,
         consecutive_failures: row.get(9)?,
-        kind: row.get(10)?,
-        link_selector: row.get(11)?,
+        kind: if is_vuln { VULN.to_owned() } else { kind },
+        link_selector,
         notify: row.get(12)?,
     })
 }

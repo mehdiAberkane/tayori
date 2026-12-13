@@ -306,15 +306,18 @@ async fn l_apercu_refuse_les_adresses_internes_sans_requete() {
 
 #[test]
 fn le_type_d_une_source_se_lit_dans_la_base() {
-    assert_eq!(SourceKind::from_db(FEED, None), Ok(SourceKind::Feed));
     assert_eq!(
-        SourceKind::from_db(PAGE, Some("h2 a")),
+        SourceKind::from_db(FEED, None, "https://exemple.fr/feed"),
+        Ok(SourceKind::Feed)
+    );
+    assert_eq!(
+        SourceKind::from_db(PAGE, Some("h2 a"), "https://exemple.fr"),
         Ok(SourceKind::Page {
             selector: "h2 a".to_owned()
         })
     );
-    assert!(SourceKind::from_db(PAGE, None).is_err());
-    assert!(SourceKind::from_db("autre", None).is_err());
+    assert!(SourceKind::from_db(PAGE, None, "https://exemple.fr").is_err());
+    assert!(SourceKind::from_db("autre", None, "https://exemple.fr").is_err());
 }
 
 #[test]
@@ -335,26 +338,26 @@ fn chaque_type_a_ses_limites() {
 #[test]
 fn chaque_type_donne_ses_articles_par_la_meme_interface() {
     let feed = SourceKind::Feed
-        .articles(RSS.as_bytes(), &url("https://exemple.fr/feed"))
+        .articles(RSS.as_bytes(), &url("https://exemple.fr/feed"), 0)
         .unwrap();
     assert_eq!(feed.len(), 1);
     let page = SourceKind::Page {
         selector: "article.billet h2 a".to_owned(),
     };
     assert_eq!(
-        page.articles(BLOG.as_bytes(), &url("https://blog.exemple.fr/billets/"))
+        page.articles(BLOG.as_bytes(), &url("https://blog.exemple.fr/billets/"), 0)
             .unwrap()
             .len(),
         4
     );
     assert!(
-        page.articles(BLOG_REFAIT.as_bytes(), &url("https://blog.exemple.fr/"))
+        page.articles(BLOG_REFAIT.as_bytes(), &url("https://blog.exemple.fr/"), 0)
             .unwrap_err()
             .contains("aucun lien d'article")
     );
     assert!(
         SourceKind::Feed
-            .articles(b"<html></html>", &url("https://exemple.fr/"))
+            .articles(b"<html></html>", &url("https://exemple.fr/"), 0)
             .is_err()
     );
 }
