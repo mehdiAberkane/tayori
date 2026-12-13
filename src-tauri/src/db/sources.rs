@@ -2,6 +2,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
 use super::{Database, DbError, DbResult};
+use crate::kinds::vulns::is_watched;
 use crate::kinds::{SourceKind, VULN};
 
 /// Source à enregistrer. Les adresses sont supposées déjà validées
@@ -101,8 +102,8 @@ impl Database {
         self.conn
             .prepare_cached(
                 "INSERT INTO sources (feed_url, site_url, title, category_id, created_at,
-                                      kind, link_selector)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                                      kind, link_selector, is_vuln)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?
             .execute(params![
                 source.feed_url,
@@ -111,7 +112,8 @@ impl Database {
                 source.category_id,
                 now,
                 source.kind(),
-                source.link_selector
+                source.link_selector,
+                is_watched(&source.feed_url)
             ])
             .map_err(|e| match &e {
                 // Seule l'unicité de feed_url : une catégorie inconnue (clé

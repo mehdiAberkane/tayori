@@ -1,8 +1,10 @@
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
+use super::products::{MATCHES_PRODUCT, write_affected};
 use super::{Database, DbResult};
 use crate::kinds::vulns::{Advisory, Severity, cited_cves};
+use crate::products::Affected;
 
 /// Article tel que lu dans un flux, avant enregistrement.
 #[derive(Debug, Clone, Default)]
@@ -19,6 +21,8 @@ pub struct NewArticle {
     pub content: Option<String>,
     /// Sévérité et scores donnés par une base de vulnérabilités.
     pub advisory: Option<Advisory>,
+    /// Produits touchés, nommés par une base de vulnérabilités.
+    pub affected: Vec<Affected>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -44,6 +48,8 @@ pub struct Article {
     pub epss: Option<f64>,
     /// L'article cite une faille du catalogue KEV.
     pub exploited: bool,
+    /// Produits surveillés touchés par cet avis.
+    pub products: Vec<String>,
     /// Mots-clés suivis trouvés dans l'article (rempli par la commande).
     pub watched: Vec<String>,
     /// Mot-clé masqué trouvé : l'article est replié (rempli par la commande).
@@ -73,6 +79,8 @@ pub struct ArticleQuery {
     pub since: Option<i64>,
     /// Seulement les articles qui citent une faille exploitée.
     pub exploited_only: bool,
+    /// Seulement les articles qui touchent un produit surveillé.
+    pub products_only: bool,
     /// Articles strictement après ce curseur `(sort_at, id)` dans l'ordre de la liste.
     pub before: Option<(i64, i64)>,
     pub limit: u32,
@@ -89,6 +97,8 @@ pub struct ArticleFilter<'a> {
     pub since: Option<i64>,
     /// Seulement les articles qui citent une faille exploitée.
     pub exploited_only: bool,
+    /// Seulement les articles qui touchent un produit surveillé.
+    pub products_only: bool,
 }
 
 impl ArticleFilter<'_> {
@@ -99,6 +109,7 @@ impl ArticleFilter<'_> {
             search: None,
             since: None,
             exploited_only: false,
+            products_only: false,
         }
     }
 }
@@ -138,6 +149,9 @@ impl FilterSql {
                 "id IN (SELECT article_id FROM article_cves
                         WHERE cve IN (SELECT cve FROM exploited_cves))",
             );
+        }
+        if filter.products_only {
+            sql.conditions.push(MATCHES_PRODUCT);
         }
         if let Some(search) = filter.search.filter(|s| !s.trim().is_empty()) {
             let fts = fts_query(search)?;
@@ -274,6 +288,7 @@ fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
         cvss: row.get(13)?,
         epss: row.get(14)?,
         exploited: row.get(15)?,
+        products: Vec::new(),
         watched: Vec::new(),
         muted_by: None,
     })
@@ -335,6 +350,9 @@ impl Database {
                  WHERE source_id = ?1 AND dedup_key = ?2
                    AND (severity IS NOT ?3 OR cvss IS NOT ?4 OR epss IS NOT ?5)",
             )?;
+            let mut known = tx.prepare_cached(
+                "SELECT id FROM articles WHERE source_id = ?1 AND dedup_key = ?2",
+            )?;
             for (position, article) in articles.iter().enumerate() {
                 if report.inserted >= max_new {
                     report.postponed = articles.len() - position;
@@ -373,6 +391,14 @@ impl Database {
                             advisory.epss
                         ])?;
                     }
+                    if !article.affected.is_empty() {
+                        let id: Option<i64> = known
+                            .query_row(params![source_id, key], |r| r.get(0))
+                            .optional()?;
+                        if let Some(id) = id {
+                            write_affected(&tx, id, &article.affected)?;
+                        }
+                    }
                 } else {
                     report.inserted += 1;
                     let id = tx.last_insert_rowid();
@@ -381,6 +407,9 @@ impl Database {
                     fts.execute(params![id, article.title, summary, body])?;
                     for cve in cited_cves(&[&article.title, summary, body]) {
                         cite.execute(params![id, cve])?;
+                    }
+                    if !article.affected.is_empty() {
+                        write_affected(&tx, id, &article.affected)?;
                     }
                 }
             }
@@ -410,6 +439,7 @@ impl Database {
             search: query.search.as_deref(),
             since: query.since,
             exploited_only: query.exploited_only,
+            products_only: query.products_only,
         };
         let Some(mut sql) = FilterSql::new(&filter) else {
             return Ok(Vec::new());
@@ -429,9 +459,10 @@ impl Database {
             sql.conditions.join(" AND ")
         );
         let mut stmt = self.conn.prepare_cached(&text)?;
-        let rows = stmt
+        let mut rows = stmt
             .query_map(sql.params().as_slice(), article_from_row)?
             .collect::<Result<Vec<_>, _>>()?;
+        self.mark_products(&mut rows)?;
         Ok(rows)
     }
 
@@ -484,13 +515,15 @@ impl Database {
     }
 
     pub fn get_article(&self, article_id: i64) -> DbResult<Option<Article>> {
-        Ok(self
+        let mut article = self
             .conn
             .prepare_cached(&format!(
                 "SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?1"
             ))?
             .query_row(params![article_id], article_from_row)
-            .optional()?)
+            .optional()?;
+        self.mark_products(article.as_mut_slice())?;
+        Ok(article)
     }
 
     /// Contenu HTML brut (non fiable) et adresse d'un article ; `None` s'il

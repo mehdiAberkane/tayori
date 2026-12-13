@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-product"
+description = "Enables the add_product command without any pre-configured scope."
+commands.allow = ["add_product"]
+
+[[permission]]
+identifier = "deny-add-product"
+description = "Denies the add_product command without any pre-configured scope."
+commands.deny = ["add_product"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-products-notify"
+description = "Enables the set_products_notify command without any pre-configured scope."
+commands.allow = ["set_products_notify"]
+
+[[permission]]
+identifier = "deny-set-products-notify"
+description = "Denies the set_products_notify command without any pre-configured scope."
+commands.deny = ["set_products_notify"]

@@ -19,6 +19,7 @@ use crate::feeds::{self, FeedPreview, clean_text};
 use crate::kinds::page::{self, PagePreview};
 use crate::kinds::vulns::Provider;
 use crate::net::{AddressPolicy, Fetcher, check_url};
+use crate::products::{self, MAX_PRODUCTS, Watchlist, sbom};
 use crate::reader::images::ArticleImages;
 use crate::reader::{self, Node};
 use crate::refresh::schedule::{MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES};
@@ -302,6 +303,7 @@ pub fn list_articles(
     search: Option<String>,
     since: Option<i64>,
     exploited_only: bool,
+    products_only: bool,
 ) -> Result<Vec<Article>, String> {
     let query = ArticleQuery {
         scope: scope.into(),
@@ -309,6 +311,7 @@ pub fn list_articles(
         search: validate_search(search)?,
         since,
         exploited_only,
+        products_only,
         before: before.map(|c| (c.sort_at, c.id)),
         limit: limit.clamp(1, MAX_PAGE_SIZE),
     };
@@ -369,6 +372,7 @@ pub fn mark_all_read(
     search: Option<String>,
     since: Option<i64>,
     exploited_only: bool,
+    products_only: bool,
 ) -> Result<u64, String> {
     // Les mêmes articles que ceux affichés : périmètre, recherche et période.
     let search = validate_search(search)?;
@@ -377,6 +381,7 @@ pub fn mark_all_read(
         search: search.as_deref(),
         since,
         exploited_only,
+        products_only,
     };
     let n = lock(&db)?
         .mark_all_read(&filter, now())
@@ -650,6 +655,69 @@ pub fn confirm_opml_import(
 #[tauri::command]
 pub fn cancel_pending(pending: State<'_, AppPending>) {
     *pending_slot(&pending) = None;
+}
+
+// --- Produits surveillés --------------------------------------------------------
+
+#[tauri::command]
+pub fn get_watchlist(db: State<'_, AppDb>) -> Result<Watchlist, String> {
+    lock(&db)?.watchlist().map_err(|e| e.to_string())
+}
+
+/// Surveille un nom de produit.
+#[tauri::command]
+pub fn add_product(db: State<'_, AppDb>, name: String) -> Result<Watchlist, String> {
+    let label = products::validate_product(&name)?;
+    let db = lock(&db)?;
+    let list = db.watchlist().map_err(|e| e.to_string())?;
+    if list.products.len() >= MAX_PRODUCTS {
+        return Err(format!("{MAX_PRODUCTS} produits au plus"));
+    }
+    if !db.add_product(&label).map_err(|e| e.to_string())? {
+        return Err("ce produit est déjà surveillé".to_owned());
+    }
+    db.watchlist().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_product(db: State<'_, AppDb>, id: i64) -> Result<Watchlist, String> {
+    let db = lock(&db)?;
+    db.delete_product(id).map_err(|e| e.to_string())?;
+    db.watchlist().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_project(db: State<'_, AppDb>, id: i64) -> Result<Watchlist, String> {
+    let db = lock(&db)?;
+    db.delete_project(id).map_err(|e| e.to_string())?;
+    db.watchlist().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_products_notify(db: State<'_, AppDb>, notify: bool) -> Result<(), String> {
+    lock(&db)?
+        .set_products_notify(notify)
+        .map_err(|e| e.to_string())
+}
+
+/// Lit un SBOM choisi par l'utilisateur et surveille ses dépendances : un nouveau
+/// projet, ou celles de `project_id` remplacées. `None` si annulé.
+#[tauri::command]
+pub async fn import_sbom(
+    app: AppHandle,
+    db: State<'_, AppDb>,
+    project_id: Option<i64>,
+) -> Result<Option<products::ImportReport>, String> {
+    let Some(path) = pick_file(&app, "SBOM CycloneDX", &["json"]).await else {
+        return Ok(None);
+    };
+    let (sbom, file_name) = tauri::async_runtime::spawn_blocking(move || {
+        let bytes = transfer::read_capped(&path, sbom::MAX_SBOM_BYTES)?;
+        Ok::<_, String>((sbom::parse(&bytes)?, sbom::name_from_file(&path)))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    products::save_sbom(&mut *lock(&db)?, &sbom, file_name, project_id, now()).map(Some)
 }
 
 /// Exporte les sources en OPML dans un fichier choisi ; `false` si annulé.
