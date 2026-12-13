@@ -27,6 +27,7 @@ function view(content: ReaderNode[], over: Partial<ArticleView> = {}): ArticleVi
     },
     content,
     loadImages: true,
+    summarizer: null,
     ...over,
   };
 }
@@ -225,5 +226,13 @@ describe("Reader", () => {
     const { onClose } = setup(view([]));
     fireEvent.click(screen.getByRole("button", { name: "Fermer le lecteur" }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("ne propose un résumé que si un modèle est prêt", () => {
+    setup(view([]));
+    expect(screen.queryByRole("button", { name: "Résumer" })).toBeNull();
+    cleanup();
+    setup(view([], { summarizer: "ollama" }));
+    expect(screen.getByRole("button", { name: "Résumer" })).toBeTruthy();
   });
 });

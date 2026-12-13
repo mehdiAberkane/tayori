@@ -10,6 +10,7 @@ import {
 } from "../services/settings";
 import { errorMessage, type Source } from "../services/sources";
 import { formatBytes } from "../utils/format";
+import { AiPanel } from "./AiPanel";
 import { AlertsPanel } from "./AlertsPanel";
 import { TransferPanel } from "./TransferPanel";
 import { UpdatePanel } from "./UpdatePanel";
@@ -174,6 +175,8 @@ export function SettingsPanel({ sources, onChanged }: Props) {
           </ul>
         </div>
       )}
+
+      <AiPanel />
 
       <AlertsPanel sources={sources} onChanged={onChanged} />
 

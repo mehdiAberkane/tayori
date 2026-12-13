@@ -7,6 +7,7 @@ pub mod kinds;
 pub mod net;
 pub mod reader;
 pub mod refresh;
+pub mod summary;
 pub mod transfer;
 pub mod tray;
 pub mod update;
@@ -76,6 +77,7 @@ pub fn run() {
             app.manage(reader::images::ArticleImages::default());
             app.manage(commands::AppPending::default());
             app.manage(update::AppUpdate::default());
+            app.manage(summary::Summarizer::new()?);
 
             // Après les états ci-dessus : la page appelle les commandes dès son chargement.
             window::create(app)?;
@@ -161,6 +163,13 @@ pub fn run() {
             commands::set_category_notify,
             commands::get_autostart,
             commands::set_autostart,
+            summary::commands::get_ai_settings,
+            summary::commands::update_ai_settings,
+            summary::commands::list_ollama_models,
+            summary::commands::set_claude_key,
+            summary::commands::delete_claude_key,
+            summary::commands::summarize_article,
+            summary::commands::cancel_summary,
             update::check_update,
             update::install_update,
         ])

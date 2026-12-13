@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::alerts::keywords::{self, Keyword, KeywordMode, MAX_KEYWORDS, Matcher};
-use crate::db::Settings;
+use crate::db::{AiProvider, Settings};
 use crate::db::{
     Article, ArticleFilter, ArticleQuery, ArticleScope, Category, Database, NewSource, Source,
     UnreadCounts,
@@ -443,6 +443,8 @@ pub struct ArticleView {
     pub article: Article,
     pub content: Vec<Node>,
     pub load_images: bool,
+    /// Modèle prêt à résumer l'article, s'il y en a un.
+    pub summarizer: Option<AiProvider>,
 }
 
 fn base_url(url: Option<&str>) -> Option<Url> {
@@ -477,11 +479,13 @@ pub fn read_article(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "cet article n'existe plus".to_owned())?;
     let load_images = db.settings().map_err(|e| e.to_string())?.load_images;
+    let summarizer = db.ai_settings().map_err(|e| e.to_string())?.ready();
     images.open(id, sanitized.images);
     Ok(ArticleView {
         article,
         content: sanitized.nodes,
         load_images,
+        summarizer,
     })
 }
 
