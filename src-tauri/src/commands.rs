@@ -17,6 +17,7 @@ use crate::db::{
 };
 use crate::feeds::{self, FeedPreview, clean_text};
 use crate::kinds::page::{self, PagePreview};
+use crate::kinds::vulns::Provider;
 use crate::net::{AddressPolicy, Fetcher, check_url};
 use crate::reader::images::ArticleImages;
 use crate::reader::{self, Node};
@@ -151,13 +152,33 @@ pub fn add_source(
         category_id,
         link_selector: validate_link_selector(link_selector.as_deref())?,
     };
-    let db = lock(&db)?;
-    let id = db
-        .insert_source(&source, now())
-        .map_err(|e| e.to_string())?;
+    insert_source(&*lock(&db)?, &source)
+}
+
+fn insert_source(db: &Database, source: &NewSource) -> Result<Source, String> {
+    let id = db.insert_source(source, now()).map_err(|e| e.to_string())?;
     db.get_source(id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "source introuvable après l'ajout".to_owned())
+}
+
+/// Suit une base de vulnérabilités. La fenêtre ne donne qu'un choix et un
+/// mot-clé : l'adresse est construite ici.
+#[tauri::command]
+pub fn add_vuln_source(
+    db: State<'_, AppDb>,
+    provider: Provider,
+    category_id: Option<i64>,
+) -> Result<Source, String> {
+    let (feed_url, title, site_url) = provider.source()?;
+    let source = NewSource {
+        feed_url,
+        site_url: Some(site_url.to_owned()),
+        title,
+        category_id,
+        link_selector: None,
+    };
+    insert_source(&*lock(&db)?, &source)
 }
 
 #[tauri::command]
@@ -268,6 +289,10 @@ pub fn validate_open_url(raw: &str) -> Result<Url, String> {
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "un argument par filtre envoyé par la fenêtre"
+)]
 pub fn list_articles(
     db: State<'_, AppDb>,
     scope: Scope,
@@ -276,12 +301,14 @@ pub fn list_articles(
     limit: u32,
     search: Option<String>,
     since: Option<i64>,
+    exploited_only: bool,
 ) -> Result<Vec<Article>, String> {
     let query = ArticleQuery {
         scope: scope.into(),
         unread_only,
         search: validate_search(search)?,
         since,
+        exploited_only,
         before: before.map(|c| (c.sort_at, c.id)),
         limit: limit.clamp(1, MAX_PAGE_SIZE),
     };
@@ -341,6 +368,7 @@ pub fn mark_all_read(
     scope: Scope,
     search: Option<String>,
     since: Option<i64>,
+    exploited_only: bool,
 ) -> Result<u64, String> {
     // Les mêmes articles que ceux affichés : périmètre, recherche et période.
     let search = validate_search(search)?;
@@ -348,6 +376,7 @@ pub fn mark_all_read(
         scope: scope.into(),
         search: search.as_deref(),
         since,
+        exploited_only,
     };
     let n = lock(&db)?
         .mark_all_read(&filter, now())
@@ -727,6 +756,7 @@ pub async fn refresh_source(
 ) -> Result<SourceReport, String> {
     let fetcher = net.0.clone();
     let _pass = scheduler.0.lock_pass().await;
+    refresh::refresh_exploited(&fetcher, &db.0, now()).await;
     let report = refresh::refresh_source(&fetcher, &db.0, id, now()).await;
     crate::tray::update_unread(&app);
     Ok(report)

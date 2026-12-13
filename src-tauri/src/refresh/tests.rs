@@ -508,14 +508,14 @@ mod planification {
             interval_minutes: None,
             consecutive_failures: failures,
             retry_after_until: None,
-            is_page: false,
+            min_interval_minutes: 5,
         }
     }
 
     #[test]
     fn une_page_suivie_est_actualisee_moins_souvent() {
         let page = ScheduleState {
-            is_page: true,
+            min_interval_minutes: crate::kinds::PAGE_MIN_INTERVAL_MINUTES,
             ..state(Some(NOW), 0)
         };
         let min = i64::from(crate::kinds::PAGE_MIN_INTERVAL_MINUTES);
@@ -1009,4 +1009,155 @@ fn un_non_lu_n_est_jamais_supprime_plus_tot_qu_un_lu() {
     assert_eq!(days(30), [Some(30), Some(180)]);
     assert_eq!(days(365), [Some(365), Some(365)]);
     assert_eq!(days(0), [None, None], "Toujours");
+}
+
+// --- Failles exploitées ---------------------------------------------------------
+
+const GITHUB_RUST: &str =
+    "https://api.github.com/advisories?type=reviewed&ecosystem=rust&sort=published&per_page=100";
+
+fn kev_body(cves: &[&str]) -> String {
+    let all: Vec<_> = cves
+        .iter()
+        .map(|c| serde_json::json!({ "cveID": c, "dateAdded": "2021-01-01" }))
+        .collect();
+    serde_json::json!({ "vulnerabilities": all }).to_string()
+}
+
+fn advisory_body(severity: &str, epss: f64) -> String {
+    serde_json::json!([
+        { "ghsa_id": "GHSA-1", "cve_id": "CVE-2026-1111", "summary": "Une faille",
+          "description": "", "severity": severity, "epss": { "percentage": epss } },
+        { "ghsa_id": "GHSA-2", "cve_id": "CVE-2026-2222", "summary": "Une autre" },
+    ])
+    .to_string()
+}
+
+fn exploited(db: &Mutex<Database>) -> Vec<String> {
+    use crate::db::ArticleQuery;
+    let db = lock(db);
+    let only = db
+        .list_articles_page(&ArticleQuery {
+            exploited_only: true,
+            limit: 100,
+            ..ArticleQuery::default()
+        })
+        .unwrap();
+    // Le filtre et la pastille doivent dire la même chose.
+    let mut marked = db.list_articles(None, 100).unwrap();
+    marked.retain(|a| a.exploited);
+    assert_eq!(only, marked);
+    let mut titles: Vec<String> = only.into_iter().map(|a| a.title).collect();
+    titles.sort();
+    titles
+}
+
+#[tokio::test]
+async fn sans_source_de_vulnerabilites_le_catalogue_n_est_pas_demande() {
+    let (db, _) = db_with(&["https://exemple.fr/feed"]);
+    let net = FakeFeeds::default();
+    refresh_exploited(&net, &db, NOW).await;
+    assert!(net.calls().is_empty());
+}
+
+#[tokio::test]
+async fn un_avis_recu_avant_devient_exploite_quand_le_catalogue_l_ajoute() {
+    let (db, ids) = db_with(&[GITHUB_RUST]);
+    let net = FakeFeeds::default()
+        .on(
+            GITHUB_RUST,
+            vec![modified(&advisory_body("high", 0.1), None)],
+        )
+        .on(
+            KEV_URL,
+            vec![
+                modified(&kev_body(&["CVE-2021-44228"]), Some("\"un\"")),
+                modified(&kev_body(&["CVE-2026-1111"]), Some("\"deux\"")),
+                Err(NetError::HttpStatus(500)),
+            ],
+        );
+    let report = refresh_sources(&net, &db, ids.clone(), NOW).await;
+    assert_eq!(report.new_articles, 2);
+    assert!(exploited(&db).is_empty());
+
+    // Trop tôt : le catalogue n'est pas redemandé.
+    refresh_exploited(&net, &db, NOW + 3600).await;
+    assert!(exploited(&db).is_empty());
+
+    let later = NOW + EXPLOITED_EVERY_SECS;
+    refresh_exploited(&net, &db, later).await;
+    assert_eq!(exploited(&db), ["Une faille"]);
+    let kev: Vec<_> = net
+        .calls()
+        .into_iter()
+        .filter(|(u, _)| u == KEV_URL)
+        .collect();
+    assert_eq!(kev.len(), 2);
+    assert_eq!(kev[1].1.etag.as_deref(), Some("\"un\""));
+
+    // Un échec garde la liste, et on réessaie au bout d'une demi-heure.
+    let failed = later + EXPLOITED_EVERY_SECS;
+    refresh_exploited(&net, &db, failed).await;
+    assert_eq!(exploited(&db), ["Une faille"]);
+    let count = |net: &FakeFeeds| net.calls().iter().filter(|(u, _)| u == KEV_URL).count();
+    refresh_exploited(&net, &db, failed + 29 * 60).await;
+    assert_eq!(count(&net), 3);
+    refresh_exploited(&net, &db, failed + 30 * 60).await;
+    assert_eq!(count(&net), 4);
+
+    // Supprimer la source emporte aussi les CVE citées.
+    assert!(lock(&db).delete_source(ids[0]).unwrap());
+    assert!(exploited(&db).is_empty());
+}
+
+#[tokio::test]
+async fn un_catalogue_illisible_n_efface_pas_la_liste() {
+    let (db, ids) = db_with(&[GITHUB_RUST]);
+    let net = FakeFeeds::default()
+        .on(
+            GITHUB_RUST,
+            vec![modified(&advisory_body("high", 0.1), None)],
+        )
+        .on(
+            KEV_URL,
+            vec![
+                modified(&kev_body(&["CVE-2026-2222"]), None),
+                modified("{\"vulnerabilities\":[]}", None),
+            ],
+        );
+    refresh_sources(&net, &db, ids, NOW).await;
+    refresh_exploited(&net, &db, NOW + EXPLOITED_EVERY_SECS).await;
+    assert_eq!(exploited(&db), ["Une autre"]);
+}
+
+#[tokio::test]
+async fn un_score_revu_est_mis_a_jour_sans_toucher_a_l_etat_lu() {
+    use crate::kinds::vulns::Severity;
+    let (db, ids) = db_with(&[GITHUB_RUST]);
+    let net = FakeFeeds::default().on(
+        GITHUB_RUST,
+        vec![
+            modified(&advisory_body("medium", 0.1), None),
+            modified(&advisory_body("critical", 0.9), None),
+        ],
+    );
+    let get = || {
+        let all = lock(&db).list_articles(None, 10).unwrap();
+        all.into_iter().find(|a| a.title == "Une faille").unwrap()
+    };
+    refresh_sources(&net, &db, ids.clone(), NOW).await;
+    let before = get();
+    assert_eq!(
+        (before.severity, before.epss),
+        (Some(Severity::Medium), Some(0.1))
+    );
+    lock(&db).set_read(before.id, true).unwrap();
+    let report = refresh_sources(&net, &db, ids, NOW + 1).await;
+    assert_eq!(report.new_articles, 0);
+    let after = get();
+    assert_eq!(
+        (after.severity, after.epss),
+        (Some(Severity::Critical), Some(0.9))
+    );
+    assert!(after.is_read);
 }

@@ -124,6 +124,7 @@ pub fn run() {
             commands::discover_feeds,
             commands::preview_page,
             commands::add_source,
+            commands::add_vuln_source,
             commands::list_sources,
             commands::rename_source,
             commands::delete_source,

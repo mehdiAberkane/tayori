@@ -86,6 +86,7 @@ describe("ArticleFeed", () => {
       limit: 200,
       search: null,
       since: null,
+      exploitedOnly: false,
     });
   });
 
@@ -145,6 +146,7 @@ describe("ArticleFeed", () => {
       scope: { kind: "source", id: 1 },
       search: null,
       since: null,
+      exploitedOnly: false,
     });
     expect(screen.queryAllByLabelText("non lu")).toHaveLength(0);
   });
@@ -174,6 +176,53 @@ describe("ArticleFeed", () => {
     const call = invokeMock.mock.calls.find(([c]) => c === "mark_all_read")!;
     const since = (call[1] as { since: number }).since;
     expect(Math.abs(since - (Date.now() / 1000 - 7 * 86400))).toBeLessThan(60);
+  });
+
+  describe("failles exploitées", () => {
+    const kev: Source = { ...source, id: 2, kind: "vuln", title: "CISA KEV" };
+    const certfr: Source = { ...source, feedUrl: "https://cert.cyber.gouv.fr/avis/feed/" };
+
+    it("le filtre n'apparaît qu'avec une source de vulnérabilités", async () => {
+      routes([art(1)]);
+      setup();
+      await screen.findByText("Article 1");
+      expect(screen.queryByLabelText("Exploitées seulement")).toBeNull();
+      cleanup();
+      setup({ sources: [certfr] });
+      await screen.findByText("Article 1");
+      expect(screen.getByLabelText("Exploitées seulement")).toBeTruthy();
+    });
+
+    it("filtre la liste et limite « marquer comme lus » aux résultats", async () => {
+      routes([art(1)]);
+      setup({ sources: [source, kev] });
+      await screen.findByText("Article 1");
+      fireEvent.click(screen.getByLabelText("Exploitées seulement"));
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith(
+          "list_articles",
+          expect.objectContaining({ exploitedOnly: true }),
+        ),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Marquer les résultats comme lus" }),
+      );
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith(
+          "mark_all_read",
+          expect.objectContaining({ exploitedOnly: true }),
+        ),
+      );
+    });
+
+    it("dit quand aucun article ne cite une faille exploitée", async () => {
+      routes([]);
+      setup({ sources: [kev] });
+      fireEvent.click(screen.getByLabelText("Exploitées seulement"));
+      expect(
+        await screen.findByText("Aucun article ne cite une faille exploitée connue."),
+      ).toBeTruthy();
+    });
   });
 
   it("états vides", async () => {

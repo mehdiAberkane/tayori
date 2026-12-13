@@ -2,6 +2,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
 use super::{Database, DbResult};
+use crate::kinds::vulns::{Advisory, Severity, cited_cves};
 
 /// Article tel que lu dans un flux, avant enregistrement.
 #[derive(Debug, Clone, Default)]
@@ -16,9 +17,11 @@ pub struct NewArticle {
     pub published_at: Option<i64>,
     /// Contenu HTML du flux, gardé brut : jamais affiché sans nettoyage.
     pub content: Option<String>,
+    /// Sévérité et scores donnés par une base de vulnérabilités.
+    pub advisory: Option<Advisory>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Article {
     pub id: i64,
@@ -34,6 +37,13 @@ pub struct Article {
     pub is_kept: bool,
     /// Date de classement : avec `id`, sert de curseur pour la page suivante.
     pub sort_at: i64,
+    pub severity: Option<Severity>,
+    /// Score CVSS, de 0 à 10.
+    pub cvss: Option<f64>,
+    /// Probabilité d'exploitation (EPSS), de 0 à 1.
+    pub epss: Option<f64>,
+    /// L'article cite une faille du catalogue KEV.
+    pub exploited: bool,
     /// Mots-clés suivis trouvés dans l'article (rempli par la commande).
     pub watched: Vec<String>,
     /// Mot-clé masqué trouvé : l'article est replié (rempli par la commande).
@@ -61,6 +71,8 @@ pub struct ArticleQuery {
     pub search: Option<String>,
     /// Articles classés à partir de cette date (secondes Unix).
     pub since: Option<i64>,
+    /// Seulement les articles qui citent une faille exploitée.
+    pub exploited_only: bool,
     /// Articles strictement après ce curseur `(sort_at, id)` dans l'ordre de la liste.
     pub before: Option<(i64, i64)>,
     pub limit: u32,
@@ -75,6 +87,8 @@ pub struct ArticleFilter<'a> {
     pub search: Option<&'a str>,
     /// Articles classés à partir de cette date (secondes Unix).
     pub since: Option<i64>,
+    /// Seulement les articles qui citent une faille exploitée.
+    pub exploited_only: bool,
 }
 
 impl ArticleFilter<'_> {
@@ -84,6 +98,7 @@ impl ArticleFilter<'_> {
             scope,
             search: None,
             since: None,
+            exploited_only: false,
         }
     }
 }
@@ -117,6 +132,12 @@ impl FilterSql {
         if let Some(since) = filter.since {
             sql.conditions.push("sort_at >= :since");
             sql.params.push((":since", Box::new(since)));
+        }
+        if filter.exploited_only {
+            sql.conditions.push(
+                "id IN (SELECT article_id FROM article_cves
+                        WHERE cve IN (SELECT cve FROM exploited_cves))",
+            );
         }
         if let Some(search) = filter.search.filter(|s| !s.trim().is_empty()) {
             let fts = fts_query(search)?;
@@ -211,7 +232,7 @@ pub(super) fn sort_at(published_at: Option<i64>, received_at: i64) -> i64 {
 }
 
 /// Longueur de contenu indexée pour la recherche.
-const MAX_INDEXED_CHARS: usize = 50_000;
+pub(super) const MAX_INDEXED_CHARS: usize = 50_000;
 
 /// Texte de recherche du contenu de chaque article, dans l'ordre : texte brut
 /// seulement (le HTML est retiré).
@@ -228,7 +249,10 @@ pub fn index_texts(articles: &[NewArticle]) -> Vec<String> {
         .collect()
 }
 
-const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept, sort_at";
+const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept, sort_at,
+     severity, cvss, epss,
+     EXISTS (SELECT 1 FROM article_cves c JOIN exploited_cves e ON e.cve = c.cve
+             WHERE c.article_id = articles.id)";
 
 fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
     Ok(Article {
@@ -244,6 +268,12 @@ fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
         is_read: row.get(9)?,
         is_kept: row.get(10)?,
         sort_at: row.get(11)?,
+        severity: row
+            .get::<_, Option<String>>(12)?
+            .and_then(|s| Severity::parse(&s)),
+        cvss: row.get(13)?,
+        epss: row.get(14)?,
+        exploited: row.get(15)?,
         watched: Vec::new(),
         muted_by: None,
     })
@@ -286,8 +316,8 @@ impl Database {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO articles
                     (source_id, dedup_key, guid, url, title, summary, author,
-                     published_at, received_at, sort_at, content)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+                     published_at, received_at, sort_at, content, severity, cvss, epss)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
                  WHERE NOT EXISTS (
                      SELECT 1 FROM purged_articles WHERE source_id = ?1 AND dedup_key = ?2
                  )
@@ -295,6 +325,15 @@ impl Database {
             )?;
             let mut fts = tx.prepare_cached(
                 "INSERT INTO articles_fts (rowid, title, summary, body) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            let mut cite = tx.prepare_cached(
+                "INSERT OR IGNORE INTO article_cves (article_id, cve) VALUES (?1, ?2)",
+            )?;
+            // Les scores arrivent ou changent après la publication.
+            let mut rescore = tx.prepare_cached(
+                "UPDATE articles SET severity = ?3, cvss = ?4, epss = ?5
+                 WHERE source_id = ?1 AND dedup_key = ?2
+                   AND (severity IS NOT ?3 OR cvss IS NOT ?4 OR epss IS NOT ?5)",
             )?;
             for (position, article) in articles.iter().enumerate() {
                 if report.inserted >= max_new {
@@ -305,6 +344,8 @@ impl Database {
                     report.without_identity += 1;
                     continue;
                 };
+                let advisory = article.advisory.unwrap_or_default();
+                let severity = advisory.severity.map(Severity::as_str);
                 let written = stmt.execute(params![
                     source_id,
                     key,
@@ -317,17 +358,30 @@ impl Database {
                     received_at,
                     sort_at(article.published_at, received_at),
                     article.content,
+                    severity,
+                    advisory.cvss,
+                    advisory.epss,
                 ])?;
                 if written == 0 {
                     report.already_known += 1;
+                    if article.advisory.is_some() {
+                        rescore.execute(params![
+                            source_id,
+                            key,
+                            severity,
+                            advisory.cvss,
+                            advisory.epss
+                        ])?;
+                    }
                 } else {
                     report.inserted += 1;
-                    fts.execute(params![
-                        tx.last_insert_rowid(),
-                        article.title,
-                        article.summary.as_deref().unwrap_or(""),
-                        index_texts.get(position).map_or("", String::as_str)
-                    ])?;
+                    let id = tx.last_insert_rowid();
+                    let summary = article.summary.as_deref().unwrap_or("");
+                    let body = index_texts.get(position).map_or("", String::as_str);
+                    fts.execute(params![id, article.title, summary, body])?;
+                    for cve in cited_cves(&[&article.title, summary, body]) {
+                        cite.execute(params![id, cve])?;
+                    }
                 }
             }
         }
@@ -355,6 +409,7 @@ impl Database {
             scope: query.scope,
             search: query.search.as_deref(),
             since: query.since,
+            exploited_only: query.exploited_only,
         };
         let Some(mut sql) = FilterSql::new(&filter) else {
             return Ok(Vec::new());

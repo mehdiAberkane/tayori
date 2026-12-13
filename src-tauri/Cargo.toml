@@ -36,6 +36,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-autostart = "2"
 unicode-normalization = "0.1.26"
 keyring = "4.2.0"
+jiff = { version = "1.1", default-features = false, features = ["std"] }
 
 [profile.release]
 codegen-units = 1

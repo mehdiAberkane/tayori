@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Article } from "../services/articles";
 import { formatRelative } from "../utils/format";
+import { VulnBadges } from "./VulnBadges";
 
 /** Hauteur fixe d'une ligne : la liste n'affiche que les lignes visibles. */
 export const ROW_HEIGHT = 88;
@@ -195,6 +196,7 @@ export function ArticleList({
                     >
                       {article.title || "(sans titre)"}
                     </p>
+                    <VulnBadges article={article} />
                     {article.isKept && (
                       <span className="shrink-0 text-xs text-amber-500" aria-label="à lire plus tard">
                         ★

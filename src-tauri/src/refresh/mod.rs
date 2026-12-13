@@ -13,13 +13,16 @@ pub mod schedule;
 pub mod scheduler;
 
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use futures_util::stream::{self, StreamExt};
 use serde::Serialize;
 use url::Url;
 
 use crate::db::{Database, index_texts};
+use crate::feeds::MAX_FEED_BYTES;
 use crate::kinds::SourceKind;
+use crate::kinds::vulns::{KEV_URL, VulnFeed, exploited_cves};
 use crate::net::{Conditional, FeedFetch, Fetched, NetError, Validators};
 
 /// Nombre de sources actualisées en même temps.
@@ -124,10 +127,11 @@ async fn refresh_inner<F: FeedFetch>(
         SourceOutcome::Failed { error }
     };
 
-    let kind = match SourceKind::from_db(&state.kind, state.link_selector.as_deref()) {
-        Ok(kind) => kind,
-        Err(e) => return fail(e, None),
-    };
+    let kind =
+        match SourceKind::from_db(&state.kind, state.link_selector.as_deref(), &state.feed_url) {
+            Ok(kind) => kind,
+            Err(e) => return fail(e, None),
+        };
     let Ok(url) = Url::parse(&state.feed_url) else {
         return fail("adresse du flux invalide".to_owned(), None);
     };
@@ -135,6 +139,10 @@ async fn refresh_inner<F: FeedFetch>(
         etag: state.etag,
         last_modified: state.last_modified,
     };
+    let url = kind.request_url(&url, now);
+    if let SourceKind::Vuln(VulnFeed::Nvd { .. }) = kind {
+        wait_for_nvd().await;
+    }
     let response = fetcher
         .fetch_conditional(&url, kind.max_bytes(), &validators)
         .await;
@@ -157,7 +165,7 @@ async fn refresh_inner<F: FeedFetch>(
                 ..
             } = fetched;
             let parsed = tokio::task::spawn_blocking(move || {
-                let articles = kind.articles(&body, &url)?;
+                let articles = kind.articles(&body, &url, now)?;
                 let texts = index_texts(&articles);
                 Ok::<_, String>((articles, texts))
             })
@@ -214,6 +222,67 @@ async fn refresh_inner<F: FeedFetch>(
     }
 }
 
+/// La NVD accepte 5 requêtes par 30 secondes et conseille d'en espacer deux de 6
+/// secondes : celles de plusieurs mots-clés attendent leur tour.
+const NVD_SPACING: Duration = Duration::from_secs(6);
+static LAST_NVD: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+
+async fn wait_for_nvd() {
+    let mut last = LAST_NVD.lock().await;
+    if let Some(at) = *last {
+        tokio::time::sleep(NVD_SPACING.saturating_sub(at.elapsed())).await;
+    }
+    *last = Some(Instant::now());
+}
+
+/// Temps entre deux passages sur le catalogue des failles exploitées.
+pub const EXPLOITED_EVERY_SECS: i64 = 6 * 3600;
+/// Après un échec, on réessaie plus tôt.
+const EXPLOITED_RETRY_SECS: i64 = 30 * 60;
+
+/// Tient à jour la liste des failles exploitées (catalogue KEV), si une source
+/// suivie parle de vulnérabilités. Un échec laisse la liste connue en place.
+pub async fn refresh_exploited<F: FeedFetch>(fetcher: &F, db: &Mutex<Database>, now: i64) {
+    let state = {
+        let db = lock(db);
+        if !db.follows_vulnerabilities().unwrap_or(false) {
+            return;
+        }
+        db.exploited_state().unwrap_or_default()
+    };
+    // Une horloge qui recule ne bloque rien.
+    if state
+        .checked_at
+        .is_some_and(|at| at <= now && now - at < EXPLOITED_EVERY_SECS)
+    {
+        return;
+    }
+    let Ok(url) = Url::parse(KEV_URL) else { return };
+    let validators = Validators {
+        etag: state.etag,
+        last_modified: state.last_modified,
+    };
+    let response = fetcher
+        .fetch_conditional(&url, MAX_FEED_BYTES, &validators)
+        .await;
+    let updated = match response {
+        Ok(Conditional::NotModified) => true,
+        Ok(Conditional::Modified(fetched)) => exploited_cves(&fetched.body).is_ok_and(|cves| {
+            let v = &fetched.validators;
+            lock(db)
+                .replace_exploited(&cves, v.etag.as_deref(), v.last_modified.as_deref())
+                .is_ok()
+        }),
+        Err(_) => false,
+    };
+    let checked_at = if updated {
+        now
+    } else {
+        now - EXPLOITED_EVERY_SECS + EXPLOITED_RETRY_SECS
+    };
+    let _ = lock(db).set_exploited_checked(checked_at);
+}
+
 /// Actualise les sources données, `MAX_PARALLEL_SOURCES` à la fois.
 pub async fn refresh_sources<F: FeedFetch>(
     fetcher: &F,
@@ -221,6 +290,7 @@ pub async fn refresh_sources<F: FeedFetch>(
     source_ids: Vec<i64>,
     now: i64,
 ) -> RefreshReport {
+    refresh_exploited(fetcher, db, now).await;
     let reports: Vec<SourceReport> = stream::iter(source_ids)
         .map(|id| refresh_source(fetcher, db, id, now))
         .buffer_unordered(MAX_PARALLEL_SOURCES)

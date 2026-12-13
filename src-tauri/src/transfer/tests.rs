@@ -48,6 +48,7 @@ fn article(guid: &str) -> NewArticle {
         author: None,
         published_at: Some(NOW - 100),
         content: Some("<p>contenu</p>".to_owned()),
+        advisory: None,
     }
 }
 
@@ -556,4 +557,32 @@ fn une_sauvegarde_d_avant_le_user_agent_generique_reste_lisible() {
     let parsed = parse_backup(&serde_json::to_vec(&json).unwrap()).unwrap();
     assert!(!parsed.settings.generic_user_agent);
     assert_eq!(parsed.settings.keep_read_days, 7);
+}
+
+#[test]
+fn une_base_de_vulnerabilites_passe_par_la_sauvegarde_mais_pas_par_l_opml() {
+    let provider = crate::kinds::vulns::Provider::Kev;
+    let (feed_url, title, _) = provider.source().unwrap();
+    let db = Database::open_in_memory().unwrap();
+    db.insert_source(
+        &NewSource {
+            feed_url: feed_url.clone(),
+            site_url: None,
+            title,
+            category_id: None,
+            link_selector: None,
+        },
+        NOW,
+    )
+    .unwrap();
+    assert!(!export_opml(&db).unwrap().contains("cisa.gov"));
+
+    let backup = serde_json::to_vec(&build_backup(&db, NOW).unwrap()).unwrap();
+    let mut restored = Database::open_in_memory().unwrap();
+    apply_restore(&mut restored, &parse_backup(&backup).unwrap(), NOW).unwrap();
+    let sources = restored.list_sources().unwrap();
+    assert_eq!(
+        (sources[0].kind.as_str(), &sources[0].feed_url),
+        ("vuln", &feed_url)
+    );
 }

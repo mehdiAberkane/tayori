@@ -14,8 +14,8 @@ export interface Source {
   refreshIntervalMinutes: number | null;
   /** Échecs d'affilée ; remis à zéro au premier succès. */
   consecutiveFailures: number;
-  /** « feed » : flux ; « page » : page web suivie (feedUrl est alors la page). */
-  kind: "feed" | "page";
+  /** « feed » : flux ; « page » : page web suivie (feedUrl est alors la page) ; « vuln » : base de vulnérabilités. */
+  kind: "feed" | "page" | "vuln";
   /** Sélecteur CSS des liens d'articles d'une page suivie. */
   linkSelector: string | null;
   /** Les nouveaux articles de la source sont notifiés. */

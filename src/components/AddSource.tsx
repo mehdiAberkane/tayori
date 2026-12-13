@@ -11,6 +11,8 @@ import {
 } from "../services/sources";
 import { formatDate, hostOf, INSECURE_NOTE, isInsecure } from "../utils/format";
 import type { Category } from "../services/categories";
+import { addVulnSource } from "../services/vulns";
+import { AddVulnSource } from "./AddVulnSource";
 
 interface Props {
   onAdded: (source: Source) => void;
@@ -18,7 +20,7 @@ interface Props {
   categories?: Category[];
 }
 
-type Mode = "feed" | "page";
+type Mode = "feed" | "page" | "vuln";
 
 type State =
   | { kind: "idle" }
@@ -36,8 +38,8 @@ const addButton =
 
 /**
  * « Ajouter une source » : un flux (adresse d'un site, d'un flux ou d'une
- * chaîne YouTube), ou une page web suivie avec un sélecteur CSS. Aperçu, puis
- * ajout.
+ * chaîne YouTube), une page web suivie avec un sélecteur CSS, ou une base de
+ * vulnérabilités. Aperçu puis ajout, sauf pour une base : il n'y a qu'à choisir.
  */
 export function AddSource({ onAdded, categories = [] }: Props) {
   const [mode, setMode] = useState<Mode>("feed");
@@ -120,6 +122,7 @@ export function AddSource({ onAdded, categories = [] }: Props) {
       <div className="flex gap-2" role="group" aria-label="Type de source">
         {tab("feed", "Flux, site ou chaîne YouTube")}
         {tab("page", "Page web suivie")}
+        {tab("vuln", "Vulnérabilités")}
       </div>
 
       {mode === "feed" ? (
@@ -151,6 +154,15 @@ export function AddSource({ onAdded, categories = [] }: Props) {
             Chaîne YouTube : collez l'adresse de la chaîne ou son @pseudo.
           </p>
         </>
+      ) : mode === "vuln" ? (
+        <AddVulnSource
+          busy={adding !== null}
+          onAdd={(provider) =>
+            void finish(provider.kind, () => addVulnSource(provider, categoryId))
+          }
+          inputClass={inputClass}
+          buttonClass={primaryButton}
+        />
       ) : (
         <form onSubmit={previewWatchedPage} className="space-y-2">
           <label className="block text-sm">

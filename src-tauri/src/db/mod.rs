@@ -13,6 +13,7 @@ mod retention;
 mod settings;
 mod sources;
 mod transfer;
+mod vulns;
 
 use std::fmt;
 use std::path::Path;
@@ -29,6 +30,7 @@ pub use retention::{MAX_ARTICLES_PER_SOURCE, MAX_PURGED_PER_SOURCE, PurgeLimits}
 pub use settings::{AiProvider, AiSettings, ScheduleState, Settings};
 pub use sources::{FetchState, NewSource, Source};
 pub use transfer::SavedArticle;
+pub use vulns::ExploitedState;
 
 /// Nom du fichier de la base dans le dossier de données de l'application.
 pub const DB_FILE_NAME: &str = "tayori.db";
@@ -124,7 +126,9 @@ impl Database {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
-        Ok(Self { conn })
+        let mut db = Self { conn };
+        db.index_old_cves()?;
+        Ok(db)
     }
 
     /// Numéro de version du schéma de la base ouverte.

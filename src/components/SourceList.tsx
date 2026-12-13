@@ -178,6 +178,7 @@ export function SourceList({
                   </p>
                   <p className="truncate text-xs text-zinc-500">
                     {source.kind === "page" && "Page suivie · "}
+                    {source.kind === "vuln" && "Vulnérabilités · "}
                     {isInsecure(source.feedUrl) && (
                       <span className="text-amber-600 dark:text-amber-400" title={INSECURE_NOTE}>
                         HTTP ·{" "}

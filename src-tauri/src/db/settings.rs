@@ -3,6 +3,9 @@
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use crate::kinds::SourceKind;
+use crate::refresh::schedule::MIN_INTERVAL_MINUTES;
+
 use super::{Database, DbResult};
 
 /// Réglages de l'application, avec leurs valeurs par défaut.
@@ -82,8 +85,8 @@ pub struct ScheduleState {
     pub interval_minutes: Option<u32>,
     pub consecutive_failures: u32,
     pub retry_after_until: Option<i64>,
-    /// Page web suivie : actualisée moins souvent qu'un flux.
-    pub is_page: bool,
+    /// Intervalle minimal de ce type de source, en minutes.
+    pub min_interval_minutes: u32,
 }
 
 fn to_u32(value: Option<i64>) -> Option<u32> {
@@ -91,7 +94,7 @@ fn to_u32(value: Option<i64>) -> Option<u32> {
 }
 
 impl Database {
-    fn setting(&self, key: &str) -> DbResult<Option<String>> {
+    pub(super) fn setting(&self, key: &str) -> DbResult<Option<String>> {
         Ok(self
             .conn
             .prepare_cached("SELECT value FROM settings WHERE key = ?1")?
@@ -99,7 +102,7 @@ impl Database {
             .optional()?)
     }
 
-    fn set_setting(&self, key: &str, value: &str) -> DbResult<()> {
+    pub(super) fn set_setting(&self, key: &str, value: &str) -> DbResult<()> {
         self.conn
             .prepare_cached(
                 "INSERT INTO settings (key, value) VALUES (?1, ?2)
@@ -191,17 +194,23 @@ impl Database {
     pub fn schedule_states(&self) -> DbResult<Vec<ScheduleState>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, last_fetched_at, refresh_interval_minutes, consecutive_failures,
-                    retry_after_until, kind = 'page'
+                    retry_after_until, kind, link_selector, feed_url
              FROM sources ORDER BY id",
         )?;
         let rows = stmt.query_map([], |row| {
+            let kind = SourceKind::from_db(
+                &row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?.as_deref(),
+                &row.get::<_, String>(7)?,
+            );
             Ok(ScheduleState {
                 source_id: row.get(0)?,
                 last_fetched_at: row.get(1)?,
                 interval_minutes: to_u32(row.get(2)?),
                 consecutive_failures: to_u32(row.get(3)?).unwrap_or(0),
                 retry_after_until: row.get(4)?,
-                is_page: row.get(5)?,
+                min_interval_minutes: kind
+                    .map_or(MIN_INTERVAL_MINUTES, |k| k.min_interval_minutes()),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
