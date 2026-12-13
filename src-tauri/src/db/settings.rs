@@ -1,7 +1,7 @@
 //! Réglages et état de planification des sources.
 
 use rusqlite::{OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Database, DbResult};
 
@@ -31,6 +31,43 @@ impl Default for Settings {
     }
 }
 
+/// Qui écrit les résumés d'articles.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiProvider {
+    /// Par défaut : rien n'est envoyé à un modèle.
+    #[default]
+    Off,
+    /// Modèle local : l'article ne quitte pas ce PC.
+    Ollama,
+    /// API Claude : le texte de l'article part chez Anthropic.
+    Claude,
+}
+
+/// Réglages des résumés. Propres à ce PC, donc absents de la sauvegarde.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiSettings {
+    pub provider: AiProvider,
+    pub ollama_model: String,
+    /// Une clé est rangée dans le coffre du système (la clé n'est jamais ici).
+    pub has_claude_key: bool,
+}
+
+impl AiSettings {
+    /// Le modèle à utiliser, s'il est prêt à servir.
+    pub fn ready(&self) -> Option<AiProvider> {
+        match self.provider {
+            AiProvider::Ollama if !self.ollama_model.is_empty() => Some(AiProvider::Ollama),
+            AiProvider::Claude if self.has_claude_key => Some(AiProvider::Claude),
+            _ => None,
+        }
+    }
+}
+
+const KEY_AI_PROVIDER: &str = "ai_provider";
+const KEY_OLLAMA_MODEL: &str = "ollama_model";
+const KEY_HAS_CLAUDE_KEY: &str = "has_claude_key";
 const KEY_INTERVAL: &str = "refresh_interval_minutes";
 const KEY_KEEP_READ: &str = "keep_read_days";
 const KEY_LOAD_IMAGES: &str = "load_images";
@@ -111,6 +148,34 @@ impl Database {
             },
         )?;
         Ok(())
+    }
+
+    pub fn ai_settings(&self) -> DbResult<AiSettings> {
+        let provider = match self.setting(KEY_AI_PROVIDER)?.as_deref() {
+            Some("ollama") => AiProvider::Ollama,
+            Some("claude") => AiProvider::Claude,
+            _ => AiProvider::Off,
+        };
+        Ok(AiSettings {
+            provider,
+            ollama_model: self.setting(KEY_OLLAMA_MODEL)?.unwrap_or_default(),
+            has_claude_key: self.setting(KEY_HAS_CLAUDE_KEY)?.as_deref() == Some("1"),
+        })
+    }
+
+    pub fn save_ai_settings(&self, provider: AiProvider, ollama_model: &str) -> DbResult<()> {
+        let provider = match provider {
+            AiProvider::Off => "off",
+            AiProvider::Ollama => "ollama",
+            AiProvider::Claude => "claude",
+        };
+        self.set_setting(KEY_AI_PROVIDER, provider)?;
+        self.set_setting(KEY_OLLAMA_MODEL, ollama_model)
+    }
+
+    /// Note qu'une clé Claude est, ou n'est plus, dans le coffre du système.
+    pub fn set_has_claude_key(&self, present: bool) -> DbResult<()> {
+        self.set_setting(KEY_HAS_CLAUDE_KEY, if present { "1" } else { "0" })
     }
 
     /// Intervalle propre à une source (`None` : celui des réglages).

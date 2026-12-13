@@ -47,6 +47,13 @@ fn main() {
         "set_category_notify",
         "get_autostart",
         "set_autostart",
+        "get_ai_settings",
+        "update_ai_settings",
+        "list_ollama_models",
+        "set_claude_key",
+        "delete_claude_key",
+        "summarize_article",
+        "cancel_summary",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

@@ -1346,3 +1346,38 @@ fn le_fichier_retrecit_apres_un_nettoyage_meme_pour_une_ancienne_base() {
     assert!(after < full / 4, "{full} puis {after} octets");
     assert_eq!(after, db.size_bytes().unwrap());
 }
+
+#[test]
+fn les_reglages_de_resume_sont_gardes_hors_de_la_sauvegarde() {
+    let db = Database::open_in_memory().unwrap();
+    let defaults = db.ai_settings().unwrap();
+    assert_eq!(defaults, AiSettings::default());
+    assert_eq!(defaults.ready(), None);
+
+    db.save_ai_settings(AiProvider::Ollama, "").unwrap();
+    assert_eq!(db.ai_settings().unwrap().ready(), None);
+    db.save_ai_settings(AiProvider::Ollama, "mistral-secret")
+        .unwrap();
+    assert_eq!(db.ai_settings().unwrap().ready(), Some(AiProvider::Ollama));
+
+    db.save_ai_settings(AiProvider::Claude, "mistral-secret")
+        .unwrap();
+    assert_eq!(db.ai_settings().unwrap().ready(), None);
+    db.set_has_claude_key(true).unwrap();
+    let saved = db.ai_settings().unwrap();
+    assert_eq!(saved.ready(), Some(AiProvider::Claude));
+    assert_eq!(saved.ollama_model, "mistral-secret");
+
+    let backup = crate::transfer::build_backup(&db, NOW).unwrap();
+    let backup = serde_json::to_string(&backup).unwrap();
+    for private in ["mistral-secret", "ai_provider", "claude"] {
+        assert!(!backup.contains(private), "{private}");
+    }
+
+    db.set_has_claude_key(false).unwrap();
+    assert_eq!(db.ai_settings().unwrap().ready(), None);
+
+    db.save_ai_settings(AiProvider::Off, "mistral-secret")
+        .unwrap();
+    assert_eq!(db.ai_settings().unwrap().ready(), None);
+}

@@ -363,6 +363,12 @@
           "markdownDescription": "Enables the cancel_pending command without any pre-configured scope."
         },
         {
+          "description": "Enables the cancel_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-summary",
+          "markdownDescription": "Enables the cancel_summary command without any pre-configured scope."
+        },
+        {
           "description": "Enables the check_update command without any pre-configured scope.",
           "type": "string",
           "const": "allow-check-update",
@@ -393,6 +399,12 @@
           "markdownDescription": "Enables the delete_category command without any pre-configured scope."
         },
         {
+          "description": "Enables the delete_claude_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-claude-key",
+          "markdownDescription": "Enables the delete_claude_key command without any pre-configured scope."
+        },
+        {
           "description": "Enables the delete_keyword command without any pre-configured scope.",
           "type": "string",
           "const": "allow-delete-keyword",
@@ -421,6 +433,12 @@
           "type": "string",
           "const": "allow-export-opml",
           "markdownDescription": "Enables the export_opml command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_ai_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-ai-settings",
+          "markdownDescription": "Enables the get_ai_settings command without any pre-configured scope."
         },
         {
           "description": "Enables the get_app_info command without any pre-configured scope.",
@@ -469,6 +487,12 @@
           "type": "string",
           "const": "allow-list-keywords",
           "markdownDescription": "Enables the list_keywords command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_ollama_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-ollama-models",
+          "markdownDescription": "Enables the list_ollama_models command without any pre-configured scope."
         },
         {
           "description": "Enables the list_sources command without any pre-configured scope.",
@@ -579,6 +603,12 @@
           "markdownDescription": "Enables the set_category_notify command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_claude_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-claude-key",
+          "markdownDescription": "Enables the set_claude_key command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_online command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-online",
@@ -603,10 +633,22 @@
           "markdownDescription": "Enables the set_source_notify command without any pre-configured scope."
         },
         {
+          "description": "Enables the summarize_article command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-summarize-article",
+          "markdownDescription": "Enables the summarize_article command without any pre-configured scope."
+        },
+        {
           "description": "Enables the unread_counts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-unread-counts",
           "markdownDescription": "Enables the unread_counts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_ai_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-ai-settings",
+          "markdownDescription": "Enables the update_ai_settings command without any pre-configured scope."
         },
         {
           "description": "Enables the update_settings command without any pre-configured scope.",
@@ -631,6 +673,12 @@
           "type": "string",
           "const": "deny-cancel-pending",
           "markdownDescription": "Denies the cancel_pending command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-summary",
+          "markdownDescription": "Denies the cancel_summary command without any pre-configured scope."
         },
         {
           "description": "Denies the check_update command without any pre-configured scope.",
@@ -663,6 +711,12 @@
           "markdownDescription": "Denies the delete_category command without any pre-configured scope."
         },
         {
+          "description": "Denies the delete_claude_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-claude-key",
+          "markdownDescription": "Denies the delete_claude_key command without any pre-configured scope."
+        },
+        {
           "description": "Denies the delete_keyword command without any pre-configured scope.",
           "type": "string",
           "const": "deny-delete-keyword",
@@ -691,6 +745,12 @@
           "type": "string",
           "const": "deny-export-opml",
           "markdownDescription": "Denies the export_opml command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_ai_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-ai-settings",
+          "markdownDescription": "Denies the get_ai_settings command without any pre-configured scope."
         },
         {
           "description": "Denies the get_app_info command without any pre-configured scope.",
@@ -739,6 +799,12 @@
           "type": "string",
           "const": "deny-list-keywords",
           "markdownDescription": "Denies the list_keywords command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_ollama_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-ollama-models",
+          "markdownDescription": "Denies the list_ollama_models command without any pre-configured scope."
         },
         {
           "description": "Denies the list_sources command without any pre-configured scope.",
@@ -849,6 +915,12 @@
           "markdownDescription": "Denies the set_category_notify command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_claude_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-claude-key",
+          "markdownDescription": "Denies the set_claude_key command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_online command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-online",
@@ -873,10 +945,22 @@
           "markdownDescription": "Denies the set_source_notify command without any pre-configured scope."
         },
         {
+          "description": "Denies the summarize_article command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-summarize-article",
+          "markdownDescription": "Denies the summarize_article command without any pre-configured scope."
+        },
+        {
           "description": "Denies the unread_counts command without any pre-configured scope.",
           "type": "string",
           "const": "deny-unread-counts",
           "markdownDescription": "Denies the unread_counts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_ai_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-ai-settings",
+          "markdownDescription": "Denies the update_ai_settings command without any pre-configured scope."
         },
         {
           "description": "Denies the update_settings command without any pre-configured scope.",

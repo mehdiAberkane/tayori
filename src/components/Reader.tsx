@@ -14,6 +14,7 @@ import {
 } from "../services/reader";
 import { errorMessage } from "../services/sources";
 import { formatRelative } from "../utils/format";
+import { ArticleSummary } from "./ArticleSummary";
 
 /**
  * Balises que la fenêtre accepte de construire : la même liste blanche que
@@ -280,6 +281,9 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
           >
             Charger les images
           </button>
+        )}
+        {view.summarizer && (
+          <ArticleSummary key={article.id} articleId={article.id} provider={view.summarizer} />
         )}
         {error && (
           <p role="alert" className="text-xs text-red-600 dark:text-red-400">

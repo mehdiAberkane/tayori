@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Article } from "./articles";
+import type { AiProvider } from "./summary";
 
 /** Nœud du contenu nettoyé côté Rust (liste blanche). */
 export type ReaderNode =
@@ -13,6 +14,8 @@ export interface ArticleView {
   content: ReaderNode[];
   /** Réglage général : charger les images sans le demander. */
   loadImages: boolean;
+  /** Modèle prêt à résumer l'article ; `null` : pas de bouton « Résumer ». */
+  summarizer: AiProvider | null;
 }
 
 /** Article pour le lecteur ; il est marqué lu. */

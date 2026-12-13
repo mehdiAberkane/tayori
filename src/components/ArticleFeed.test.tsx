@@ -45,7 +45,7 @@ function routes(articles: Article[]) {
     if (cmd === "read_article") {
       const id = (args as { id: number }).id;
       const a = articles.find((x) => x.id === id)!;
-      return { article: { ...a, isRead: true }, content: [], loadImages: true };
+      return { article: { ...a, isRead: true }, content: [], loadImages: true, summarizer: null };
     }
     if (cmd === "mark_all_read") return articles.length;
     if (cmd === "set_article_kept") return true;

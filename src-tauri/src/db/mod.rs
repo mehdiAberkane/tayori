@@ -26,7 +26,7 @@ pub use articles::{
 pub use categories::Category;
 pub use migrations::SCHEMA_VERSION;
 pub use retention::{MAX_ARTICLES_PER_SOURCE, MAX_PURGED_PER_SOURCE, PurgeLimits};
-pub use settings::{ScheduleState, Settings};
+pub use settings::{AiProvider, AiSettings, ScheduleState, Settings};
 pub use sources::{FetchState, NewSource, Source};
 pub use transfer::SavedArticle;
 
