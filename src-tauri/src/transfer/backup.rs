@@ -1,0 +1,227 @@
+//! Fichier de sauvegarde complète : format, écriture, lecture.
+
+use serde::{Deserialize, Serialize};
+
+use crate::alerts::keywords::KeywordMode;
+use crate::db::Database;
+
+/// Taille maximale d'un fichier de sauvegarde.
+pub const MAX_BACKUP_BYTES: usize = 50 * 1024 * 1024;
+pub const BACKUP_FORMAT: &str = "tayori-backup";
+/// Version 2 : sources de type page suivie (`linkSelector`).
+pub const BACKUP_VERSION: u32 = 2;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupCategory {
+    pub name: String,
+    pub color: Option<String>,
+    #[serde(default)]
+    pub notify: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSource {
+    pub feed_url: String,
+    pub site_url: Option<String>,
+    pub title: String,
+    pub category: Option<String>,
+    pub refresh_interval_minutes: Option<u32>,
+    /// Sélecteur des liens d'articles d'une page suivie (version 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_selector: Option<String>,
+    #[serde(default)]
+    pub notify: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupKeyword {
+    pub word: String,
+    pub mode: KeywordMode,
+    pub whole_word: bool,
+    pub notify: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupArticle {
+    pub feed_url: String,
+    pub guid: Option<String>,
+    pub url: Option<String>,
+    pub title: String,
+    pub summary: Option<String>,
+    pub published_at: Option<i64>,
+    pub received_at: i64,
+    pub read: bool,
+    pub kept: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSettings {
+    pub refresh_interval_minutes: u32,
+    pub keep_read_days: u32,
+    pub load_images: bool,
+    /// Absent des sauvegardes plus anciennes.
+    #[serde(default)]
+    pub generic_user_agent: bool,
+}
+
+/// Fichier de sauvegarde (JSON).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Backup {
+    pub format: String,
+    pub version: u32,
+    pub exported_at: i64,
+    pub settings: BackupSettings,
+    pub categories: Vec<BackupCategory>,
+    pub sources: Vec<BackupSource>,
+    /// Articles lus ou gardés : leur état, et de quoi recréer les gardés.
+    pub articles: Vec<BackupArticle>,
+    /// Mots-clés suivis ou masqués (absents des sauvegardes plus anciennes).
+    #[serde(default)]
+    pub keywords: Vec<BackupKeyword>,
+    /// Produits surveillés et dépendances des projets (idem).
+    #[serde(default)]
+    pub products: Vec<String>,
+    #[serde(default)]
+    pub projects: Vec<BackupProject>,
+    #[serde(default = "default_true")]
+    pub products_notify: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupProject {
+    pub name: String,
+    pub imported_at: i64,
+    pub packages: Vec<BackupPackage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupPackage {
+    pub ecosystem: String,
+    pub name: String,
+    pub version: String,
+}
+
+/// Construit la sauvegarde complète.
+pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
+    let e = |e: crate::db::DbError| e.to_string();
+    let settings = db.settings().map_err(e)?;
+    let categories = db.list_categories().map_err(e)?;
+    let name_of = |id: Option<i64>| {
+        id.and_then(|id| categories.iter().find(|c| c.id == id))
+            .map(|c| c.name.clone())
+    };
+    let sources = db
+        .list_sources()
+        .map_err(e)?
+        .into_iter()
+        .map(|s| BackupSource {
+            category: name_of(s.category_id),
+            refresh_interval_minutes: s
+                .refresh_interval_minutes
+                .and_then(|m| u32::try_from(m).ok()),
+            feed_url: s.feed_url,
+            site_url: s.site_url,
+            title: s.title,
+            link_selector: s.link_selector,
+            notify: s.notify,
+        })
+        .collect();
+    let articles = db
+        .saved_articles()
+        .map_err(e)?
+        .into_iter()
+        .map(|a| BackupArticle {
+            feed_url: a.feed_url,
+            guid: a.guid,
+            url: a.url,
+            title: a.title,
+            summary: a.summary,
+            published_at: a.published_at,
+            received_at: a.received_at,
+            read: a.is_read,
+            kept: a.is_kept,
+        })
+        .collect();
+    let watchlist = db.watchlist().map_err(e)?;
+    let mut projects = Vec::new();
+    for p in watchlist.projects {
+        let packages = db.project_packages(p.id).map_err(e)?;
+        projects.push(BackupProject {
+            name: p.name,
+            imported_at: p.imported_at,
+            packages: packages
+                .into_iter()
+                .map(|p| BackupPackage {
+                    ecosystem: p.ecosystem,
+                    name: p.name,
+                    version: p.version,
+                })
+                .collect(),
+        });
+    }
+    Ok(Backup {
+        products: watchlist.products.into_iter().map(|p| p.label).collect(),
+        projects,
+        products_notify: watchlist.notify,
+        format: BACKUP_FORMAT.to_owned(),
+        version: BACKUP_VERSION,
+        exported_at: now,
+        settings: BackupSettings {
+            refresh_interval_minutes: settings.refresh_interval_minutes,
+            keep_read_days: settings.keep_read_days,
+            load_images: settings.load_images,
+            generic_user_agent: settings.generic_user_agent,
+        },
+        categories: categories
+            .into_iter()
+            .map(|c| BackupCategory {
+                name: c.name,
+                color: c.color,
+                notify: c.notify,
+            })
+            .collect(),
+        sources,
+        articles,
+        keywords: db
+            .list_keywords()
+            .map_err(e)?
+            .into_iter()
+            .map(|k| BackupKeyword {
+                word: k.word,
+                mode: k.mode,
+                whole_word: k.whole_word,
+                notify: k.notify,
+            })
+            .collect(),
+    })
+}
+
+/// Lit et vérifie un fichier de sauvegarde.
+pub fn parse_backup(bytes: &[u8]) -> Result<Backup, String> {
+    if bytes.len() > MAX_BACKUP_BYTES {
+        return Err("fichier de sauvegarde trop gros".to_owned());
+    }
+    let backup: Backup = serde_json::from_slice(bytes)
+        .map_err(|_| "ce fichier n'est pas une sauvegarde Tayori lisible".to_owned())?;
+    if backup.format != BACKUP_FORMAT {
+        return Err("ce fichier n'est pas une sauvegarde Tayori".to_owned());
+    }
+    if backup.version > BACKUP_VERSION {
+        return Err(
+            "sauvegarde faite par une version plus récente de Tayori : mettez l'application à jour"
+                .to_owned(),
+        );
+    }
+    Ok(backup)
+}

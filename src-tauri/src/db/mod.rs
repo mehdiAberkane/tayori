@@ -6,6 +6,7 @@
 //! coupée en pleine écriture.
 
 mod alerts;
+mod article_filter;
 mod articles;
 mod categories;
 mod migrations;
@@ -21,10 +22,8 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-pub use articles::{
-    Article, ArticleFilter, ArticleQuery, ArticleScope, InsertReport, NewArticle, UnreadCount,
-    UnreadCounts, fts_query, index_texts,
-};
+pub use article_filter::{ArticleFilter, ArticleQuery, ArticleScope, fts_query};
+pub use articles::{Article, InsertReport, NewArticle, UnreadCount, UnreadCounts, index_texts};
 pub use categories::Category;
 pub use migrations::SCHEMA_VERSION;
 pub use retention::{MAX_ARTICLES_PER_SOURCE, MAX_PURGED_PER_SOURCE, PurgeLimits};

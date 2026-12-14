@@ -1,7 +1,7 @@
 //! Fenêtre principale : elle n'affiche que l'application elle-même. Aucune page
 //! distante ne s'y charge, et aucune autre fenêtre ne peut être ouverte depuis
 //! la page ; les liens partent dans le navigateur du système
-//! (`commands::open_article_link`).
+//! (`commands::reader::open_article_link`).
 
 use tauri::webview::NewWindowResponse;
 use tauri::{App, Runtime, Url, WebviewWindow, WebviewWindowBuilder};

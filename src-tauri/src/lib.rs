@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use commands::{AppDb, AppNet, AppScheduler};
 use refresh::scheduler::{self, RefreshEvent, Scheduler};
 use serde::Serialize;
-use tauri::{Emitter, Manager, WindowEvent};
+use tauri::{Emitter, Manager, Runtime, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
 /// Informations affichées dans la fenêtre (nom, version).
@@ -43,6 +43,91 @@ fn get_app_info() -> AppInfo {
     app_info()
 }
 
+/// Toutes les commandes que la fenêtre peut appeler ; chacune est aussi déclarée
+/// dans `build.rs` et autorisée dans `capabilities/default.json`.
+macro_rules! app_handler {
+    () => {
+        tauri::generate_handler![
+            get_app_info,
+            commands::sources::discover_feeds,
+            commands::sources::preview_page,
+            commands::sources::add_source,
+            commands::sources::add_vuln_source,
+            commands::products::get_watchlist,
+            commands::products::add_product,
+            commands::products::delete_product,
+            commands::products::import_sbom,
+            commands::products::delete_project,
+            commands::products::set_products_notify,
+            commands::sources::list_sources,
+            commands::sources::rename_source,
+            commands::sources::delete_source,
+            commands::refresh::refresh_all_sources,
+            commands::refresh::refresh_source,
+            commands::articles::list_articles,
+            commands::articles::unread_counts,
+            commands::articles::set_article_read,
+            commands::articles::mark_all_read,
+            commands::reader::open_article,
+            commands::categories::list_categories,
+            commands::categories::create_category,
+            commands::categories::rename_category,
+            commands::categories::set_category_color,
+            commands::categories::delete_category,
+            commands::categories::set_source_category,
+            commands::settings::get_settings,
+            commands::settings::get_database_size,
+            commands::settings::update_settings,
+            commands::settings::set_source_interval,
+            commands::refresh::set_online,
+            commands::reader::read_article,
+            commands::reader::load_article_image,
+            commands::reader::open_article_link,
+            commands::articles::set_article_kept,
+            commands::transfer::pick_opml,
+            commands::transfer::confirm_opml_import,
+            commands::transfer::cancel_pending,
+            commands::transfer::export_opml,
+            commands::transfer::export_backup,
+            commands::transfer::pick_backup,
+            commands::transfer::confirm_restore,
+            commands::alerts::list_keywords,
+            commands::alerts::add_keyword,
+            commands::alerts::delete_keyword,
+            commands::alerts::set_source_notify,
+            commands::alerts::set_category_notify,
+            commands::alerts::get_autostart,
+            commands::alerts::set_autostart,
+            summary::commands::get_ai_settings,
+            summary::commands::update_ai_settings,
+            summary::commands::list_ollama_models,
+            summary::commands::set_claude_key,
+            summary::commands::delete_claude_key,
+            summary::commands::summarize_article,
+            summary::commands::cancel_summary,
+            update::check_update,
+            update::install_update,
+        ]
+    };
+}
+
+/// États partagés par les commandes.
+fn manage_states<R: Runtime>(
+    app: &impl Manager<R>,
+    database: db::Database,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let fetcher = net::Fetcher::new()?;
+    fetcher.set_generic_user_agent(database.settings()?.generic_user_agent);
+    app.manage(AppDb(Mutex::new(database)));
+    app.manage(AppNet(fetcher));
+    app.manage(AppScheduler(Arc::new(Scheduler::default())));
+    app.manage(reader::images::ArticleImages::default());
+    app.manage(commands::AppPending::default());
+    app.manage(update::AppUpdate::default());
+    app.manage(summary::Summarizer::new()?);
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         // Instance unique (en premier) : relancer Tayori ramène la fenêtre
@@ -58,7 +143,7 @@ pub fn run() {
             None,
         ))
         // Ouverture des liens depuis Rust seulement : aucune permission opener
-        // n'est donnée à la fenêtre (voir commands::open_article).
+        // n'est donnée à la fenêtre (voir commands::reader).
         .plugin(tauri_plugin_opener::init())
         // Fenêtres « Ouvrir » / « Enregistrer » ouvertes depuis Rust seulement :
         // aucune permission dialog ni fs n'est donnée à la fenêtre.
@@ -69,16 +154,7 @@ pub fn run() {
         .setup(|app| {
             let path = app.path().app_data_dir()?.join(db::DB_FILE_NAME);
             let database = db::Database::open(&path)?;
-            let fetcher = net::Fetcher::new()?;
-            fetcher.set_generic_user_agent(database.settings()?.generic_user_agent);
-            app.manage(AppDb(Mutex::new(database)));
-            app.manage(AppNet(fetcher.clone()));
-            let scheduler = Arc::new(Scheduler::default());
-            app.manage(AppScheduler(Arc::clone(&scheduler)));
-            app.manage(reader::images::ArticleImages::default());
-            app.manage(commands::AppPending::default());
-            app.manage(update::AppUpdate::default());
-            app.manage(summary::Summarizer::new()?);
+            manage_states(app, database)?;
 
             // Après les états ci-dessus : la page appelle les commandes dès son chargement.
             window::create(app)?;
@@ -88,6 +164,8 @@ pub fn run() {
             // intervalles. La fenêtre reçoit un événement « refresh » ; les
             // nouveaux articles d'un passage donnent au plus une notification.
             let handle = app.handle().clone();
+            let fetcher = app.state::<AppNet>().0.clone();
+            let scheduler = Arc::clone(&app.state::<AppScheduler>().0);
             let watcher = alerts::Watcher::default();
             tauri::async_runtime::spawn(async move {
                 let db = handle.state::<AppDb>();
@@ -120,70 +198,13 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            get_app_info,
-            commands::discover_feeds,
-            commands::preview_page,
-            commands::add_source,
-            commands::add_vuln_source,
-            commands::get_watchlist,
-            commands::add_product,
-            commands::delete_product,
-            commands::import_sbom,
-            commands::delete_project,
-            commands::set_products_notify,
-            commands::list_sources,
-            commands::rename_source,
-            commands::delete_source,
-            commands::refresh_all_sources,
-            commands::refresh_source,
-            commands::list_articles,
-            commands::unread_counts,
-            commands::set_article_read,
-            commands::mark_all_read,
-            commands::open_article,
-            commands::list_categories,
-            commands::create_category,
-            commands::rename_category,
-            commands::set_category_color,
-            commands::delete_category,
-            commands::set_source_category,
-            commands::get_settings,
-            commands::get_database_size,
-            commands::update_settings,
-            commands::set_source_interval,
-            commands::set_online,
-            commands::read_article,
-            commands::load_article_image,
-            commands::open_article_link,
-            commands::set_article_kept,
-            commands::pick_opml,
-            commands::confirm_opml_import,
-            commands::cancel_pending,
-            commands::export_opml,
-            commands::export_backup,
-            commands::pick_backup,
-            commands::confirm_restore,
-            commands::list_keywords,
-            commands::add_keyword,
-            commands::delete_keyword,
-            commands::set_source_notify,
-            commands::set_category_notify,
-            commands::get_autostart,
-            commands::set_autostart,
-            summary::commands::get_ai_settings,
-            summary::commands::update_ai_settings,
-            summary::commands::list_ollama_models,
-            summary::commands::set_claude_key,
-            summary::commands::delete_claude_key,
-            summary::commands::summarize_article,
-            summary::commands::cancel_summary,
-            update::check_update,
-            update::install_update,
-        ])
+        .invoke_handler(app_handler!())
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Tayori");
 }
+
+#[cfg(test)]
+mod ipc_tests;
 
 #[cfg(test)]
 mod tests {

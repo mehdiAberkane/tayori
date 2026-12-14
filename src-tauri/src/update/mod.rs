@@ -8,7 +8,7 @@
 
 use serde::Serialize;
 use std::sync::Mutex;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// Notes de version affichées, au plus.
@@ -56,8 +56,8 @@ fn slot<'a>(state: &'a State<'_, AppUpdate>) -> std::sync::MutexGuard<'a, Option
 
 /// Cherche une nouvelle version ; `None` si l'application est à jour.
 #[tauri::command]
-pub async fn check_update(
-    app: AppHandle,
+pub async fn check_update<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppUpdate>,
 ) -> Result<Option<UpdateInfo>, String> {
     let update = app
@@ -74,7 +74,10 @@ pub async fn check_update(
 /// Télécharge, vérifie la signature, installe la version trouvée puis relance
 /// l'application. Une signature fausse arrête tout avant l'installation.
 #[tauri::command]
-pub async fn install_update(app: AppHandle, state: State<'_, AppUpdate>) -> Result<(), String> {
+pub async fn install_update<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppUpdate>,
+) -> Result<(), String> {
     let Some(update) = slot(&state).take() else {
         return Err("aucune mise à jour en attente".to_owned());
     };
