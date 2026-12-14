@@ -3,6 +3,24 @@
 Chaque section `## vX.Y.Z` est reprise telle quelle par la publication et
 affichée dans Tayori, comme du texte, avant d'installer la mise à jour.
 
+## v0.2.0
+
+À savoir avant d'installer
+- La base est convertie au premier lancement : les versions précédentes ne
+  pourront plus l'ouvrir. Faites une sauvegarde avant (Réglages,
+  « Sauvegarder… »).
+
+Nouveautés
+- Résumé du jour : un texte court par catégorie sur vos non lus des dernières
+  24 heures, écrit à la demande par Ollama sur ce PC ou par Claude avec votre
+  clé. Avec Claude, le titre et le début des articles sont envoyés à Anthropic,
+  et le nombre de demandes payantes est annoncé avant le clic. Comme tout texte
+  écrit par un modèle, il peut se tromper : ouvrez l'article pour vérifier.
+- Agenda : les épisodes d'animes de la semaine, à votre heure, avec une
+  notification le jour des sorties que vous choisissez. Coupé par défaut ;
+  activé, il demande la semaine à AniList, qui voit votre adresse IP.
+- La sauvegarde garde aussi les rappels de l'agenda.
+
 ## v0.1.1
 
 À savoir avant d'installer
