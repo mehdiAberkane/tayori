@@ -205,6 +205,24 @@ pub(super) const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (day, category_id)
     ) WITHOUT ROWID;
     "#,
+    // Version 14 : agenda des sorties de la semaine, et séries à rappeler.
+    r#"
+    CREATE TABLE releases (
+        id        INTEGER PRIMARY KEY,
+        series_id INTEGER NOT NULL,
+        title     TEXT    NOT NULL,
+        alt_title TEXT,
+        episode   INTEGER,
+        episodes  INTEGER,
+        airs_at   INTEGER NOT NULL,
+        notified  INTEGER NOT NULL DEFAULT 0 CHECK (notified IN (0, 1))
+    );
+    CREATE TABLE release_reminders (
+        series_id INTEGER PRIMARY KEY,
+        title     TEXT    NOT NULL,
+        seen_at   INTEGER NOT NULL
+    );
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

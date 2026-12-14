@@ -1,0 +1,122 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import type { Agenda, Release } from "../services/agenda";
+import { AgendaView } from "./AgendaView";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const invokeMock = vi.mocked(invoke);
+
+let updated: (() => void) | null = null;
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (_name: string, handler: () => void) => {
+    updated = handler;
+    return () => {
+      updated = null;
+    };
+  }),
+}));
+
+/** Secondes d'une date locale. */
+const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime() / 1000;
+
+const release = (over: Partial<Release> = {}): Release => ({
+  id: 1,
+  seriesId: 10,
+  title: "Un titre",
+  altTitle: "A title",
+  episode: 5,
+  episodes: 12,
+  airsAt: at(14, 16),
+  ...over,
+});
+
+let agenda: Agenda;
+
+describe("AgendaView", () => {
+  beforeEach(() => {
+    agenda = { enabled: true, fetchedAt: 0, error: null, releases: [release()], reminders: [] };
+    invokeMock.mockImplementation(async (cmd) => (cmd === "open_series" ? undefined : agenda));
+  });
+  afterEach(() => {
+    cleanup();
+    invokeMock.mockReset();
+  });
+
+  it("coupé, dit ce qui sera demandé et n'active rien tout seul", async () => {
+    agenda = { ...agenda, enabled: false, fetchedAt: null, releases: [] };
+    render(<AgendaView />);
+    const button = await screen.findByRole("button", { name: "Activer l'agenda" });
+    expect(screen.getByText(/AniList voit votre adresse IP/)).toBeTruthy();
+    expect(invokeMock.mock.calls.map(([cmd]) => cmd)).toEqual(["get_agenda"]);
+    agenda = { ...agenda, enabled: true };
+    fireEvent.click(button);
+    expect(await screen.findByText("Chargement de la semaine…")).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledWith("set_agenda_enabled", { enabled: true });
+    agenda = { ...agenda, fetchedAt: 0, releases: [release()] };
+    await waitFor(() => expect(updated).not.toBeNull());
+    await act(async () => updated?.());
+    expect(screen.getByText("Un titre")).toBeTruthy();
+  });
+
+  it("range les sorties par jour, avec l'heure et l'épisode", async () => {
+    agenda.releases = [
+      release(),
+      release({ id: 2, seriesId: 20, title: "Final", altTitle: null, episode: 12 }),
+      release({ id: 3, seriesId: 30, title: "Film", altTitle: null, episode: null, airsAt: at(15, 9) }),
+      release({ id: 4, seriesId: 40, title: "Long", altTitle: null, episodes: null, airsAt: at(15, 10) }),
+    ];
+    render(<AgendaView />);
+    const monday = await screen.findByRole("region", { name: "lundi 14 décembre" });
+    expect(monday.textContent).toContain("16:00");
+    expect(monday.textContent).toContain("Épisode 5 sur 12 · A title");
+    expect(monday.textContent).toContain("Épisode 12, le dernier");
+    const tuesday = screen.getByRole("region", { name: "mardi 15 décembre" });
+    expect(tuesday.textContent).toContain("09:00Film");
+    expect(tuesday.querySelectorAll("li")).toHaveLength(2);
+  });
+
+  it("demande un rappel, filtre dessus, puis le retire", async () => {
+    agenda.releases = [release(), release({ id: 2, seriesId: 20, title: "Autre" })];
+    render(<AgendaView />);
+    const bell = await screen.findByRole("button", { name: "Me prévenir des sorties de Un titre" });
+    expect(bell.getAttribute("aria-pressed")).toBe("false");
+    agenda = { ...agenda, reminders: [{ seriesId: 10, title: "Un titre" }] };
+    fireEvent.click(bell);
+    await waitFor(() => expect(bell.getAttribute("aria-pressed")).toBe("true"));
+    expect(invokeMock).toHaveBeenCalledWith("set_reminder", { seriesId: 10, remind: true });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Seulement mes rappels" }));
+    expect(screen.queryByText("Autre")).toBeNull();
+    // Sans rappel, le filtre ne cache plus rien.
+    agenda = { ...agenda, reminders: [] };
+    fireEvent.click(bell);
+    expect(await screen.findByText("Autre")).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledWith("set_reminder", { seriesId: 10, remind: false });
+  });
+
+  it("permet de retirer un rappel sans sortie cette semaine", async () => {
+    agenda.reminders = [{ seriesId: 99, title: "Terminée" }];
+    render(<AgendaView />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retirer le rappel de Terminée" }));
+    expect(invokeMock).toHaveBeenCalledWith("set_reminder", { seriesId: 99, remind: false });
+  });
+
+  it("ouvre une série par son numéro et montre les erreurs", async () => {
+    agenda.error = "AniList est momentanément indisponible";
+    render(<AgendaView />);
+    expect((await screen.findByRole("alert")).textContent).toContain("indisponible");
+    expect(screen.getByText("Un titre")).toBeTruthy();
+    invokeMock.mockRejectedValueOnce("impossible d'ouvrir le navigateur");
+    fireEvent.click(screen.getByText("Un titre"));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe("impossible d'ouvrir le navigateur"),
+    );
+    expect(invokeMock).toHaveBeenCalledWith("open_series", { seriesId: 10 });
+  });
+
+  it("se coupe", async () => {
+    render(<AgendaView />);
+    fireEvent.click(await screen.findByRole("button", { name: "Couper l'agenda" }));
+    expect(invokeMock).toHaveBeenCalledWith("set_agenda_enabled", { enabled: false });
+  });
+});

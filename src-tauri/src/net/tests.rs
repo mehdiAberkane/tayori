@@ -623,3 +623,46 @@ async fn le_user_agent_generique_s_applique_aussitot_a_tous_les_clones() {
         }
     }
 }
+
+// --- Demande en JSON ------------------------------------------------------------
+
+#[tokio::test]
+async fn une_demande_en_json_suit_les_memes_regles() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !request.ends_with(b"{\"a\":1}") {
+            let n = socket.read(&mut buf).await.unwrap();
+            assert!(n > 0, "corps absent");
+            request.extend_from_slice(&buf[..n]);
+        }
+        let reply = response("200 OK", &[], b"{}");
+        socket.write_all(&reply).await.unwrap();
+        String::from_utf8(request).unwrap().to_ascii_lowercase()
+    });
+    let body = serde_json::json!({ "a": 1 });
+    let to = |path: &str| url(&format!("http://127.0.0.1:{port}{path}"));
+    let fetcher = Fetcher::with_policy(TESTS).unwrap();
+    let answer = fetcher.post_json(&to("/"), &body, MO).await.unwrap();
+    assert_eq!(answer, b"{}");
+    let request = seen.await.unwrap();
+    assert!(request.starts_with("post / "));
+    assert!(request.contains("content-type: application/json"));
+    assert!(request.contains("user-agent: tayori/") && !request.contains("referer"));
+
+    let local = Fetcher::new().unwrap().post_json(&to("/"), &body, MO).await;
+    assert!(matches!(local, Err(NetError::BlockedAddress(_))));
+    let port = serve(routes).await;
+    let at = |path: &str| url(&format!("http://127.0.0.1:{port}{path}"));
+    assert_eq!(
+        fetcher.post_json(&at("/absent"), &body, MO).await,
+        Err(NetError::HttpStatus(404))
+    );
+    assert_eq!(
+        fetcher.post_json(&at("/gros-cache"), &body, MO).await,
+        Err(NetError::TooLarge { max_bytes: MO })
+    );
+}

@@ -1,3 +1,4 @@
+pub mod agenda;
 pub mod alerts;
 pub mod commands;
 pub mod db;
@@ -20,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use commands::{AppDb, AppNet, AppScheduler};
 use refresh::scheduler::{self, RefreshEvent, Scheduler};
 use serde::Serialize;
-use tauri::{Emitter, Manager, RunEvent, Runtime};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime};
 use tauri_plugin_notification::NotificationExt;
 
 /// Informations affichées dans la fenêtre (nom, version).
@@ -109,6 +110,10 @@ macro_rules! app_handler {
             summary::commands::get_digests,
             summary::commands::start_digest,
             summary::commands::cancel_digest,
+            commands::agenda::get_agenda,
+            commands::agenda::set_agenda_enabled,
+            commands::agenda::set_reminder,
+            commands::agenda::open_series,
             update::check_update,
             update::install_update,
         ]
@@ -131,7 +136,33 @@ fn manage_states<R: Runtime>(
     app.manage(window::LastPlace::default());
     app.manage(summary::Summarizer::new()?);
     app.manage(summary::digest::DigestRun::default());
+    app.manage(agenda::Agenda::default());
     Ok(())
+}
+
+fn show_notice<R: Runtime>(app: &AppHandle<R>, notice: alerts::notify::Notice) {
+    let _ = app
+        .notification()
+        .builder()
+        .title(notice.title)
+        .body(notice.body)
+        .show();
+}
+
+/// Tient l'agenda à jour et annonce les sorties du jour, fenêtre ouverte ou non.
+async fn watch_agenda<R: Runtime>(app: AppHandle<R>) {
+    let (db, agenda) = (app.state::<AppDb>(), app.state::<agenda::Agenda>());
+    let net = app.state::<AppNet>().0.clone();
+    let scheduler = Arc::clone(&app.state::<AppScheduler>().0);
+    loop {
+        if scheduler.is_online() && agenda::refresh(&agenda, &net, &db.0, commands::now()).await {
+            let _ = app.emit("agenda", ());
+        }
+        if let Some(notice) = agenda::notice(&db.0, commands::now()) {
+            show_notice(&app, notice);
+        }
+        agenda.next().await;
+    }
 }
 
 pub fn run() {
@@ -186,12 +217,7 @@ pub fn run() {
                         RefreshEvent::Started { .. } => watcher.start(&db.0),
                         RefreshEvent::Finished { .. } => {
                             if let Some(notice) = watcher.finish(&db.0) {
-                                let _ = handle
-                                    .notification()
-                                    .builder()
-                                    .title(notice.title)
-                                    .body(notice.body)
-                                    .show();
+                                show_notice(&handle, notice);
                             }
                             tray::update_unread(&handle);
                         }
@@ -200,6 +226,7 @@ pub fn run() {
                 };
                 scheduler::run_forever(&scheduler, &fetcher, &db.0, commands::now, &emit).await;
             });
+            tauri::async_runtime::spawn(watch_agenda(app.handle().clone()));
             Ok(())
         })
         .on_window_event(window::on_event)

@@ -12,6 +12,7 @@ mod categories;
 mod digests;
 mod migrations;
 mod products;
+mod releases;
 mod retention;
 mod settings;
 mod sources;
@@ -28,6 +29,7 @@ pub use articles::{Article, InsertReport, NewArticle, UnreadCount, UnreadCounts,
 pub use categories::Category;
 pub use digests::{Digest, DigestArticle, DigestTopic, KEEP_DAYS};
 pub use migrations::SCHEMA_VERSION;
+pub use releases::{AgendaStatus, DueRelease, Release, Reminder};
 pub use retention::{MAX_ARTICLES_PER_SOURCE, MAX_PURGED_PER_SOURCE, PurgeLimits};
 pub use settings::{AiProvider, AiSettings, ScheduleState, Settings};
 pub use sources::{FetchState, NewSource, Source};

@@ -23,6 +23,20 @@ export function formatDay(day: string): string {
   return Number.isNaN(date.getTime()) ? day : dayFormat.format(date);
 }
 
+/** Jour local « AAAA-MM-JJ » d'une date en secondes Unix. */
+export function localDay(seconds: number): string {
+  const d = new Date(seconds * 1000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+const timeFormat = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
+
+/** Heure locale (« 16:30 ») d'une date en secondes Unix. */
+export function formatTime(seconds: number): string {
+  return timeFormat.format(new Date(seconds * 1000));
+}
+
 const relativeFormat = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
 
 /** Date relative (« il y a 3 heures ») ; au-delà d'un mois, date courte. */

@@ -179,6 +179,16 @@ pub trait FeedFetch {
     ) -> impl std::future::Future<Output = Result<Conditional, NetError>> + Send;
 }
 
+/// Ce dont l'agenda a besoin : envoyer une demande en JSON et lire la réponse.
+pub trait PostJson {
+    fn post_json(
+        &self,
+        url: &Url,
+        body: &serde_json::Value,
+        max_bytes: usize,
+    ) -> impl std::future::Future<Output = Result<Vec<u8>, NetError>> + Send;
+}
+
 /// La même adresse en HTTPS, pour une adresse en HTTP (port 80 retiré).
 pub fn https_upgrade(url: &Url) -> Option<Url> {
     if url.scheme() != "http" {
@@ -317,65 +327,96 @@ impl Fetcher {
                 request = request.header(IF_MODIFIED_SINCE, date);
             }
         }
-        let mut response = request
-            .send()
-            .await
-            .map_err(|e| NetError::from_reqwest(&e))?;
+        send(request, max_bytes, validators.is_some()).await
+    }
+}
 
-        let status = response.status();
-        let header = |name| {
-            response
-                .headers()
-                .get(name)
-                .and_then(|v: &reqwest::header::HeaderValue| v.to_str().ok())
-                .map(str::to_owned)
-        };
-        if status == StatusCode::NOT_MODIFIED && validators.is_some() {
-            return Ok(Conditional::NotModified);
-        }
-        if (status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE)
-            && let Some(after) = header(RETRY_AFTER)
-                .and_then(|v| parse_retry_after(&v, std::time::SystemTime::now()))
-        {
-            return Err(NetError::RetryLater {
-                after_secs: after.min(MAX_RETRY_AFTER_SECS),
-            });
-        }
-        if !status.is_success() {
-            return Err(NetError::HttpStatus(status.as_u16()));
-        }
-        if response
-            .content_length()
-            .is_some_and(|len| len > max_bytes as u64)
-        {
+/// Envoie une requête déjà vérifiée et lit sa réponse, dans la limite de taille.
+async fn send(
+    request: reqwest::RequestBuilder,
+    max_bytes: usize,
+    conditional: bool,
+) -> Result<Conditional, NetError> {
+    let mut response = request
+        .send()
+        .await
+        .map_err(|e| NetError::from_reqwest(&e))?;
+
+    let status = response.status();
+    let header = |name| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|v: &reqwest::header::HeaderValue| v.to_str().ok())
+            .map(str::to_owned)
+    };
+    if status == StatusCode::NOT_MODIFIED && conditional {
+        return Ok(Conditional::NotModified);
+    }
+    if (status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE)
+        && let Some(after) =
+            header(RETRY_AFTER).and_then(|v| parse_retry_after(&v, std::time::SystemTime::now()))
+    {
+        return Err(NetError::RetryLater {
+            after_secs: after.min(MAX_RETRY_AFTER_SECS),
+        });
+    }
+    if !status.is_success() {
+        return Err(NetError::HttpStatus(status.as_u16()));
+    }
+    if response
+        .content_length()
+        .is_some_and(|len| len > max_bytes as u64)
+    {
+        return Err(NetError::TooLarge { max_bytes });
+    }
+    let final_url = response.url().clone();
+    let content_type = header(CONTENT_TYPE);
+    let validators = Validators {
+        etag: header(ETAG),
+        last_modified: header(LAST_MODIFIED),
+    };
+
+    // Lecture par morceaux : on s'arrête dès que la limite est dépassée,
+    // même si le serveur n'a pas annoncé de taille ou a menti.
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| NetError::from_reqwest(&e))?
+    {
+        if body.len() + chunk.len() > max_bytes {
             return Err(NetError::TooLarge { max_bytes });
         }
-        let final_url = response.url().clone();
-        let content_type = header(CONTENT_TYPE);
-        let validators = Validators {
-            etag: header(ETAG),
-            last_modified: header(LAST_MODIFIED),
-        };
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Conditional::Modified(Fetched {
+        url: final_url,
+        content_type,
+        body,
+        validators,
+    }))
+}
 
-        // Lecture par morceaux : on s'arrête dès que la limite est dépassée,
-        // même si le serveur n'a pas annoncé de taille ou a menti.
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| NetError::from_reqwest(&e))?
-        {
-            if body.len() + chunk.len() > max_bytes {
-                return Err(NetError::TooLarge { max_bytes });
-            }
-            body.extend_from_slice(&chunk);
+impl PostJson for Fetcher {
+    async fn post_json(
+        &self,
+        url: &Url,
+        body: &serde_json::Value,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, NetError> {
+        check_url(url, self.policy)?;
+        let request = self
+            .client
+            .post(url.clone())
+            .header(USER_AGENT, self.user_agent())
+            .header(ACCEPT, "application/json")
+            .header(CONTENT_TYPE, "application/json")
+            .body(body.to_string());
+        match send(request, max_bytes, false).await? {
+            Conditional::Modified(fetched) => Ok(fetched.body),
+            Conditional::NotModified => Err(NetError::HttpStatus(304)),
         }
-        Ok(Conditional::Modified(Fetched {
-            url: final_url,
-            content_type,
-            body,
-            validators,
-        }))
     }
 }
 

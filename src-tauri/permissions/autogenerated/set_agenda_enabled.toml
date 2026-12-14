@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-agenda-enabled"
+description = "Enables the set_agenda_enabled command without any pre-configured scope."
+commands.allow = ["set_agenda_enabled"]
+
+[[permission]]
+identifier = "deny-set-agenda-enabled"
+description = "Denies the set_agenda_enabled command without any pre-configured scope."
+commands.deny = ["set_agenda_enabled"]

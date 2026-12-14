@@ -69,6 +69,10 @@
     "allow-cancel-summary",
     "allow-get-digests",
     "allow-start-digest",
-    "allow-cancel-digest"
+    "allow-cancel-digest",
+    "allow-get-agenda",
+    "allow-set-agenda-enabled",
+    "allow-set-reminder",
+    "allow-open-series"
   ]
 }
