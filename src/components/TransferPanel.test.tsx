@@ -71,8 +71,9 @@ function routes(overrides: Record<string, unknown> = {}) {
       case "cancel_pending":
         return null;
       case "export_opml":
-      case "export_backup":
         return true;
+      case "export_backup":
+        return 0;
     }
     throw new Error(cmd);
   });
@@ -187,7 +188,7 @@ describe("TransferPanel", () => {
   });
 
   it("exporte et sauvegarde, sans message si annulé", async () => {
-    routes({ export_backup: false });
+    routes({ export_backup: null });
     render(<TransferPanel onChanged={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Exporter en OPML…" }));
     await waitFor(() =>
@@ -201,6 +202,21 @@ describe("TransferPanel", () => {
     );
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe(""),
+    );
+  });
+
+  it.each([
+    [0, "Sauvegarde enregistrée."],
+    [
+      2,
+      "Sauvegarde enregistrée, mais trop grosse pour tout contenir : 2 articles gardés y sont sans leur contenu.",
+    ],
+  ])("dit si des contenus manquent à la sauvegarde (%i)", async (n, text) => {
+    routes({ export_backup: n });
+    render(<TransferPanel onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sauvegarder…" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(text),
     );
   });
 });

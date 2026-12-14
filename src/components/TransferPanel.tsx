@@ -98,9 +98,24 @@ export function TransferPanel({ onChanged }: Props) {
     });
   };
 
-  const save = (action: () => Promise<boolean>, done: string) =>
+  const saveOpml = () =>
     run(async () => {
-      if (await action()) setStatus(done);
+      if (await exportOpml()) setStatus("Sources exportées en OPML.");
+    });
+
+  const saveBackup = () =>
+    run(async () => {
+      const leftOut = await exportBackup();
+      if (leftOut === null) return;
+      setStatus(
+        leftOut === 0
+          ? "Sauvegarde enregistrée."
+          : `Sauvegarde enregistrée, mais trop grosse pour tout contenir : ${plural(
+              leftOut,
+              "article gardé y est sans son contenu",
+              "articles gardés y sont sans leur contenu",
+            )}.`,
+      );
     });
 
   return (
@@ -119,7 +134,7 @@ export function TransferPanel({ onChanged }: Props) {
           type="button"
           className={button}
           disabled={busy}
-          onClick={() => save(exportOpml, "Sources exportées en OPML.")}
+          onClick={saveOpml}
         >
           Exporter en OPML…
         </button>
@@ -127,7 +142,7 @@ export function TransferPanel({ onChanged }: Props) {
           type="button"
           className={button}
           disabled={busy}
-          onClick={() => save(exportBackup, "Sauvegarde enregistrée.")}
+          onClick={saveBackup}
         >
           Sauvegarder…
         </button>
@@ -141,9 +156,9 @@ export function TransferPanel({ onChanged }: Props) {
         </button>
       </div>
       <p className="text-xs text-zinc-500">
-        La sauvegarde contient les sources, catégories, réglages et l'état lu /
-        gardé des articles. Restaurer fusionne avec l'existant : rien n'est
-        supprimé.
+        La sauvegarde contient les sources, catégories, réglages, l'état lu /
+        gardé des articles et le contenu de ceux gardés « à lire plus tard ».
+        Restaurer fusionne avec l'existant : rien n'est supprimé.
       </p>
 
       {error && (

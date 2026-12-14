@@ -455,7 +455,7 @@ fn backup_keeps_watched_pages_with_their_selector() {
     let db = filled();
     with_page(&db);
     let backup = build_backup(&db, NOW).unwrap();
-    assert_eq!(backup.version, 2);
+    assert_eq!(backup.version, BACKUP_VERSION);
     let json = serde_json::to_string(&backup).unwrap();
     assert!(json.contains(r#""linkSelector":"article h2 a""#), "{json}");
     // Un flux n'écrit pas de champ linkSelector.
@@ -615,4 +615,95 @@ fn les_produits_surveilles_passent_par_la_sauvegarde() {
         apply_restore(&mut restored, &parse_backup(&bytes).unwrap(), NOW).unwrap();
         assert_eq!(restored.watchlist().unwrap(), db.watchlist().unwrap());
     }
+}
+
+// ---- Contenu des articles gardés ----
+
+/// Contenu enregistré de l'article portant cet identifiant de flux.
+fn content_of(db: &Database, guid: &str) -> Option<String> {
+    let articles = db.saved_articles().unwrap();
+    let a = articles.iter().find(|a| a.guid.as_deref() == Some(guid));
+    db.article_content(a.unwrap().id).unwrap().unwrap().0
+}
+
+/// Une base avec ces articles gardés (identifiant, contenu).
+fn kept(contents: &[(&str, &str)]) -> Database {
+    let mut db = db();
+    let s = source(&db, "https://exemple.fr/feed", "Exemple", None);
+    let articles: Vec<_> = contents
+        .iter()
+        .map(|(guid, content)| NewArticle {
+            content: Some((*content).to_owned()),
+            ..article(guid)
+        })
+        .collect();
+    db.insert_articles(s, &articles, NOW).unwrap();
+    for id in 1..=i64::try_from(contents.len()).unwrap() {
+        db.set_kept(id, true).unwrap();
+    }
+    db
+}
+
+#[test]
+fn seuls_les_articles_gardes_emportent_leur_contenu() {
+    let backup = build_backup(&filled(), NOW).unwrap();
+    for a in &backup.articles {
+        assert_eq!(a.content.is_some(), a.kept, "{}", a.title);
+    }
+    // Un contenu ajouté à la main sur un article seulement lu est ignoré.
+    let mut backup = backup;
+    let read = backup.articles.iter_mut().find(|a| !a.kept).unwrap();
+    read.content = Some("<p>x</p>".to_owned());
+    let guid = read.guid.clone().unwrap();
+    let mut target = db();
+    apply_restore(&mut target, &backup, NOW).unwrap();
+    assert_eq!(content_of(&target, &guid), None);
+}
+
+#[test]
+fn le_contenu_restaure_est_borne_comme_celui_d_un_flux() {
+    use crate::feeds::MAX_CONTENT_BYTES;
+    let mut backup = build_backup(&kept(&[("a", "x")]), NOW).unwrap();
+    backup.articles[0].content = Some("é".repeat(MAX_CONTENT_BYTES));
+    let mut target = db();
+    apply_restore(&mut target, &backup, NOW).unwrap();
+    assert_eq!(content_of(&target, "a").unwrap().len(), MAX_CONTENT_BYTES);
+}
+
+#[test]
+fn une_sauvegarde_sans_contenu_reste_lisible() {
+    let mut backup = build_backup(&kept(&[("a", "<p>x</p>")]), NOW).unwrap();
+    backup.version = 2;
+    backup.articles[0].content = None;
+    let json = serde_json::to_string(&backup).unwrap();
+    assert!(!json.contains("content"));
+    let mut target = db();
+    let result = apply_restore(&mut target, &parse_backup(json.as_bytes()).unwrap(), NOW).unwrap();
+    assert_eq!(result.articles_restored, 1);
+    assert_eq!(content_of(&target, "a"), None);
+}
+
+#[test]
+fn les_contenus_s_arretent_avant_la_taille_maximale_du_fichier() {
+    // Guillemets et sauts de ligne : le JSON est plus gros que le texte.
+    let heavy = "\"\n".repeat(500);
+    let db = kept(&[("vieux", &heavy), ("petit", "<p>x</p>"), ("recent", &heavy)]);
+    let mut backup = build_backup(&db, NOW).unwrap();
+    assert_eq!(backup.contents_left_out, 0);
+    for a in &mut backup.articles {
+        a.content = None;
+    }
+    let bare = serde_json::to_string_pretty(&backup).unwrap().len();
+    let max = bare + 3000;
+    super::backup::add_contents(&db, &mut backup, &[1, 2, 3], max).unwrap();
+    let with: Vec<_> = backup
+        .articles
+        .iter()
+        .map(|a| a.content.is_some())
+        .collect();
+    assert_eq!(with, [false, true, true], "les plus récents d'abord");
+    assert_eq!(backup.contents_left_out, 1);
+    let json = serde_json::to_string_pretty(&backup).unwrap();
+    assert!(json.len() <= max);
+    assert!(!json.contains("LeftOut"));
 }

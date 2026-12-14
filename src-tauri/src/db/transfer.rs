@@ -8,6 +8,7 @@ use super::{Database, DbResult, NewArticle};
 /// Article dont l'état compte pour une sauvegarde (lu ou gardé).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedArticle {
+    pub id: i64,
     pub feed_url: String,
     pub guid: Option<String>,
     pub url: Option<String>,
@@ -50,7 +51,7 @@ impl Database {
     pub fn saved_articles(&self) -> DbResult<Vec<SavedArticle>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT s.feed_url, a.guid, a.url, a.title, a.summary, a.published_at,
-                    a.received_at, a.is_read, a.is_kept
+                    a.received_at, a.is_read, a.is_kept, a.id
              FROM articles a JOIN sources s ON s.id = a.source_id
              WHERE a.is_read = 1 OR a.is_kept = 1
              ORDER BY a.id",
@@ -66,6 +67,7 @@ impl Database {
                 received_at: row.get(6)?,
                 is_read: row.get(7)?,
                 is_kept: row.get(8)?,
+                id: row.get(9)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

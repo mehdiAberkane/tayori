@@ -440,3 +440,27 @@ fn l_actualisation_sans_source_ne_demande_rien() {
     crate::tray::update_unread(w.app.handle());
     crate::tray::show_main_window(w.app.handle());
 }
+
+/// Critère du ticket : gardé, sauvegardé, restauré sur une base vide, puis lu.
+#[test]
+fn un_article_garde_se_lit_encore_apres_une_restauration() {
+    use crate::commands::transfer::stage_backup;
+    let old = Window::open();
+    old.seed();
+    old.ok("set_article_kept", json!({ "id": 2, "kept": true }));
+    let backup = crate::transfer::build_backup(&old.db(), 20).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.json");
+    std::fs::write(&path, serde_json::to_string_pretty(&backup).unwrap()).unwrap();
+
+    let new = Window::open();
+    let pending = new.app.state::<commands::AppPending>();
+    stage_backup(&path, &new.app.state::<AppDb>(), &pending).unwrap();
+    new.ok("confirm_restore", json!({}));
+    // Le texte est aussi retrouvé par la recherche.
+    let found = new.ok("list_articles", list_args(&json!({ "search": "texte" })));
+    assert_eq!(titles(&found), ["Tauri"]);
+    let view = new.ok("read_article", json!({ "id": found[0]["id"] }));
+    let content = view["content"].to_string();
+    assert!(content.contains("Texte") && !content.contains("onclick") && !content.contains("x()"));
+}

@@ -9,7 +9,10 @@ use crate::db::Database;
 pub const MAX_BACKUP_BYTES: usize = 50 * 1024 * 1024;
 pub const BACKUP_FORMAT: &str = "tayori-backup";
 /// Version 2 : sources de type page suivie (`linkSelector`).
-pub const BACKUP_VERSION: u32 = 2;
+/// Version 3 : contenu des articles gardés (`content`).
+pub const BACKUP_VERSION: u32 = 3;
+/// Place prise par un contenu en plus de son texte : clé, retrait, virgule.
+const CONTENT_OVERHEAD: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +59,9 @@ pub struct BackupArticle {
     pub received_at: i64,
     pub read: bool,
     pub kept: bool,
+    /// Contenu HTML brut, non fiable, des seuls articles gardés (version 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +97,9 @@ pub struct Backup {
     pub projects: Vec<BackupProject>,
     #[serde(default = "default_true")]
     pub products_notify: bool,
+    /// Articles gardés écrits sans leur contenu, faute de place ; hors fichier.
+    #[serde(skip)]
+    pub contents_left_out: usize,
 }
 
 fn default_true() -> bool {
@@ -110,6 +119,38 @@ pub struct BackupPackage {
     pub ecosystem: String,
     pub name: String,
     pub version: String,
+}
+
+/// Ajoute le contenu des articles gardés, les plus récents d'abord, tant que le
+/// fichier reste sous `max_bytes` : au-delà, il ne pourrait plus être restauré.
+/// `ids` suit l'ordre des articles de la sauvegarde.
+pub(super) fn add_contents(
+    db: &Database,
+    backup: &mut Backup,
+    ids: &[i64],
+    max_bytes: usize,
+) -> Result<(), String> {
+    let written = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
+    let mut room = max_bytes.saturating_sub(written.len());
+    drop(written);
+    for (article, id) in backup.articles.iter_mut().zip(ids).rev() {
+        if !article.kept {
+            continue;
+        }
+        let Some((Some(content), _)) = db.article_content(*id).map_err(|e| e.to_string())? else {
+            continue;
+        };
+        // Taille une fois écrit en JSON : guillemets et sauts de ligne échappés.
+        let json = serde_json::to_string(&content).map_err(|e| e.to_string())?;
+        let size = json.len() + CONTENT_OVERHEAD;
+        if size > room {
+            backup.contents_left_out += 1;
+            continue;
+        }
+        room -= size;
+        article.content = Some(content);
+    }
+    Ok(())
 }
 
 /// Construit la sauvegarde complète.
@@ -137,9 +178,9 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
             notify: s.notify,
         })
         .collect();
-    let articles = db
-        .saved_articles()
-        .map_err(e)?
+    let saved = db.saved_articles().map_err(e)?;
+    let ids: Vec<i64> = saved.iter().map(|a| a.id).collect();
+    let articles = saved
         .into_iter()
         .map(|a| BackupArticle {
             feed_url: a.feed_url,
@@ -151,6 +192,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
             received_at: a.received_at,
             read: a.is_read,
             kept: a.is_kept,
+            content: None,
         })
         .collect();
     let watchlist = db.watchlist().map_err(e)?;
@@ -170,7 +212,8 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
                 .collect(),
         });
     }
-    Ok(Backup {
+    let mut backup = Backup {
+        contents_left_out: 0,
         products: watchlist.products.into_iter().map(|p| p.label).collect(),
         projects,
         products_notify: watchlist.notify,
@@ -204,7 +247,9 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
                 notify: k.notify,
             })
             .collect(),
-    })
+    };
+    add_contents(db, &mut backup, &ids, MAX_BACKUP_BYTES)?;
+    Ok(backup)
 }
 
 /// Lit et vérifie un fichier de sauvegarde.
