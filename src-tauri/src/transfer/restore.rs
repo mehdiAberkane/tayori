@@ -12,7 +12,7 @@ use crate::commands::sources::{
     validate_feed_url, validate_link_selector, validate_site_url, validate_title,
 };
 use crate::db::{Database, NewArticle, NewSource, Settings};
-use crate::feeds::clean_text_max;
+use crate::feeds::{MAX_CONTENT_BYTES, clean_text_max, truncate_bytes};
 use crate::products::{
     MAX_PACKAGES_PER_PROJECT, MAX_PRODUCTS, MAX_PROJECTS, Package, sbom, validate_product,
 };
@@ -201,7 +201,12 @@ pub fn apply_restore(
             summary: a.summary.as_deref().map(|s| clean_text_max(s, 500)),
             author: None,
             published_at: a.published_at,
-            content: None,
+            // Borné comme celui d'un flux ; nettoyé, comme lui, à l'ouverture.
+            content: a
+                .content
+                .clone()
+                .filter(|_| a.kept)
+                .map(|c| truncate_bytes(c, MAX_CONTENT_BYTES)),
             advisory: None,
             affected: Vec::new(),
         };

@@ -321,7 +321,7 @@ fn http_url(base: &Url, href: &str) -> Option<Url> {
 }
 
 /// Coupe une chaîne à `max` octets au plus, sur une frontière de caractère.
-fn truncate_bytes(mut text: String, max: usize) -> String {
+pub(crate) fn truncate_bytes(mut text: String, max: usize) -> String {
     if text.len() > max {
         let mut cut = max;
         while !text.is_char_boundary(cut) {

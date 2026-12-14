@@ -135,12 +135,13 @@ pub async fn export_opml<R: Runtime>(
     Ok(true)
 }
 
-/// Sauvegarde complète dans un fichier choisi ; `false` si annulé.
+/// Sauvegarde complète dans un fichier choisi ; `None` si annulé, sinon le nombre
+/// d'articles gardés écrits sans leur contenu, faute de place.
 #[tauri::command]
 pub async fn export_backup<R: Runtime>(
     app: AppHandle<R>,
     db: State<'_, AppDb>,
-) -> Result<bool, String> {
+) -> Result<Option<usize>, String> {
     let backup = {
         let db = lock(&db)?;
         transfer::build_backup(&db, now())?
@@ -154,10 +155,10 @@ pub async fn export_backup<R: Runtime>(
     )
     .await
     else {
-        return Ok(false);
+        return Ok(None);
     };
     write_file(&path, &content)?;
-    Ok(true)
+    Ok(Some(backup.contents_left_out))
 }
 
 /// Choisit une sauvegarde et en montre l'aperçu ; rien n'est restauré.

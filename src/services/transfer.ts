@@ -74,8 +74,12 @@ export function exportOpml(): Promise<boolean> {
   return invoke<boolean>("export_opml");
 }
 
-export function exportBackup(): Promise<boolean> {
-  return invoke<boolean>("export_backup");
+/**
+ * `null` si la fenêtre « Enregistrer » est annulée ; sinon le nombre d'articles
+ * gardés écrits sans leur contenu, faute de place dans le fichier.
+ */
+export function exportBackup(): Promise<number | null> {
+  return invoke<number | null>("export_backup");
 }
 
 export function plural(n: number, one: string, many: string): string {
