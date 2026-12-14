@@ -1424,3 +1424,89 @@ fn les_cve_des_articles_deja_recus_sont_relevees_a_la_mise_a_jour() {
     drop(db);
     assert_eq!(marked(&Database::open(&path).unwrap()), [1]);
 }
+
+#[test]
+fn les_non_lus_se_listent_par_date_sans_parcourir_les_lus() {
+    let mut db = Database::open_in_memory().unwrap();
+    let s = db
+        .insert_source(&source("https://exemple.fr/feed"), 0)
+        .unwrap();
+    remplir(&mut db, s, 2000);
+    // Presque tout est lu : parcourir le fil entier serait le plus lent.
+    db.conn
+        .execute_batch("UPDATE articles SET is_read = (id % 1000 <> 0)")
+        .unwrap();
+    let query = ArticleQuery {
+        unread_only: true,
+        limit: 50,
+        ..ArticleQuery::default()
+    };
+    assert_eq!(db.list_articles_page(&query).unwrap().len(), 2);
+    let (text, sql) = articles::page_sql(&query).unwrap();
+    for analyze in ["", "ANALYZE"] {
+        db.conn.execute_batch(analyze).unwrap();
+        let plan: Vec<String> = db
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {text}"))
+            .unwrap()
+            .query_map(sql.params().as_slice(), |row| row.get(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let plan = plan.join("\n");
+        assert!(plan.contains("idx_articles_unread_sort"), "{plan}");
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+    }
+}
+
+#[test]
+fn un_travail_d_un_bloc_est_ecrit_en_entier_ou_pas_du_tout() {
+    let mut db = Database::open_in_memory().unwrap();
+    let add = |db: &mut Database, n: &str| {
+        let id = db.insert_source(&source(&format!("https://exemple.fr/{n}")), 0)?;
+        db.insert_articles(id, &[article(Some(n), None, n)], 0)
+    };
+    let failed: Result<(), String> = db.atomically(|db| {
+        add(db, "a")?;
+        Err("panne".to_owned())
+    });
+    assert_eq!(failed.unwrap_err(), "panne");
+    assert!(db.list_sources().unwrap().is_empty());
+    assert_eq!(db.count_articles(None).unwrap(), 0);
+    // La base reste utilisable ensuite.
+    db.atomically(|db| add(db, "b")).unwrap();
+    assert!(db.conn.is_autocommit());
+    assert_eq!(db.count_articles(None).unwrap(), 1);
+}
+
+#[test]
+fn une_restauration_interrompue_n_ecrit_rien() {
+    let mut from = Database::open_in_memory().unwrap();
+    let s = from
+        .insert_source(&source("https://exemple.fr/feed"), 0)
+        .unwrap();
+    from.insert_category("IA", None).unwrap();
+    let articles = [
+        article(Some("a"), None, "Un"),
+        article(Some("b"), None, "Panne"),
+    ];
+    from.insert_articles(s, &articles, 0).unwrap();
+    from.mark_all_read(&ArticleFilter::scope(ArticleScope::All), 10)
+        .unwrap();
+    let backup = crate::transfer::build_backup(&from, 0).unwrap();
+
+    let mut to = Database::open_in_memory().unwrap();
+    to.conn
+        .execute_batch(
+            "CREATE TRIGGER panne BEFORE INSERT ON articles WHEN new.title = 'Panne'
+             BEGIN SELECT RAISE(ABORT, 'panne'); END",
+        )
+        .unwrap();
+    assert!(crate::transfer::apply_restore(&mut to, &backup, 0).is_err());
+    assert!(to.list_sources().unwrap().is_empty());
+    assert!(to.list_categories().unwrap().is_empty());
+    assert_eq!(to.count_articles(None).unwrap(), 0);
+    to.conn.execute_batch("DROP TRIGGER panne").unwrap();
+    let result = crate::transfer::apply_restore(&mut to, &backup, 0).unwrap();
+    assert_eq!(result.articles_restored, 2);
+}

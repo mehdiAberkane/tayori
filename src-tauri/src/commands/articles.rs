@@ -45,7 +45,9 @@ pub struct Cursor {
     pub id: i64,
 }
 
-#[tauri::command]
+/// Hors du fil de la fenêtre, comme les compteurs : la base peut être occupée un
+/// moment par une restauration.
+#[tauri::command(async)]
 #[expect(
     clippy::too_many_arguments,
     reason = "un argument par filtre envoyé par la fenêtre"
@@ -102,7 +104,7 @@ pub fn set_article_kept(db: State<'_, AppDb>, id: i64, kept: bool) -> Result<boo
     lock(&db)?.set_kept(id, kept).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn unread_counts(db: State<'_, AppDb>) -> Result<UnreadCounts, String> {
     lock(&db)?.unread_counts().map_err(|e| e.to_string())
 }

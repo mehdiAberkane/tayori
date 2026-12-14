@@ -68,6 +68,12 @@ impl fmt::Display for DbError {
     }
 }
 
+impl From<DbError> for String {
+    fn from(e: DbError) -> Self {
+        e.to_string()
+    }
+}
+
 impl std::error::Error for DbError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -130,6 +136,23 @@ impl Database {
         let mut db = Self { conn };
         db.index_old_cves()?;
         Ok(db)
+    }
+
+    /// Exécute `work` d'un bloc : une erreur annule tout ce qu'il a écrit.
+    pub fn atomically<T, E: From<DbError>>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let run = |db: &Self, sql| db.conn.execute_batch(sql).map_err(DbError::from);
+        run(self, "BEGIN IMMEDIATE")?;
+        let result = work(self).and_then(|value| {
+            run(self, "COMMIT")?;
+            Ok(value)
+        });
+        if result.is_err() && !self.conn.is_autocommit() {
+            run(self, "ROLLBACK")?;
+        }
+        result
     }
 
     /// Numéro de version du schéma de la base ouverte.

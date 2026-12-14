@@ -134,8 +134,16 @@ pub struct ImportResult {
 }
 
 /// Importe les sources nouvelles (le plan est refait : la base a pu changer
-/// depuis l'aperçu).
-pub fn apply_import(db: &Database, feeds: &[OpmlFeed], now: i64) -> Result<ImportResult, String> {
+/// depuis l'aperçu). Toutes sont ajoutées, ou aucune en cas d'erreur.
+pub fn apply_import(
+    db: &mut Database,
+    feeds: &[OpmlFeed],
+    now: i64,
+) -> Result<ImportResult, String> {
+    db.atomically(|db| import_all(db, feeds, now))
+}
+
+fn import_all(db: &Database, feeds: &[OpmlFeed], now: i64) -> Result<ImportResult, String> {
     let (_, planned) = plan(db, feeds)?;
     let mut result = ImportResult::default();
     for p in planned {

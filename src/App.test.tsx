@@ -164,4 +164,35 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
     expect(await screen.findByRole("heading", { name: "Réglages" })).toBeTruthy();
   });
+
+  it("ignore des compteurs arrivés après de plus récents", async () => {
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    const answers: ((total: number) => void)[] = [];
+    vi.mocked(invoke).mockImplementation((cmd, args) =>
+      cmd === "unread_counts"
+        ? new Promise((resolve) => {
+            answers.push((total) =>
+              resolve({ total, bySource: [{ sourceId: 1, count: total }], kept: 0 }),
+            );
+          })
+        : base(cmd, args),
+    );
+    try {
+      render(<App />);
+      await waitFor(() => expect(listeners).toHaveLength(1));
+      await screen.findByRole("button", { name: /^Exemple/ });
+      await act(async () =>
+        listeners[0]({
+          payload: { kind: "finished", at: 0, report: { sources: [], newArticles: 0, failed: 0 } },
+        }),
+      );
+      await waitFor(() => expect(answers.length).toBeGreaterThan(1));
+      await act(async () => answers[answers.length - 1](73));
+      await act(async () => answers.slice(0, -1).forEach((answer) => answer(91)));
+      expect(screen.queryAllByText("73").length).toBeGreaterThan(0);
+      expect(screen.queryAllByText("91")).toHaveLength(0);
+    } finally {
+      vi.mocked(invoke).mockImplementation(base);
+    }
+  });
 });

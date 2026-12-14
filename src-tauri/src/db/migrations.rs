@@ -186,6 +186,10 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX idx_affected_products_name ON affected_products(ecosystem, name);
     "#,
+    // Version 12 : la liste des non lus, par date, sans parcourir les lus.
+    r#"
+    CREATE INDEX idx_articles_unread_sort ON articles(sort_at DESC, id DESC) WHERE is_read = 0;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

@@ -166,9 +166,37 @@ fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
     })
 }
 
+/// Requête d'une page et ses paramètres ; `None` si la recherche ne peut rien
+/// trouver.
+pub(super) fn page_sql(query: &ArticleQuery) -> Option<(String, FilterSql)> {
+    let filter = ArticleFilter {
+        scope: query.scope,
+        search: query.search.as_deref(),
+        since: query.since,
+        exploited_only: query.exploited_only,
+        products_only: query.products_only,
+    };
+    let mut sql = FilterSql::new(&filter)?;
+    let (before_sort, before_id) = query.before.unwrap_or((i64::MAX, i64::MAX));
+    sql.conditions
+        .push("(sort_at, id) < (:before_sort, :before_id)");
+    sql.params.push((":before_sort", Box::new(before_sort)));
+    sql.params.push((":before_id", Box::new(before_id)));
+    sql.params.push((":limit", Box::new(query.limit)));
+    if query.unread_only {
+        sql.conditions.push("is_read = 0");
+    }
+    let text = format!(
+        "SELECT {ARTICLE_COLUMNS} FROM articles WHERE {}
+             ORDER BY sort_at DESC, id DESC LIMIT :limit",
+        sql.conditions.join(" AND ")
+    );
+    Some((text, sql))
+}
+
 impl Database {
-    /// Enregistre les articles d'une source en une seule transaction : soit tous
-    /// les nouveaux sont écrits, soit aucun. Un article déjà connu n'est pas
+    /// Enregistre les articles d'une source d'un bloc : soit tous les nouveaux
+    /// sont écrits, soit aucun. Un article déjà connu n'est pas
     /// dupliqué et garde son état lu / gardé.
     pub fn insert_articles(
         &mut self,
@@ -198,7 +226,7 @@ impl Database {
         max_new: usize,
     ) -> DbResult<InsertReport> {
         let mut report = InsertReport::default();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO articles
@@ -306,30 +334,9 @@ impl Database {
     /// filtres présents ; toutes les valeurs (recherche comprise) sont liées
     /// comme paramètres, jamais écrites dans le SQL.
     pub fn list_articles_page(&self, query: &ArticleQuery) -> DbResult<Vec<Article>> {
-        let filter = ArticleFilter {
-            scope: query.scope,
-            search: query.search.as_deref(),
-            since: query.since,
-            exploited_only: query.exploited_only,
-            products_only: query.products_only,
-        };
-        let Some(mut sql) = FilterSql::new(&filter) else {
+        let Some((text, sql)) = page_sql(query) else {
             return Ok(Vec::new());
         };
-        let (before_sort, before_id) = query.before.unwrap_or((i64::MAX, i64::MAX));
-        sql.conditions
-            .push("(sort_at, id) < (:before_sort, :before_id)");
-        sql.params.push((":before_sort", Box::new(before_sort)));
-        sql.params.push((":before_id", Box::new(before_id)));
-        sql.params.push((":limit", Box::new(query.limit)));
-        if query.unread_only {
-            sql.conditions.push("is_read = 0");
-        }
-        let text = format!(
-            "SELECT {ARTICLE_COLUMNS} FROM articles WHERE {}
-             ORDER BY sort_at DESC, id DESC LIMIT :limit",
-            sql.conditions.join(" AND ")
-        );
         let mut stmt = self.conn.prepare_cached(&text)?;
         let mut rows = stmt
             .query_map(sql.params().as_slice(), article_from_row)?

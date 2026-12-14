@@ -83,11 +83,16 @@ pub struct RestoreResult {
 
 /// Restaure une sauvegarde en la fusionnant avec la base : rien n'est
 /// supprimé, les sources déjà suivies gardent leur nom et leur catégorie.
+/// Tout est écrit, ou rien en cas d'erreur.
 pub fn apply_restore(
     db: &mut Database,
     backup: &Backup,
     now: i64,
 ) -> Result<RestoreResult, String> {
+    db.atomically(|db| restore_all(db, backup, now))
+}
+
+fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreResult, String> {
     let e = |e: crate::db::DbError| e.to_string();
     let mut result = RestoreResult::default();
 

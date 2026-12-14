@@ -156,9 +156,12 @@ pub fn extract_links(
     page_url: &Url,
     selector: &str,
 ) -> Result<Vec<PageLink>, PageError> {
+    links_in(&crate::html::parse_document(html), page_url, selector)
+}
+
+fn links_in(doc: &Html, page_url: &Url, selector: &str) -> Result<Vec<PageLink>, PageError> {
     let selector = compile(selector)?;
-    let doc = crate::html::parse_document(html);
-    let base = base_of(&doc, page_url);
+    let base = base_of(doc, page_url);
     let mut page_itself = page_url.clone();
     page_itself.set_fragment(None);
 
@@ -192,8 +195,7 @@ pub fn extract_links(
 }
 
 /// Titre de la page : `<title>`, sinon le nom d'hôte.
-fn page_title(html: &str, page_url: &Url) -> String {
-    let doc = crate::html::parse_document(html);
+fn page_title(doc: &Html, page_url: &Url) -> String {
     Selector::parse("title")
         .ok()
         .and_then(|sel| doc.select(&sel).next())
@@ -245,14 +247,14 @@ pub async fn preview<F: Fetch>(
     if parse_preview(&page.body, &page.url).is_some() {
         return Err(PageError::IsAFeed);
     }
-    let html = String::from_utf8_lossy(&page.body);
-    let links = extract_links(&html, &page.url, &selector)?;
+    let doc = crate::html::parse_document(&String::from_utf8_lossy(&page.body));
+    let links = links_in(&doc, &page.url, &selector)?;
     if links.is_empty() {
         return Err(PageError::NoLinks { selector });
     }
     Ok(PagePreview {
         page_url: page.url.to_string(),
-        title: page_title(&html, &page.url),
+        title: page_title(&doc, &page.url),
         total: links.len(),
         links: links.into_iter().take(PREVIEW_LINKS).collect(),
     })

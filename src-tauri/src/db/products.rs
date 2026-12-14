@@ -259,7 +259,7 @@ impl Database {
         packages: &BTreeSet<Package>,
         now: i64,
     ) -> DbResult<i64> {
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let id: i64 = tx.query_row(
             "INSERT INTO watched_projects (name, imported_at) VALUES (?1, ?2)
              ON CONFLICT (name) DO UPDATE SET imported_at = excluded.imported_at

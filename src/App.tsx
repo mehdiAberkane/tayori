@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddSource } from "./components/AddSource";
 import { ArticleFeed } from "./components/ArticleFeed";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -47,9 +47,14 @@ export default function App() {
   /** Change quand un passage en arrière-plan a apporté des articles. */
   const [arrivalsKey, setArrivalsKey] = useState(0);
 
+  const countsAsked = useRef(0);
   const loadCounts = useCallback(() => {
+    // Les réponses peuvent arriver dans le désordre : seule la dernière compte.
+    const asked = ++countsAsked.current;
     unreadCounts()
-      .then(setCounts)
+      .then((c) => {
+        if (asked === countsAsked.current) setCounts(c);
+      })
       .catch(() => {
         // Les compteurs sont un confort : la liste reste utilisable sans eux.
       });
