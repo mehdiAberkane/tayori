@@ -11,7 +11,7 @@ Techno : **Tauri 2 (Rust) + React 19 + TypeScript + Vite + Tailwind CSS v4**, co
 | Chemin | Rôle |
 |---|---|
 | `src/` | Interface React + TypeScript. Les appels à Rust passent par `src/services/`. |
-| `src-tauri/` | Backend Rust : réseau, base de données, analyse des flux. Chaque commande IPC est déclarée dans `build.rs` et autorisée dans `capabilities/default.json`. |
+| `src-tauri/` | Backend Rust : réseau, base de données, analyse des flux. Commandes par domaine dans `src/commands/`, testées comme la fenêtre les appelle dans `src/ipc_tests.rs`. Chaque commande IPC est déclarée dans `build.rs`, autorisée dans `capabilities/default.json` et listée dans `app_handler!` (`lib.rs`). Fichiers de production : 500 lignes au plus. |
 | `.github/` | CI (`ci.yml`), CodeQL (`codeql.yml`), Dependabot. |
 
 ## Tickets (Todoom) et Git

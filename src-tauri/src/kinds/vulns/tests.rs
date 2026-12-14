@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use url::Url;
 
-use super::vulns::*;
+use super::*;
 use crate::db::NewArticle;
 
 /// 12 décembre 2026, 00:00 UTC.

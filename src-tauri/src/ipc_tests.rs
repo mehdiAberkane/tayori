@@ -1,0 +1,442 @@
+//! Commandes appelées comme par la fenêtre : mêmes noms, même JSON, vraies
+//! capacités, moteur factice. Rien ne part sur le réseau.
+
+use serde_json::{Value, json};
+use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder};
+use tauri::webview::InvokeRequest;
+use tauri::{App, WebviewWindow, WebviewWindowBuilder};
+
+use super::*;
+use crate::db::{Database, NewArticle, NewSource};
+
+struct Window {
+    app: App<MockRuntime>,
+    view: WebviewWindow<MockRuntime>,
+}
+
+impl Window {
+    fn open() -> Self {
+        Self::with_label("main")
+    }
+
+    fn with_label(label: &str) -> Self {
+        let app = mock_builder()
+            .invoke_handler(app_handler!())
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+        crate::manage_states(&app, Database::open_in_memory().unwrap()).unwrap();
+        let view = WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::default())
+            .build()
+            .unwrap();
+        Self { app, view }
+    }
+
+    fn call(&self, cmd: &str, args: Value) -> Result<Value, Value> {
+        let url = if cfg!(windows) {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        };
+        let request = InvokeRequest {
+            cmd: cmd.to_owned(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: url.parse().unwrap(),
+            body: InvokeBody::Json(args),
+            headers: tauri::http::HeaderMap::default(),
+            invoke_key: INVOKE_KEY.to_owned(),
+        };
+        get_ipc_response(&self.view, request).map(|body| body.deserialize().unwrap())
+    }
+
+    fn ok(&self, cmd: &str, args: Value) -> Value {
+        self.call(cmd, args)
+            .unwrap_or_else(|e| panic!("{cmd} refusée : {e}"))
+    }
+
+    /// Message d'erreur de la commande.
+    fn err(&self, cmd: &str, args: Value) -> String {
+        match self.call(cmd, args) {
+            Err(e) => e.as_str().unwrap().to_owned(),
+            Ok(v) => panic!("{cmd} acceptée : {v}"),
+        }
+    }
+
+    fn db(&self) -> std::sync::MutexGuard<'_, Database> {
+        self.app.state::<AppDb>().inner().0.lock().unwrap()
+    }
+
+    /// Une source et deux articles ; rend l'identifiant de la source.
+    fn seed(&self) -> i64 {
+        let mut db = self.db();
+        let source = NewSource {
+            feed_url: "https://exemple.fr/feed".into(),
+            site_url: None,
+            title: "Exemple".into(),
+            category_id: None,
+            link_selector: None,
+        };
+        let id = db.insert_source(&source, 0).unwrap();
+        let article = |n: i64, title: &str| NewArticle {
+            guid: Some(n.to_string()),
+            url: Some(format!("https://exemple.fr/{n}")),
+            title: title.into(),
+            published_at: Some(n),
+            content: Some("<p onclick='x()'>Texte <script>x()</script></p>".into()),
+            ..NewArticle::default()
+        };
+        db.insert_articles(id, &[article(1, "Rust"), article(2, "Tauri")], 10)
+            .unwrap();
+        id
+    }
+}
+
+fn list_args(extra: &Value) -> Value {
+    let mut args = json!({ "scope": { "kind": "all" }, "unreadOnly": false, "before": null,
+        "limit": 50, "search": null, "since": null, "exploitedOnly": false, "productsOnly": false });
+    for (k, v) in extra.as_object().unwrap() {
+        args[k] = v.clone();
+    }
+    args
+}
+
+fn titles(list: &Value) -> Vec<&str> {
+    let list = list.as_array().unwrap();
+    list.iter().map(|a| a["title"].as_str().unwrap()).collect()
+}
+
+/// Une commande oubliée dans `build.rs` ou les capacités serait refusée à la
+/// fenêtre ; une autorisée sans exister serait une porte ouverte pour rien.
+#[test]
+fn chaque_commande_est_declaree_et_autorisee() {
+    let source = include_str!("lib.rs");
+    let start = source.find("generate_handler![").unwrap();
+    let end = source[start..].find(']').unwrap() + start;
+    let mut handled: Vec<String> = source[start..end]
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.trim().trim_end_matches(',').rsplit("::").next())
+        .filter(|name| !name.is_empty())
+        .map(|name| format!("allow-{}", name.replace('_', "-")))
+        .collect();
+    let capability: Value =
+        serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+    let mut allowed: Vec<String> = capability["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p.as_str())
+        .filter(|p| p.starts_with("allow-"))
+        .map(str::to_owned)
+        .collect();
+    handled.sort();
+    allowed.sort();
+    assert!(handled.len() > 50);
+    assert_eq!(handled, allowed);
+}
+
+#[test]
+fn une_autre_fenetre_n_a_aucun_droit() {
+    let other = Window::with_label("autre");
+    assert!(other.call("list_sources", json!({})).is_err());
+    let main = Window::open();
+    assert_eq!(main.ok("list_sources", json!({})), json!([]));
+    assert_eq!(main.ok("get_app_info", json!({}))["name"], "Tayori");
+}
+
+#[test]
+fn les_sources_se_gerent_et_les_saisies_sont_verifiees() {
+    let w = Window::open();
+    let add = |url: &str, title: &str| {
+        json!({ "feedUrl": url, "siteUrl": "javascript:x()", "title": title,
+                "categoryId": null, "linkSelector": null })
+    };
+    let source = w.ok(
+        "add_source",
+        add("https://exemple.fr/feed", " <b>Blog</b> "),
+    );
+    assert_eq!(source["title"], "Blog");
+    assert_eq!(source["siteUrl"], Value::Null);
+    let id = &source["id"];
+    assert!(
+        w.err("add_source", add("https://exemple.fr/feed", "Bis"))
+            .contains("déjà")
+    );
+    for url in ["http://localhost/x", "file:///etc/passwd", "x"] {
+        w.err("add_source", add(url, "Titre"));
+    }
+    w.err("add_source", add("https://exemple.fr/2", "  "));
+
+    assert_eq!(
+        w.ok("rename_source", json!({ "id": id, "title": "Nom" }))["title"],
+        "Nom"
+    );
+    w.err("rename_source", json!({ "id": id, "title": " " }));
+    w.err("rename_source", json!({ "id": 99, "title": "Nom" }));
+    w.ok(
+        "set_source_interval",
+        json!({ "sourceId": id, "minutes": 60 }),
+    );
+    w.err(
+        "set_source_interval",
+        json!({ "sourceId": id, "minutes": 1 }),
+    );
+    w.ok("set_source_notify", json!({ "id": id, "notify": true }));
+    let listed = w.ok("list_sources", json!({}));
+    assert_eq!(listed[0]["refreshIntervalMinutes"], 60);
+    assert_eq!(listed[0]["notify"], true);
+    assert_eq!(w.ok("delete_source", json!({ "id": id })), true);
+    assert_eq!(w.ok("delete_source", json!({ "id": id })), false);
+}
+
+#[test]
+fn une_base_de_vulnerabilites_ne_s_ajoute_que_par_un_choix_connu() {
+    let w = Window::open();
+    let add = |provider: Value| json!({ "provider": provider, "categoryId": null });
+    let kev = w.ok("add_vuln_source", add(json!({ "kind": "kev" })));
+    assert_eq!(kev["kind"], "vuln");
+    w.err(
+        "add_vuln_source",
+        add(json!({ "kind": "nvd", "keyword": "a&b=c" })),
+    );
+    w.err(
+        "add_vuln_source",
+        add(json!({ "kind": "github", "ecosystem": "cobol" })),
+    );
+    w.err("add_vuln_source", add(json!({ "kind": "autre" })));
+}
+
+#[test]
+fn les_categories_se_gerent_et_les_saisies_sont_verifiees() {
+    let w = Window::open();
+    let source = w.seed();
+    let created = w.ok(
+        "create_category",
+        json!({ "name": " IA ", "color": "#AABBCC" }),
+    );
+    assert_eq!(
+        (&created["name"], &created["color"]),
+        (&json!("IA"), &json!("#aabbcc"))
+    );
+    let id = &created["id"];
+    w.err("create_category", json!({ "name": "IA", "color": null }));
+    w.err("create_category", json!({ "name": "X", "color": "red" }));
+    w.ok("rename_category", json!({ "id": id, "name": "Veille" }));
+    w.err("rename_category", json!({ "id": id, "name": "" }));
+    w.ok("set_category_color", json!({ "id": id, "color": null }));
+    w.err("set_category_color", json!({ "id": id, "color": "url(x)" }));
+    w.ok("set_category_notify", json!({ "id": id, "notify": true }));
+    w.ok(
+        "set_source_category",
+        json!({ "sourceId": source, "categoryId": id }),
+    );
+    w.err(
+        "set_source_category",
+        json!({ "sourceId": source, "categoryId": 99 }),
+    );
+    let scope = json!({ "scope": { "kind": "category", "id": id } });
+    assert_eq!(titles(&w.ok("list_articles", list_args(&scope))).len(), 2);
+    let listed = w.ok("list_categories", json!({}));
+    assert_eq!(
+        (&listed[0]["name"], &listed[0]["notify"]),
+        (&json!("Veille"), &json!(true))
+    );
+    w.ok("delete_category", json!({ "id": id }));
+    assert_eq!(
+        w.ok("list_sources", json!({}))[0]["categoryId"],
+        Value::Null
+    );
+}
+
+#[test]
+fn le_fil_se_filtre_se_lit_et_se_garde() {
+    let w = Window::open();
+    let source = w.seed();
+    w.ok(
+        "add_keyword",
+        json!({ "word": "tauri", "mode": "watch", "wholeWord": true, "notify": false }),
+    );
+    let all = w.ok("list_articles", list_args(&json!({})));
+    assert_eq!(titles(&all), ["Tauri", "Rust"]);
+    assert_eq!(all[0]["watched"], json!(["tauri"]));
+    let first = &all[0];
+
+    let page = json!({ "before": { "sortAt": first["sortAt"], "id": first["id"] }, "limit": 0 });
+    assert_eq!(titles(&w.ok("list_articles", list_args(&page))), ["Rust"]);
+    let found = w.ok("list_articles", list_args(&json!({ "search": "rust" })));
+    assert_eq!(titles(&found), ["Rust"]);
+    w.err(
+        "list_articles",
+        list_args(&json!({ "search": "x".repeat(201) })),
+    );
+    w.err(
+        "list_articles",
+        list_args(&json!({ "scope": { "kind": "autre" } })),
+    );
+    for flag in ["exploitedOnly", "productsOnly"] {
+        assert_eq!(
+            w.ok("list_articles", list_args(&json!({ flag: true }))),
+            json!([])
+        );
+    }
+
+    let id = &first["id"];
+    w.ok("set_article_kept", json!({ "id": id, "kept": true }));
+    w.ok("set_article_read", json!({ "id": id, "read": true }));
+    let counts = w.ok("unread_counts", json!({}));
+    assert_eq!((&counts["total"], &counts["kept"]), (&json!(1), &json!(1)));
+    let mark = json!({ "scope": { "kind": "source", "id": source }, "search": null, "since": null,
+        "exploitedOnly": false, "productsOnly": false });
+    assert_eq!(w.ok("mark_all_read", mark), 1);
+    assert_eq!(w.ok("unread_counts", json!({}))["total"], 0);
+}
+
+#[test]
+fn le_lecteur_recoit_un_contenu_nettoye() {
+    let w = Window::open();
+    w.seed();
+    let view = w.ok("read_article", json!({ "id": 1 }));
+    assert_eq!(view["article"]["title"], "Rust");
+    assert_eq!(
+        (&view["loadImages"], &view["summarizer"]),
+        (&json!(false), &Value::Null)
+    );
+    let content = view["content"].to_string();
+    assert!(content.contains("Texte") && !content.contains("onclick") && !content.contains("x()"));
+    assert_eq!(
+        w.ok("unread_counts", json!({}))["total"],
+        1,
+        "ouvrir marque comme lu"
+    );
+    w.err("read_article", json!({ "id": 99 }));
+    // Un lien ou une image ne se demande que par son numéro.
+    w.err("open_article_link", json!({ "articleId": 1, "index": 5 }));
+    w.err("load_article_image", json!({ "articleId": 1, "index": 5 }));
+    w.err("open_article", json!({ "id": 99 }));
+}
+
+#[test]
+fn les_reglages_hors_limites_ne_sont_pas_enregistres() {
+    let w = Window::open();
+    let settings = w.ok("get_settings", json!({}));
+    let with = |key: &str, value: Value| {
+        let mut s = settings.clone();
+        s[key] = value;
+        s
+    };
+    w.err("update_settings", with("refreshIntervalMinutes", json!(1)));
+    w.err("update_settings", with("keepReadDays", json!(100_000)));
+    assert_eq!(w.ok("get_settings", json!({})), settings);
+    let saved = w.ok("update_settings", with("loadImages", json!(true)));
+    assert_eq!(saved["loadImages"], true);
+    assert_eq!(w.ok("get_settings", json!({})), saved);
+    assert!(w.ok("get_database_size", json!({})).as_u64().unwrap() > 0);
+}
+
+#[test]
+fn les_mots_cles_et_les_produits_se_gerent() {
+    let w = Window::open();
+    let word = |word: &str, mode: &str| json!({ "word": word, "mode": mode, "wholeWord": false, "notify": true });
+    let list = w.ok("add_keyword", word("  CVE ", "watch"));
+    assert_eq!(list[0]["word"], "CVE");
+    w.err("add_keyword", word("CVE", "watch"));
+    w.err("add_keyword", word(" ", "watch"));
+    w.err("add_keyword", word("x", "autre"));
+    assert_eq!(
+        w.ok("delete_keyword", json!({ "id": list[0]["id"] })),
+        json!([])
+    );
+    assert_eq!(w.ok("list_keywords", json!({})), json!([]));
+
+    let list = w.ok("add_product", json!({ "name": "MariaDB" }));
+    assert_eq!(list["products"][0]["label"], "MariaDB");
+    w.err("add_product", json!({ "name": "mariadb" }));
+    w.err("add_product", json!({ "name": "-" }));
+    w.ok("set_products_notify", json!({ "notify": false }));
+    let id = &list["products"][0]["id"];
+    let list = w.ok("delete_product", json!({ "id": id }));
+    assert_eq!(
+        (&list["products"], &list["notify"]),
+        (&json!([]), &json!(false))
+    );
+    w.ok("delete_project", json!({ "id": 99 }));
+    assert_eq!(w.ok("get_watchlist", json!({})), list);
+}
+
+#[test]
+fn un_import_ne_s_ecrit_qu_apres_confirmation() {
+    use crate::commands::transfer::{stage_backup, stage_opml};
+    let w = Window::open();
+    let db = w.app.state::<AppDb>();
+    let pending = w.app.state::<crate::commands::AppPending>();
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, content: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, content).unwrap();
+        path
+    };
+    let opml = file(
+        "a.opml",
+        r#"<opml version="2.0"><body><outline type="rss" text="Blog" xmlUrl="https://exemple.fr/feed"/></body></opml>"#,
+    );
+    w.err("confirm_opml_import", json!({}));
+    stage_opml(&opml, &db, &pending).unwrap();
+    assert_eq!(w.ok("list_sources", json!({})), json!([]));
+    // Une confirmation de l'autre type ne vaut rien, et vide l'attente.
+    w.err("confirm_restore", json!({}));
+    w.err("confirm_opml_import", json!({}));
+    stage_opml(&opml, &db, &pending).unwrap();
+    w.ok("cancel_pending", json!({}));
+    w.err("confirm_opml_import", json!({}));
+    stage_opml(&opml, &db, &pending).unwrap();
+    assert_eq!(w.ok("confirm_opml_import", json!({}))["added"], 1);
+
+    let backup = crate::transfer::build_backup(&w.db(), 0).unwrap();
+    let backup = file("b.json", &serde_json::to_string(&backup).unwrap());
+    w.ok("delete_source", json!({ "id": 1 }));
+    stage_backup(&backup, &db, &pending).unwrap();
+    assert_eq!(w.ok("confirm_restore", json!({}))["sourcesAdded"], 1);
+    assert!(stage_backup(&opml, &db, &pending).is_err());
+    assert!(stage_opml(&backup, &db, &pending).is_err());
+}
+
+#[test]
+fn les_resumes_sont_coupes_par_defaut() {
+    let w = Window::open();
+    w.seed();
+    assert!(
+        w.err("summarize_article", json!({ "articleId": 99 }))
+            .contains("n'existe plus")
+    );
+    w.err("summarize_article", json!({ "articleId": 1 }));
+    let model = |name: &str| json!({ "provider": "ollama", "ollamaModel": name });
+    w.err("update_ai_settings", model(&"x".repeat(201)));
+    assert_eq!(w.ok("get_ai_settings", json!({}))["provider"], "off");
+    assert_eq!(
+        w.ok("update_ai_settings", model(" mistral "))["ollamaModel"],
+        "mistral"
+    );
+    assert!(
+        !w.err("set_claude_key", json!({ "key": "pas une clé" }))
+            .is_empty()
+    );
+    w.ok("cancel_summary", json!({}));
+    w.err("install_update", json!({}));
+}
+
+#[test]
+fn l_actualisation_sans_source_ne_demande_rien() {
+    let w = Window::open();
+    w.ok("refresh_all_sources", json!({}));
+    w.ok("set_online", json!({ "online": false }));
+    assert!(!w.app.state::<AppScheduler>().0.is_online());
+    w.err("discover_feeds", json!({ "url": "http://localhost/" }));
+    w.err(
+        "preview_page",
+        json!({ "url": "http://127.0.0.1/", "selector": "a" }),
+    );
+    // Sans icône ni fenêtre à montrer, rien ne casse.
+    crate::tray::update_unread(w.app.handle());
+    crate::tray::show_main_window(w.app.handle());
+}

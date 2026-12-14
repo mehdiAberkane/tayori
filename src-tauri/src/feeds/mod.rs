@@ -292,9 +292,6 @@ async fn youtube_preview<F: Fetch>(
         .ok_or(DiscoverError::YouTubeNoChannel)
 }
 
-#[cfg(test)]
-mod tests;
-
 // --- Articles d'un flux --------------------------------------------------------
 
 /// Nombre maximal d'articles gardés d'un même flux à chaque passage.
@@ -397,3 +394,6 @@ pub fn parse_articles(body: &[u8], feed_url: &Url) -> Result<Vec<NewArticle>, Fe
         })
         .collect())
 }
+
+#[cfg(test)]
+mod tests;
