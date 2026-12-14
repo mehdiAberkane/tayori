@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddSource } from "./components/AddSource";
+import { AgendaView } from "./components/AgendaView";
 import { ArticleFeed } from "./components/ArticleFeed";
 import { DigestView } from "./components/DigestView";
 import { SettingsPanel } from "./components/SettingsPanel";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, type SidebarPage } from "./components/Sidebar";
 import { UpdatePanel } from "./components/UpdatePanel";
 import { onRefreshEvent, setOnline } from "./services/settings";
 import { formatRelative } from "./utils/format";
@@ -38,7 +39,7 @@ export default function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   /** Périmètre affiché dans le fil. */
   const [selected, setSelected] = useState<Scope>({ kind: "all" });
-  const [view, setView] = useState<"feed" | "add" | "digest" | "settings">("feed");
+  const [view, setView] = useState<"feed" | "add" | "settings" | SidebarPage>("feed");
   /** Actualisation en arrière-plan en cours (événements envoyés par Rust). */
   const [background, setBackground] = useState(false);
   const [online, setOnlineState] = useState(() => navigator.onLine);
@@ -187,9 +188,10 @@ export default function App() {
           ? "À lire plus tard"
           : "Tous les articles";
 
+  // L'agenda ne dépend d'aucune source.
   const showAdd =
     view === "add" ||
-    (view !== "settings" && loaded && !error && sources.length === 0);
+    (view !== "settings" && view !== "agenda" && loaded && !error && sources.length === 0);
 
   function open(scope: Scope) {
     setSelected(scope);
@@ -247,8 +249,8 @@ export default function App() {
               kept={counts.kept}
               selection={showAdd || view !== "feed" ? null : selected}
               onSelect={open}
-              digestOpen={!showAdd && view === "digest"}
-              onOpenDigest={() => setView("digest")}
+              page={!showAdd && (view === "digest" || view === "agenda") ? view : null}
+              onOpenPage={setView}
               onChanged={() => {
                 refresh();
                 setReloadKey((k) => k + 1);
@@ -303,6 +305,10 @@ export default function App() {
                   });
               }}
             />
+          </div>
+        ) : view === "agenda" ? (
+          <div className="h-full overflow-y-auto">
+            <AgendaView />
           </div>
         ) : view === "digest" ? (
           <div className="h-full overflow-y-auto">

@@ -465,6 +465,12 @@
           "markdownDescription": "Enables the export_opml command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_agenda command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-agenda",
+          "markdownDescription": "Enables the get_agenda command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_ai_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-ai-settings",
@@ -573,6 +579,12 @@
           "markdownDescription": "Enables the open_article_link command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-series",
+          "markdownDescription": "Enables the open_series command without any pre-configured scope."
+        },
+        {
           "description": "Enables the pick_backup command without any pre-configured scope.",
           "type": "string",
           "const": "allow-pick-backup",
@@ -621,6 +633,12 @@
           "markdownDescription": "Enables the rename_source command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_agenda_enabled command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-agenda-enabled",
+          "markdownDescription": "Enables the set_agenda_enabled command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_article_kept command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-article-kept",
@@ -667,6 +685,12 @@
           "type": "string",
           "const": "allow-set-products-notify",
           "markdownDescription": "Enables the set_products_notify command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_reminder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-reminder",
+          "markdownDescription": "Enables the set_reminder command without any pre-configured scope."
         },
         {
           "description": "Enables the set_source_category command without any pre-configured scope.",
@@ -837,6 +861,12 @@
           "markdownDescription": "Denies the export_opml command without any pre-configured scope."
         },
         {
+          "description": "Denies the get_agenda command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-agenda",
+          "markdownDescription": "Denies the get_agenda command without any pre-configured scope."
+        },
+        {
           "description": "Denies the get_ai_settings command without any pre-configured scope.",
           "type": "string",
           "const": "deny-get-ai-settings",
@@ -945,6 +975,12 @@
           "markdownDescription": "Denies the open_article_link command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-series",
+          "markdownDescription": "Denies the open_series command without any pre-configured scope."
+        },
+        {
           "description": "Denies the pick_backup command without any pre-configured scope.",
           "type": "string",
           "const": "deny-pick-backup",
@@ -993,6 +1029,12 @@
           "markdownDescription": "Denies the rename_source command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_agenda_enabled command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-agenda-enabled",
+          "markdownDescription": "Denies the set_agenda_enabled command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_article_kept command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-article-kept",
@@ -1039,6 +1081,12 @@
           "type": "string",
           "const": "deny-set-products-notify",
           "markdownDescription": "Denies the set_products_notify command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_reminder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-reminder",
+          "markdownDescription": "Denies the set_reminder command without any pre-configured scope."
         },
         {
           "description": "Denies the set_source_category command without any pre-configured scope.",

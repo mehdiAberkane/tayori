@@ -64,6 +64,10 @@ fn main() {
         "get_digests",
         "start_digest",
         "cancel_digest",
+        "get_agenda",
+        "set_agenda_enabled",
+        "set_reminder",
+        "open_series",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

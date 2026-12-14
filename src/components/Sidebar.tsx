@@ -14,6 +14,13 @@ import {
 import { errorMessage, type Source } from "../services/sources";
 import { SOURCE_DRAG_TYPE, SourceList } from "./SourceList";
 
+export type SidebarPage = "digest" | "agenda";
+
+const PAGES: [SidebarPage, string][] = [
+  ["digest", "Résumé du jour"],
+  ["agenda", "Agenda"],
+];
+
 interface Props {
   sources: Source[];
   categories: Category[];
@@ -25,9 +32,9 @@ interface Props {
   /** Périmètre affiché, ou `null` quand le formulaire d'ajout est ouvert. */
   selection: Scope | null;
   onSelect: (scope: Scope) => void;
-  /** La vue « Résumé du jour » est affichée. */
-  digestOpen?: boolean;
-  onOpenDigest: () => void;
+  /** Vue affichée à la place du fil. */
+  page?: SidebarPage | null;
+  onOpenPage: (page: SidebarPage) => void;
   /** Sources ou catégories modifiées : tout recharger. */
   onChanged: () => void;
 }
@@ -69,8 +76,8 @@ export function Sidebar({
   kept = 0,
   selection,
   onSelect,
-  digestOpen = false,
-  onOpenDigest,
+  page = null,
+  onOpenPage,
   onChanged,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed);
@@ -361,16 +368,19 @@ export function Sidebar({
           </span>
         )}
       </button>
-      <button
-        type="button"
-        onClick={onOpenDigest}
-        aria-current={digestOpen ? "true" : undefined}
-        className={`w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
-          digestOpen ? "bg-zinc-100 dark:bg-zinc-900" : ""
-        }`}
-      >
-        Résumé du jour
-      </button>
+      {PAGES.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => onOpenPage(id)}
+          aria-current={page === id ? "true" : undefined}
+          className={`w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
+            page === id ? "bg-zinc-100 dark:bg-zinc-900" : ""
+          }`}
+        >
+          {label}
+        </button>
+      ))}
 
       {error && (
         <p role="alert" className="px-2 text-sm text-red-600 dark:text-red-400">

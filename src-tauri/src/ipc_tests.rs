@@ -453,6 +453,52 @@ fn le_resume_du_jour_se_lance_et_rend_son_etat() {
 }
 
 #[test]
+fn l_agenda_est_coupe_par_defaut_et_ses_rappels_se_reglent() {
+    let w = Window::open();
+    let view = w.ok("get_agenda", json!({}));
+    assert_eq!(
+        view,
+        json!({ "enabled": false, "fetchedAt": null, "error": null, "releases": [], "reminders": [] })
+    );
+    assert_eq!(
+        w.ok("set_agenda_enabled", json!({ "enabled": true }))["enabled"],
+        true
+    );
+    let release = crate::db::Release {
+        id: 1,
+        series_id: 42,
+        title: "Une série".into(),
+        alt_title: None,
+        episode: Some(3),
+        episodes: None,
+        airs_at: commands::now() + 60,
+    };
+    w.db().save_releases(&[release], commands::now()).unwrap();
+    let remind = |id: i64, on: bool| json!({ "seriesId": id, "remind": on });
+    let view = w.ok("set_reminder", remind(42, true));
+    assert_eq!(view["releases"][0]["seriesId"], 42);
+    assert_eq!(
+        view["reminders"],
+        json!([{ "seriesId": 42, "title": "Une série" }])
+    );
+    // Un numéro inconnu n'est ni rappelé ni ouvert.
+    assert!(
+        w.err("set_reminder", remind(7, true))
+            .contains("n'est plus")
+    );
+    assert!(
+        w.err("open_series", json!({ "seriesId": 7 }))
+            .contains("n'est plus")
+    );
+    w.ok("set_agenda_enabled", json!({ "enabled": false }));
+    assert_eq!(w.ok("get_agenda", json!({}))["releases"], json!([]));
+    assert_eq!(
+        w.ok("set_reminder", remind(42, false))["reminders"],
+        json!([])
+    );
+}
+
+#[test]
 fn l_actualisation_sans_source_ne_demande_rien() {
     let w = Window::open();
     w.ok("refresh_all_sources", json!({}));

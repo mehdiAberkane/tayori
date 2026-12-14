@@ -39,6 +39,8 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "list_articles") return [];
     if (cmd === "list_categories") return [];
     if (cmd === "set_online") return null;
+    if (cmd === "get_agenda")
+      return { enabled: false, fetchedAt: null, error: null, releases: [], reminders: [] };
     if (cmd === "get_digests")
       return {
         provider: "ollama",
@@ -194,6 +196,13 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Voir les articles de Sans catégorie" }));
     expect(await screen.findByRole("heading", { name: "Sans catégorie" })).toBeTruthy();
     expect(entry.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("ouvre l'agenda", async () => {
+    render(<App />);
+    await screen.findByText("Exemple");
+    fireEvent.click(screen.getByRole("button", { name: "Agenda" }));
+    expect(await screen.findByRole("button", { name: "Activer l'agenda" })).toBeTruthy();
   });
 
   it("ignore des compteurs arrivés après de plus récents", async () => {

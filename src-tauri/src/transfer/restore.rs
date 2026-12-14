@@ -5,13 +5,14 @@ use std::collections::{BTreeSet, HashSet};
 use serde::Serialize;
 
 use super::backup::Backup;
+use crate::agenda::MAX_REMINDERS;
 use crate::alerts::keywords::{MAX_KEYWORDS, validate_word};
 use crate::commands::categories::{validate_category_name, validate_color};
 use crate::commands::settings::{validate_interval, validate_keep_read_days};
 use crate::commands::sources::{
     validate_feed_url, validate_link_selector, validate_site_url, validate_title,
 };
-use crate::db::{Database, NewArticle, NewSource, Settings};
+use crate::db::{Database, NewArticle, NewSource, Reminder, Settings};
 use crate::feeds::{MAX_CONTENT_BYTES, clean_text_max, truncate_bytes};
 use crate::products::{
     MAX_PACKAGES_PER_PROJECT, MAX_PRODUCTS, MAX_PROJECTS, Package, sbom, validate_product,
@@ -185,6 +186,15 @@ fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreRe
     }
 
     restore_products(db, backup, now)?;
+    // L'agenda lui-même n'est pas activé : il fait des demandes à un site.
+    for r in backup.reminders.iter().take(MAX_REMINDERS) {
+        let title = clean_text_max(&r.title, 200);
+        if r.series_id > 0 && !title.is_empty() {
+            let series_id = r.series_id;
+            db.add_reminder(&Reminder { series_id, title }, now)
+                .map_err(e)?;
+        }
+    }
 
     for a in &backup.articles {
         let Ok(feed) = validate_feed_url(&a.feed_url) else {

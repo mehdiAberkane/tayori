@@ -1,0 +1,53 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+/** Un épisode qui sort cette semaine. */
+export interface Release {
+  id: number;
+  seriesId: number;
+  title: string;
+  /** Titre anglais, s'il est différent. */
+  altTitle: string | null;
+  episode: number | null;
+  /** Nombre d'épisodes prévus. */
+  episodes: number | null;
+  airsAt: number;
+}
+
+export interface Reminder {
+  seriesId: number;
+  title: string;
+}
+
+export interface Agenda {
+  /** Coupé par défaut : rien n'est demandé à AniList. */
+  enabled: boolean;
+  fetchedAt: number | null;
+  /** Pourquoi la dernière demande a échoué. */
+  error: string | null;
+  releases: Release[];
+  /** Séries annoncées le jour de leur sortie. */
+  reminders: Reminder[];
+}
+
+export function getAgenda(): Promise<Agenda> {
+  return invoke<Agenda>("get_agenda");
+}
+
+export function setAgendaEnabled(enabled: boolean): Promise<Agenda> {
+  return invoke<Agenda>("set_agenda_enabled", { enabled });
+}
+
+export function setReminder(seriesId: number, remind: boolean): Promise<Agenda> {
+  return invoke<Agenda>("set_reminder", { seriesId, remind });
+}
+
+/** Ouvre la page d'une série dans le navigateur du système. */
+export function openSeries(seriesId: number): Promise<void> {
+  return invoke<void>("open_series", { seriesId });
+}
+
+/** L'agenda a été mis à jour. */
+export function onAgendaEvent(handler: () => void): Promise<UnlistenFn> {
+  return listen("agenda", () => handler());
+}

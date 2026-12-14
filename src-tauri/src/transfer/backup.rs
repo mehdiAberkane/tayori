@@ -97,6 +97,9 @@ pub struct Backup {
     pub projects: Vec<BackupProject>,
     #[serde(default = "default_true")]
     pub products_notify: bool,
+    /// Séries de l'agenda à rappeler (idem).
+    #[serde(default)]
+    pub reminders: Vec<BackupReminder>,
     /// Articles gardés écrits sans leur contenu, faute de place ; hors fichier.
     #[serde(skip)]
     pub contents_left_out: usize,
@@ -112,6 +115,13 @@ pub struct BackupProject {
     pub name: String,
     pub imported_at: i64,
     pub packages: Vec<BackupPackage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupReminder {
+    pub series_id: i64,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,6 +224,15 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
     }
     let mut backup = Backup {
         contents_left_out: 0,
+        reminders: db
+            .list_reminders()
+            .map_err(e)?
+            .into_iter()
+            .map(|r| BackupReminder {
+                series_id: r.series_id,
+                title: r.title,
+            })
+            .collect(),
         products: watchlist.products.into_iter().map(|p| p.label).collect(),
         projects,
         products_notify: watchlist.notify,

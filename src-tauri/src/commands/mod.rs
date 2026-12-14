@@ -1,6 +1,7 @@
 //! Commandes appelées par la fenêtre, par domaine. Chacune valide ses arguments :
 //! la fenêtre n'est pas plus fiable qu'un flux.
 
+pub mod agenda;
 pub mod alerts;
 pub mod articles;
 pub mod categories;

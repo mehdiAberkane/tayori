@@ -43,7 +43,7 @@ function setup(props: Partial<Parameters<typeof Sidebar>[0]> = {}) {
       total={9}
       selection={{ kind: "all" }}
       onSelect={onSelect}
-      onOpenDigest={vi.fn()}
+      onOpenPage={vi.fn()}
       onChanged={onChanged}
       {...props}
     />,

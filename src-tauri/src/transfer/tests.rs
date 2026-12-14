@@ -707,3 +707,33 @@ fn les_contenus_s_arretent_avant_la_taille_maximale_du_fichier() {
     assert!(json.len() <= max);
     assert!(!json.contains("LeftOut"));
 }
+
+#[test]
+fn les_rappels_de_l_agenda_sont_repris_sans_l_activer() {
+    let mut from = Database::open_in_memory().unwrap();
+    from.set_agenda_enabled(true).unwrap();
+    let reminder = crate::db::Reminder {
+        series_id: 42,
+        title: "Une série".to_owned(),
+    };
+    from.add_reminder(&reminder, 0).unwrap();
+    let mut backup = build_backup(&from, 0).unwrap();
+    let written = serde_json::to_string(&backup).unwrap();
+    assert!(parse_backup(written.as_bytes()).is_ok());
+    for (series_id, title) in [(-1, "Faux"), (7, " "), (8, "<b>Gras</b>")] {
+        backup.reminders.push(super::backup::BackupReminder {
+            series_id,
+            title: title.to_owned(),
+        });
+    }
+    let mut to = Database::open_in_memory().unwrap();
+    apply_restore(&mut to, &backup, 0).unwrap();
+    let titles: Vec<String> = to
+        .list_reminders()
+        .unwrap()
+        .into_iter()
+        .map(|r| r.title)
+        .collect();
+    assert_eq!(titles, ["Gras", "Une série"]);
+    assert!(!to.agenda_status().unwrap().enabled);
+}
