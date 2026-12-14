@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-digests"
+description = "Enables the get_digests command without any pre-configured scope."
+commands.allow = ["get_digests"]
+
+[[permission]]
+identifier = "deny-get-digests"
+description = "Denies the get_digests command without any pre-configured scope."
+commands.deny = ["get_digests"]

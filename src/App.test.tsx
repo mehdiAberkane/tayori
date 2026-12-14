@@ -39,6 +39,25 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "list_articles") return [];
     if (cmd === "list_categories") return [];
     if (cmd === "set_online") return null;
+    if (cmd === "get_digests")
+      return {
+        provider: "ollama",
+        topics: 1,
+        running: null,
+        error: null,
+        digests: [
+          {
+            day: "2026-12-14",
+            categoryId: null,
+            category: null,
+            writtenAt: 0,
+            provider: "ollama",
+            text: "- Voilà.",
+            articles: 1,
+            unread: 1,
+          },
+        ],
+      };
     if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true, genericUserAgent: false };
     if (cmd === "refresh_all_sources")
       return {
@@ -163,6 +182,18 @@ describe("App", () => {
     await screen.findByText("Exemple");
     fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
     expect(await screen.findByRole("heading", { name: "Réglages" })).toBeTruthy();
+  });
+
+  it("ouvre le résumé du jour, puis revient au fil", async () => {
+    render(<App />);
+    await screen.findByText("Exemple");
+    const entry = screen.getByRole("button", { name: "Résumé du jour" });
+    fireEvent.click(entry);
+    expect(await screen.findByRole("heading", { name: "Résumé du jour" })).toBeTruthy();
+    expect(entry.getAttribute("aria-current")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Voir les articles de Sans catégorie" }));
+    expect(await screen.findByRole("heading", { name: "Sans catégorie" })).toBeTruthy();
+    expect(entry.getAttribute("aria-current")).toBeNull();
   });
 
   it("ignore des compteurs arrivés après de plus récents", async () => {

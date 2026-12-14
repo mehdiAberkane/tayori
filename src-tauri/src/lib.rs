@@ -106,6 +106,9 @@ macro_rules! app_handler {
             summary::commands::delete_claude_key,
             summary::commands::summarize_article,
             summary::commands::cancel_summary,
+            summary::commands::get_digests,
+            summary::commands::start_digest,
+            summary::commands::cancel_digest,
             update::check_update,
             update::install_update,
         ]
@@ -127,6 +130,7 @@ fn manage_states<R: Runtime>(
     app.manage(update::AppUpdate::default());
     app.manage(window::LastPlace::default());
     app.manage(summary::Summarizer::new()?);
+    app.manage(summary::digest::DigestRun::default());
     Ok(())
 }
 

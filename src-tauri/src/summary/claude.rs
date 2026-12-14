@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
 
-use super::{INSTRUCTIONS, Input, SummaryError, post_json, read_json, service_error};
+use super::{Input, SummaryError, post_json, read_json, service_error};
 
 pub const URL: &str = "https://api.anthropic.com/v1/messages";
 pub const MODEL: &str = "claude-opus-5-5";
@@ -47,11 +47,12 @@ pub(super) async fn ask(
         // Un résumé ne demande pas de longue réflexion.
         "output_config": { "effort": "low" },
         "fallbacks": "default",
-        "system": INSTRUCTIONS,
+        "system": input.instructions,
         "messages": [{ "role": "user", "content": input.message }],
     });
     let request = client
         .post(url.clone())
+        .timeout(input.timeout)
         .header("x-api-key", key)
         .header("anthropic-version", API_VERSION)
         .header("anthropic-beta", FALLBACK_BETA);

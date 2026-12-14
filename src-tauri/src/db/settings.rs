@@ -47,6 +47,24 @@ pub enum AiProvider {
     Claude,
 }
 
+impl AiProvider {
+    pub(super) fn as_db(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Ollama => "ollama",
+            Self::Claude => "claude",
+        }
+    }
+
+    pub(super) fn from_db(value: Option<&str>) -> Self {
+        match value {
+            Some("ollama") => Self::Ollama,
+            Some("claude") => Self::Claude,
+            _ => Self::Off,
+        }
+    }
+}
+
 /// Réglages des résumés. Propres à ce PC, donc absents de la sauvegarde.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,25 +175,15 @@ impl Database {
     }
 
     pub fn ai_settings(&self) -> DbResult<AiSettings> {
-        let provider = match self.setting(KEY_AI_PROVIDER)?.as_deref() {
-            Some("ollama") => AiProvider::Ollama,
-            Some("claude") => AiProvider::Claude,
-            _ => AiProvider::Off,
-        };
         Ok(AiSettings {
-            provider,
+            provider: AiProvider::from_db(self.setting(KEY_AI_PROVIDER)?.as_deref()),
             ollama_model: self.setting(KEY_OLLAMA_MODEL)?.unwrap_or_default(),
             has_claude_key: self.setting(KEY_HAS_CLAUDE_KEY)?.as_deref() == Some("1"),
         })
     }
 
     pub fn save_ai_settings(&self, provider: AiProvider, ollama_model: &str) -> DbResult<()> {
-        let provider = match provider {
-            AiProvider::Off => "off",
-            AiProvider::Ollama => "ollama",
-            AiProvider::Claude => "claude",
-        };
-        self.set_setting(KEY_AI_PROVIDER, provider)?;
+        self.set_setting(KEY_AI_PROVIDER, provider.as_db())?;
         self.set_setting(KEY_OLLAMA_MODEL, ollama_model)
     }
 

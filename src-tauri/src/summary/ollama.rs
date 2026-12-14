@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
 
-use super::{INSTRUCTIONS, Input, SummaryError, post_json, read_json, service_error};
+use super::{Input, SummaryError, post_json, read_json, service_error};
 
 /// Adresse fixe : ni un flux ni la fenêtre ne peuvent en choisir une autre.
 pub const URL: &str = "http://127.0.0.1:11434/";
@@ -102,14 +102,17 @@ pub(super) async fn ask(
         "model": model,
         "stream": false,
         "messages": [
-            { "role": "system", "content": INSTRUCTIONS },
+            { "role": "system", "content": input.instructions },
             { "role": "user", "content": input.message },
         ],
         "options": { "num_ctx": CONTEXT_TOKENS, "num_predict": MAX_OUTPUT_TOKENS },
     });
-    let response = post_json(client.post(at(base, "api/chat")?), &body)
-        .await
-        .map_err(unreachable)?;
+    let response = post_json(
+        client.post(at(base, "api/chat")?).timeout(input.timeout),
+        &body,
+    )
+    .await
+    .map_err(unreachable)?;
     let status = response.status();
     if !status.is_success() {
         let detail: Value = read_json(response).await.unwrap_or_default();

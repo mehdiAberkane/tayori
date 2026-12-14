@@ -25,6 +25,9 @@ interface Props {
   /** Périmètre affiché, ou `null` quand le formulaire d'ajout est ouvert. */
   selection: Scope | null;
   onSelect: (scope: Scope) => void;
+  /** La vue « Résumé du jour » est affichée. */
+  digestOpen?: boolean;
+  onOpenDigest: () => void;
   /** Sources ou catégories modifiées : tout recharger. */
   onChanged: () => void;
 }
@@ -66,6 +69,8 @@ export function Sidebar({
   kept = 0,
   selection,
   onSelect,
+  digestOpen = false,
+  onOpenDigest,
   onChanged,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed);
@@ -355,6 +360,16 @@ export function Sidebar({
             {kept}
           </span>
         )}
+      </button>
+      <button
+        type="button"
+        onClick={onOpenDigest}
+        aria-current={digestOpen ? "true" : undefined}
+        className={`w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
+          digestOpen ? "bg-zinc-100 dark:bg-zinc-900" : ""
+        }`}
+      >
+        Résumé du jour
       </button>
 
       {error && (
