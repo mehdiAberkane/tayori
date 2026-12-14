@@ -3,6 +3,38 @@
 Chaque section `## vX.Y.Z` est reprise telle quelle par la publication et
 affichée dans Tayori, comme du texte, avant d'installer la mise à jour.
 
+## v0.1.1
+
+À savoir avant d'installer
+- La base est convertie au premier lancement : la v0.1.0 ne pourra plus
+  l'ouvrir. Faites une sauvegarde avant (Réglages, « Sauvegarder… »).
+- Les images des articles ne se chargent plus d'office : un bouton du lecteur
+  les charge, et un réglage permet de toujours les charger.
+- Fermer la fenêtre ne quitte plus Tayori : il continue dans la zone de
+  notification. Pour l'arrêter : clic droit sur son icône, « Quitter ».
+
+Nouveautés
+- Zone de notification, mots-clés suivis ou masqués, notifications par source
+  ou par catégorie, lancement au démarrage de Windows sans ouvrir la fenêtre.
+- Nouvelles sources : chaîne YouTube, page web sans flux, vulnérabilités
+  (CISA KEV, GitHub, NVD, CERT-FR) avec les failles exploitées mises en avant.
+- Produits surveillés : Tayori signale les avis qui touchent vos logiciels ou
+  les dépendances d'un projet (fichier SBOM).
+- Résumé d'un article à la demande, avec Ollama sur ce PC ou votre clé Claude.
+  Coupé par défaut ; avec Claude, le texte de l'article est envoyé à Anthropic.
+- La sauvegarde garde le contenu des articles « à lire plus tard ».
+
+Corrections
+- L'actualisation en arrière-plan ne fait plus perdre sa place dans le fil.
+- « Tout marquer comme lu » ne touche que les articles affichés par la
+  recherche et la période choisies.
+- Une restauration interrompue n'écrit plus rien à moitié.
+- Les non lus s'affichent plus vite, et la base ne grossit plus sans limite.
+
+Sécurité et vie privée
+- HTTPS essayé d'abord ; une source restée en HTTP est signalée.
+- Nom générique possible auprès des sites, adresses internes mieux refusées.
+
 ## v0.1.0
 
 - Première version installable : sources, catégories, lecteur, recherche,
