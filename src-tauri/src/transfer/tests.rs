@@ -145,10 +145,10 @@ fn preview_marks_duplicates_invalid_and_existing() {
 
 #[test]
 fn import_adds_sources_and_categories_once() {
-    let db = db();
+    let mut db = db();
     db.insert_category("ia", None).unwrap();
     let feeds = parse_opml(SAMPLE.as_bytes()).unwrap();
-    let result = apply_import(&db, &feeds, NOW).unwrap();
+    let result = apply_import(&mut db, &feeds, NOW).unwrap();
     assert_eq!(result.added, 3);
     // « IA » existe déjà (casse différente) : seule « Recherche » est créée.
     assert_eq!(result.categories_created, 1);
@@ -163,20 +163,20 @@ fn import_adds_sources_and_categories_once() {
     assert_eq!(blog.category_id, Some(ia.id));
 
     // Réimporter le même fichier n'ajoute rien.
-    let again = apply_import(&db, &feeds, NOW).unwrap();
+    let again = apply_import(&mut db, &feeds, NOW).unwrap();
     assert_eq!(again, ImportResult::default());
     assert_eq!(db.list_sources().unwrap().len(), 3);
 }
 
 #[test]
 fn import_cleans_titles() {
-    let db = db();
+    let mut db = db();
     let xml = r#"<opml><body>
 <outline text="  &lt;b&gt;Gras&lt;/b&gt;  " xmlUrl="https://a.example.com/feed"/>
 <outline text="" xmlUrl="https://b.example.com/feed"/>
 </body></opml>"#;
     let feeds = parse_opml(xml.as_bytes()).unwrap();
-    apply_import(&db, &feeds, NOW).unwrap();
+    apply_import(&mut db, &feeds, NOW).unwrap();
     let titles: Vec<_> = db
         .list_sources()
         .unwrap()
@@ -201,9 +201,9 @@ fn export_then_import_gives_back_the_same_sources() {
     let xml = export_opml(&db).unwrap();
     assert!(xml.contains("Blog &amp; &quot;x&quot;"));
 
-    let other = self::db();
+    let mut other = self::db();
     let feeds = parse_opml(xml.as_bytes()).unwrap();
-    let result = apply_import(&other, &feeds, NOW).unwrap();
+    let result = apply_import(&mut other, &feeds, NOW).unwrap();
     assert_eq!(result.added, 2);
     assert_eq!(result.categories_created, 1);
     let mut got: Vec<_> = other

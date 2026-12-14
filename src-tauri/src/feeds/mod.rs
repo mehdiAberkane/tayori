@@ -5,7 +5,7 @@
 //! garde réseau avant d'être visitées.
 
 use feed_rs::model::{Feed, Text};
-use scraper::Selector;
+use scraper::{Html, Selector};
 use serde::Serialize;
 use url::Url;
 
@@ -171,7 +171,11 @@ pub fn parse_preview(body: &[u8], feed_url: &Url) -> Option<FeedPreview> {
 /// Flux déclarés par une page HTML (`<link rel="alternate" type="…">`),
 /// adresses rendues absolues, dans l'ordre de la page, sans doublon.
 pub fn find_feed_links(html: &str, page_url: &Url) -> Vec<Url> {
-    let doc = crate::html::parse_document(html);
+    feed_links_in(&crate::html::parse_document(html), page_url)
+}
+
+/// Comme `find_feed_links`, sur une page déjà analysée.
+pub(crate) fn feed_links_in(doc: &Html, page_url: &Url) -> Vec<Url> {
     let base = Selector::parse("base[href]")
         .ok()
         .and_then(|sel| doc.select(&sel).next())

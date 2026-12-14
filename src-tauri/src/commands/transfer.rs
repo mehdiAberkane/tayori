@@ -93,8 +93,9 @@ pub(crate) fn stage_opml(
     Ok(preview)
 }
 
-/// Importe l'OPML dont l'aperçu a été montré.
-#[tauri::command]
+/// Importe l'OPML dont l'aperçu a été montré. Hors du fil de la fenêtre, pour ne
+/// pas la geler ; de même pour la restauration.
+#[tauri::command(async)]
 pub fn confirm_opml_import(
     db: State<'_, AppDb>,
     pending: State<'_, AppPending>,
@@ -104,8 +105,8 @@ pub fn confirm_opml_import(
         return Err("aucun import en attente".to_owned());
     };
     let result = {
-        let db = lock(&db)?;
-        transfer::apply_import(&db, &feeds, now())?
+        let mut db = lock(&db)?;
+        transfer::apply_import(&mut db, &feeds, now())?
     };
     // Les nouvelles sources sont lues tout de suite.
     scheduler.0.wake();
@@ -191,7 +192,7 @@ pub(crate) fn stage_backup(
 }
 
 /// Restaure la sauvegarde dont l'aperçu a été montré (fusion, rien n'est supprimé).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn confirm_restore(
     db: State<'_, AppDb>,
     net: State<'_, AppNet>,

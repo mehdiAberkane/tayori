@@ -8,7 +8,7 @@
 use scraper::Selector;
 use url::Url;
 
-use crate::feeds::find_feed_links;
+use crate::feeds::feed_links_in;
 
 const FEED_BASE: &str = "https://www.youtube.com/feeds/videos.xml";
 
@@ -113,12 +113,12 @@ pub fn is_consent_page(url: &Url) -> bool {
 /// Identifiant de la chaîne lu dans sa page : flux déclaré, adresse
 /// canonique ou métadonnée `itemprop`.
 pub fn channel_id_in(html: &str, page_url: &Url) -> Option<String> {
-    let from_feed = find_feed_links(html, page_url).into_iter().find_map(|u| {
+    let doc = crate::html::parse_document(html);
+    let from_feed = feed_links_in(&doc, page_url).into_iter().find_map(|u| {
         u.query_pairs()
             .find(|(k, _)| k == "channel_id")
             .map(|(_, v)| v.into_owned())
     });
-    let doc = crate::html::parse_document(html);
     let attr = |css: &str, name: &str| -> Option<String> {
         let sel = Selector::parse(css).ok()?;
         doc.select(&sel)
