@@ -99,14 +99,16 @@ pub fn on_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         return;
     }
     match event {
-        WindowEvent::CloseRequested { .. } => {
-            if let (Some(place), Some(last)) = (Place::of(window), window.try_state::<LastPlace>())
-            {
-                last.set(place);
-            }
-        }
+        WindowEvent::CloseRequested { .. } => remember(window),
         WindowEvent::Destroyed => release(window.app_handle()),
         _ => {}
+    }
+}
+
+/// Retient la place de la fenêtre, pour l'y recréer.
+pub fn remember<R: Runtime>(window: &Window<R>) {
+    if let (Some(place), Some(last)) = (Place::of(window), window.try_state::<LastPlace>()) {
+        last.set(place);
     }
 }
 

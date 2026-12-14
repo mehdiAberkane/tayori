@@ -512,3 +512,27 @@ fn tayori_demarre_sans_fenetre_sauf_apres_une_mise_a_jour() {
     w.db().set_autostart_upgraded().unwrap();
     assert!(w.db().autostart_upgraded().unwrap());
 }
+
+#[test]
+fn la_fenetre_fermee_revient_et_les_autres_sont_ignorees() {
+    let w = Window::with_label("autre");
+    // Une place est retenue, mais son écran n'est plus là : la fenêtre s'ouvre quand même.
+    window::remember(&w.view.as_ref().window());
+    let view = window::create(w.app.handle()).unwrap();
+    let main = view.as_ref().window();
+    w.app.state::<AppScheduler>().0.set_online(false);
+    let online = || w.app.state::<AppScheduler>().0.is_online();
+
+    let other = w.view.as_ref().window();
+    window::on_event(&other, &tauri::WindowEvent::Destroyed);
+    assert!(!online(), "une autre fenêtre ne change rien");
+    window::on_event(&main, &tauri::WindowEvent::Destroyed);
+    assert_eq!(online(), net::has_route());
+}
+
+#[test]
+fn en_developpement_le_lancement_automatique_n_est_pas_reecrit() {
+    let w = Window::open();
+    startup::upgrade_autostart(w.app.handle());
+    assert!(!w.db().autostart_upgraded().unwrap());
+}
