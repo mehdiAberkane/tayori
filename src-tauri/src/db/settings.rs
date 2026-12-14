@@ -75,6 +75,9 @@ const KEY_INTERVAL: &str = "refresh_interval_minutes";
 const KEY_KEEP_READ: &str = "keep_read_days";
 const KEY_LOAD_IMAGES: &str = "load_images";
 const KEY_GENERIC_USER_AGENT: &str = "generic_user_agent";
+/// Notes internes, absentes de la sauvegarde.
+const KEY_WINDOW_AFTER_UPDATE: &str = "window_after_update";
+const KEY_AUTOSTART_UPGRADED: &str = "autostart_minimized";
 
 /// Ce qu'il faut à la planification pour une source.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -179,6 +182,29 @@ impl Database {
     /// Note qu'une clé Claude est, ou n'est plus, dans le coffre du système.
     pub fn set_has_claude_key(&self, present: bool) -> DbResult<()> {
         self.set_setting(KEY_HAS_CLAUDE_KEY, if present { "1" } else { "0" })
+    }
+
+    /// Une mise à jour part de la fenêtre : elle se rouvrira au redémarrage.
+    pub fn set_window_after_update(&self, open: bool) -> DbResult<()> {
+        self.set_setting(KEY_WINDOW_AFTER_UPDATE, if open { "1" } else { "0" })
+    }
+
+    /// Lit la demande ci-dessus, et l'efface : elle ne sert qu'une fois.
+    pub fn take_window_after_update(&self) -> DbResult<bool> {
+        let open = self.setting(KEY_WINDOW_AFTER_UPDATE)?.as_deref() == Some("1");
+        if open {
+            self.set_window_after_update(false)?;
+        }
+        Ok(open)
+    }
+
+    /// Le lancement automatique a-t-il déjà été réécrit pour démarrer sans fenêtre ?
+    pub fn autostart_upgraded(&self) -> DbResult<bool> {
+        Ok(self.setting(KEY_AUTOSTART_UPGRADED)?.is_some())
+    }
+
+    pub fn set_autostart_upgraded(&self) -> DbResult<()> {
+        self.set_setting(KEY_AUTOSTART_UPGRADED, "1")
     }
 
     /// Intervalle propre à une source (`None` : celui des réglages).

@@ -238,7 +238,7 @@ export function AlertsPanel({ sources, onChanged }: Props) {
             checked={autostart}
             onChange={(e) => toggleAutostart(e.target.checked)}
           />
-          Lancer Tayori au démarrage de Windows
+          Lancer Tayori au démarrage de Windows, dans la zone de notification
         </label>
       )}
     </section>

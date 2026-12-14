@@ -11,6 +11,9 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::commands::AppDb;
+use crate::refresh::lock;
+
 /// Notes de version affichées, au plus.
 pub const MAX_NOTES_CHARS: usize = 20_000;
 
@@ -77,14 +80,18 @@ pub async fn check_update<R: Runtime>(
 pub async fn install_update<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppUpdate>,
+    db: State<'_, AppDb>,
 ) -> Result<(), String> {
     let Some(update) = slot(&state).take() else {
         return Err("aucune mise à jour en attente".to_owned());
     };
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|e| format!("mise à jour refusée : {e}"))?;
+    // Noté avant : sous Windows, l'installation ferme l'application elle-même.
+    let reopen = |open| lock(&db.0).set_window_after_update(open);
+    let _ = reopen(true);
+    if let Err(e) = update.download_and_install(|_, _| {}, || {}).await {
+        let _ = reopen(false);
+        return Err(format!("mise à jour refusée : {e}"));
+    }
     app.restart()
 }
 

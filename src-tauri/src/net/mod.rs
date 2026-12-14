@@ -402,5 +402,15 @@ impl FeedFetch for Fetcher {
     }
 }
 
+/// Le PC a-t-il une route vers Internet ? « Connecter » une prise UDP ne fait que
+/// choisir la route : rien n'est envoyé, et ces adresses de documentation
+/// n'existent pas.
+pub fn has_route() -> bool {
+    let routed = |from: &str, to: &str| {
+        std::net::UdpSocket::bind(from).is_ok_and(|socket| socket.connect(to).is_ok())
+    };
+    routed("0.0.0.0:0", "192.0.2.1:9") || routed("[::]:0", "[2001:db8::1]:9")
+}
+
 #[cfg(test)]
 mod tests;
