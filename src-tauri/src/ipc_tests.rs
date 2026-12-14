@@ -426,6 +426,33 @@ fn les_resumes_sont_coupes_par_defaut() {
 }
 
 #[test]
+fn le_resume_du_jour_se_lance_et_rend_son_etat() {
+    let w = Window::open();
+    let state = |w: &Window| w.ok("get_digests", json!({}));
+    assert_eq!(
+        state(&w),
+        json!({ "provider": null, "topics": 0, "running": null, "error": null, "digests": [] })
+    );
+    assert!(w.err("start_digest", json!({})).contains("coupés"));
+    w.ok("cancel_digest", json!({}));
+    w.ok(
+        "update_ai_settings",
+        json!({ "provider": "ollama", "ollamaModel": "mistral" }),
+    );
+    assert_eq!(state(&w)["provider"], "ollama");
+    // Sans article récent, aucun modèle n'est joint.
+    w.ok("start_digest", json!({}));
+    let error = (0..200)
+        .find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            state(&w)["error"].as_str().map(str::to_owned)
+        })
+        .unwrap();
+    assert!(error.contains("aucun article non lu"), "{error}");
+    assert!(state(&w)["running"].is_null());
+}
+
+#[test]
 fn l_actualisation_sans_source_ne_demande_rien() {
     let w = Window::open();
     w.ok("refresh_all_sources", json!({}));

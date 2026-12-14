@@ -190,6 +190,21 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r#"
     CREATE INDEX idx_articles_unread_sort ON articles(sort_at DESC, id DESC) WHERE is_read = 0;
     "#,
+    // Version 13 : résumés du jour, un par catégorie (0 : sans catégorie). Le nom est
+    // recopié : le résumé reste lisible si la catégorie est renommée ou supprimée.
+    r#"
+    CREATE TABLE digests (
+        day         TEXT    NOT NULL,
+        category_id INTEGER NOT NULL,
+        category    TEXT,
+        written_at  INTEGER NOT NULL,
+        provider    TEXT    NOT NULL CHECK (provider IN ('ollama', 'claude')),
+        text        TEXT    NOT NULL,
+        articles    INTEGER NOT NULL,
+        unread      INTEGER NOT NULL,
+        PRIMARY KEY (day, category_id)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

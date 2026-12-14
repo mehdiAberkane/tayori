@@ -164,7 +164,8 @@ pub async fn run_pass<F: FeedFetch>(
         // Un nettoyage raté sera refait au passage suivant.
         if db
             .purge_articles(&purge_limits(now, keep_read_days), now)
-            .and_then(|_| db.compact())
+            .and_then(|_| db.purge_digests(now))
+            .and_then(|()| db.compact())
             .is_ok()
         {
             *scheduler.last_purge() = Some(now);

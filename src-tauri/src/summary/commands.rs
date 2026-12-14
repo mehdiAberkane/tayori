@@ -1,11 +1,13 @@
 //! Commandes du résumé et de ses réglages.
 
+use futures_util::future::Abortable;
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
-use super::{Summarizer, SummaryError, key, prepare};
-use crate::commands::AppDb;
-use crate::db::{AiProvider, AiSettings};
+use super::digest::{self, DigestRun, Progress};
+use super::{Summarizer, SummaryError, Writer, key, prepare};
+use crate::commands::{AppDb, now};
+use crate::db::{AiProvider, AiSettings, Digest};
 use crate::refresh::lock;
 
 /// Longueur maximale d'un nom de modèle.
@@ -76,6 +78,18 @@ pub async fn delete_claude_key(db: State<'_, AppDb>) -> Result<AiSettings, Strin
         .map_err(|e| e.to_string())
 }
 
+/// Le modèle choisi dans les réglages, avec la clé sortie du coffre s'il en faut une.
+async fn writer(settings: &AiSettings) -> Result<Writer, String> {
+    match settings.provider {
+        AiProvider::Off => Err("les résumés sont coupés dans les réglages".to_owned()),
+        AiProvider::Ollama => Ok(Writer::Ollama(settings.ollama_model.clone())),
+        AiProvider::Claude => vault(key::read)
+            .await?
+            .map(Writer::Claude)
+            .ok_or_else(|| SummaryError::MissingKey.to_string()),
+    }
+}
+
 /// Résume un article avec le modèle choisi dans les réglages.
 #[tauri::command]
 pub async fn summarize_article(
@@ -101,15 +115,11 @@ pub async fn summarize_article(
         )
     };
     let input = prepare(&title, &html).map_err(|e| e.to_string())?;
-    let text = match settings.provider {
-        AiProvider::Off => return Err("les résumés sont coupés dans les réglages".to_owned()),
-        AiProvider::Ollama => summarizer.with_ollama(&settings.ollama_model, &input).await,
-        AiProvider::Claude => match vault(key::read).await? {
-            Some(key) => summarizer.with_claude(&key, &input).await,
-            None => Err(SummaryError::MissingKey),
-        },
-    }
-    .map_err(|e| e.to_string())?;
+    let writer = writer(&settings).await?;
+    let text = summarizer
+        .summarize(&writer, &input)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(Summary {
         text,
         truncated: input.truncated,
@@ -120,4 +130,73 @@ pub async fn summarize_article(
 #[tauri::command]
 pub fn cancel_summary(summarizer: State<'_, Summarizer>) {
     summarizer.cancel();
+}
+
+/// Ce que montre la vue « Résumé du jour ».
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DigestOverview {
+    /// Modèle prêt à écrire ; absent si les résumés sont coupés ou mal réglés.
+    pub provider: Option<AiProvider>,
+    /// Catégories à résumer maintenant : autant de demandes au modèle.
+    pub topics: usize,
+    pub running: Option<Progress>,
+    /// Pourquoi le dernier essai s'est arrêté.
+    pub error: Option<String>,
+    pub digests: Vec<Digest>,
+}
+
+#[tauri::command(async)]
+pub fn get_digests(
+    db: State<'_, AppDb>,
+    run: State<'_, DigestRun>,
+) -> Result<DigestOverview, String> {
+    let (running, error) = run.status();
+    let db = lock(&db.0);
+    Ok(DigestOverview {
+        provider: db.ai_settings()?.ready(),
+        topics: db
+            .digest_topics(now() - digest::PERIOD_SECS, digest::MAX_TOPICS)?
+            .len(),
+        running,
+        error,
+        digests: db.list_digests()?,
+    })
+}
+
+/// Lance le résumé du jour et rend la main : la fenêtre suit par l'événement
+/// « digest », et peut se fermer sans l'arrêter.
+#[tauri::command]
+pub async fn start_digest<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, AppDb>,
+    run: State<'_, DigestRun>,
+) -> Result<(), String> {
+    let settings = lock(&db.0).ai_settings()?;
+    let writer = writer(&settings).await?;
+    let registration = run
+        .begin()
+        .ok_or_else(|| "un résumé du jour est déjà en cours".to_owned())?;
+    tauri::async_runtime::spawn(async move {
+        let (db, run) = (app.state::<AppDb>(), app.state::<DigestRun>());
+        let changed = || {
+            let _ = app.emit("digest", ());
+        };
+        let progress = |done, total| {
+            run.advance(done, total);
+            changed();
+        };
+        let summarizer = app.state::<Summarizer>();
+        let work = digest::write(&db.0, &summarizer, &writer, now(), &progress);
+        // Annulé : l'utilisateur le sait, il n'y a pas d'erreur à montrer.
+        let result = Abortable::new(work, registration).await.unwrap_or(Ok(()));
+        run.finish(result.err());
+        changed();
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_digest(run: State<'_, DigestRun>) {
+    run.cancel();
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddSource } from "./components/AddSource";
 import { ArticleFeed } from "./components/ArticleFeed";
+import { DigestView } from "./components/DigestView";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar } from "./components/Sidebar";
 import { UpdatePanel } from "./components/UpdatePanel";
@@ -37,8 +38,7 @@ export default function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   /** Périmètre affiché dans le fil. */
   const [selected, setSelected] = useState<Scope>({ kind: "all" });
-  const [adding, setAdding] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
+  const [view, setView] = useState<"feed" | "add" | "digest" | "settings">("feed");
   /** Actualisation en arrière-plan en cours (événements envoyés par Rust). */
   const [background, setBackground] = useState(false);
   const [online, setOnlineState] = useState(() => navigator.onLine);
@@ -188,7 +188,13 @@ export default function App() {
           : "Tous les articles";
 
   const showAdd =
-    !showSettings && (adding || (loaded && !error && sources.length === 0));
+    view === "add" ||
+    (view !== "settings" && loaded && !error && sources.length === 0);
+
+  function open(scope: Scope) {
+    setSelected(scope);
+    setView("feed");
+  }
 
   return (
     <div className="flex h-screen">
@@ -239,12 +245,10 @@ export default function App() {
               unread={unread}
               total={counts.total}
               kept={counts.kept}
-              selection={showAdd || showSettings ? null : selected}
-              onSelect={(scope) => {
-                setSelected(scope);
-                setAdding(false);
-                setShowSettings(false);
-              }}
+              selection={showAdd || view !== "feed" ? null : selected}
+              onSelect={open}
+              digestOpen={!showAdd && view === "digest"}
+              onOpenDigest={() => setView("digest")}
               onChanged={() => {
                 refresh();
                 setReloadKey((k) => k + 1);
@@ -256,20 +260,14 @@ export default function App() {
           <UpdatePanel auto />
           <button
             type="button"
-            onClick={() => {
-              setAdding(true);
-              setShowSettings(false);
-            }}
+            onClick={() => setView("add")}
             className="w-full rounded-md px-2 py-1.5 text-left text-sm text-sky-600 hover:bg-zinc-100 dark:hover:bg-zinc-900"
           >
             + Ajouter une source
           </button>
           <button
             type="button"
-            onClick={() => {
-              setShowSettings(true);
-              setAdding(false);
-            }}
+            onClick={() => setView("settings")}
             className="w-full rounded-md px-2 py-1.5 text-left text-sm text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
           >
             Réglages
@@ -277,7 +275,7 @@ export default function App() {
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-hidden">
-        {showSettings ? (
+        {view === "settings" ? (
           <div className="h-full overflow-y-auto">
             <SettingsPanel sources={sources} onChanged={refresh} />
           </div>
@@ -292,8 +290,7 @@ export default function App() {
             <AddSource
               categories={categories}
               onAdded={(source) => {
-                setAdding(false);
-                setSelected({ kind: "source", id: source.id });
+                open({ kind: "source", id: source.id });
                 refresh();
                 // Premiers articles de la nouvelle source, sans attendre « Tout actualiser ».
                 refreshSource(source.id)
@@ -305,6 +302,14 @@ export default function App() {
                     refresh();
                   });
               }}
+            />
+          </div>
+        ) : view === "digest" ? (
+          <div className="h-full overflow-y-auto">
+            <DigestView
+              categories={categories}
+              onOpenCategory={open}
+              onOpenSettings={() => setView("settings")}
             />
           </div>
         ) : (

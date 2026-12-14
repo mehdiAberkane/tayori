@@ -369,6 +369,12 @@
           "markdownDescription": "Enables the add_vuln_source command without any pre-configured scope."
         },
         {
+          "description": "Enables the cancel_digest command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-digest",
+          "markdownDescription": "Enables the cancel_digest command without any pre-configured scope."
+        },
+        {
           "description": "Enables the cancel_pending command without any pre-configured scope.",
           "type": "string",
           "const": "allow-cancel-pending",
@@ -481,6 +487,12 @@
           "type": "string",
           "const": "allow-get-database-size",
           "markdownDescription": "Enables the get_database_size command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_digests command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-digests",
+          "markdownDescription": "Enables the get_digests command without any pre-configured scope."
         },
         {
           "description": "Enables the get_settings command without any pre-configured scope.",
@@ -675,6 +687,12 @@
           "markdownDescription": "Enables the set_source_notify command without any pre-configured scope."
         },
         {
+          "description": "Enables the start_digest command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-digest",
+          "markdownDescription": "Enables the start_digest command without any pre-configured scope."
+        },
+        {
           "description": "Enables the summarize_article command without any pre-configured scope.",
           "type": "string",
           "const": "allow-summarize-article",
@@ -721,6 +739,12 @@
           "type": "string",
           "const": "deny-add-vuln-source",
           "markdownDescription": "Denies the add_vuln_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_digest command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-digest",
+          "markdownDescription": "Denies the cancel_digest command without any pre-configured scope."
         },
         {
           "description": "Denies the cancel_pending command without any pre-configured scope.",
@@ -835,6 +859,12 @@
           "type": "string",
           "const": "deny-get-database-size",
           "markdownDescription": "Denies the get_database_size command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_digests command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-digests",
+          "markdownDescription": "Denies the get_digests command without any pre-configured scope."
         },
         {
           "description": "Denies the get_settings command without any pre-configured scope.",
@@ -1027,6 +1057,12 @@
           "type": "string",
           "const": "deny-set-source-notify",
           "markdownDescription": "Denies the set_source_notify command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_digest command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-digest",
+          "markdownDescription": "Denies the start_digest command without any pre-configured scope."
         },
         {
           "description": "Denies the summarize_article command without any pre-configured scope.",

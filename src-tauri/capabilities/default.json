@@ -66,6 +66,9 @@
     "allow-set-claude-key",
     "allow-delete-claude-key",
     "allow-summarize-article",
-    "allow-cancel-summary"
+    "allow-cancel-summary",
+    "allow-get-digests",
+    "allow-start-digest",
+    "allow-cancel-digest"
   ]
 }

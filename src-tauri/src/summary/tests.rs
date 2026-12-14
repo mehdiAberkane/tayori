@@ -7,10 +7,12 @@ use tokio::net::TcpListener;
 use super::*;
 
 /// Requête reçue par le faux service : ligne de requête et en-têtes, puis corps.
-type Seen = Arc<Mutex<Vec<(String, Value)>>>;
+pub(super) type Seen = Arc<Mutex<Vec<(String, Value)>>>;
 
 /// Faux service : répond `route(chemin)` (statut et JSON) et note les requêtes.
-async fn serve(route: impl Fn(&str) -> (u16, Value) + Send + Sync + 'static) -> (Url, Seen) {
+pub(super) async fn serve(
+    route: impl Fn(&str) -> (u16, Value) + Send + Sync + 'static,
+) -> (Url, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = Seen::default();
@@ -60,15 +62,23 @@ async fn serve(route: impl Fn(&str) -> (u16, Value) + Send + Sync + 'static) -> 
     )
 }
 
-fn at(url: &Url) -> Summarizer {
+pub(super) fn at(url: &Url) -> Summarizer {
     Summarizer::with_urls(url.clone(), url.clone()).unwrap()
+}
+
+pub(super) fn ollama(model: &str) -> Writer {
+    Writer::Ollama(model.to_owned())
+}
+
+pub(super) fn claude(key: &str) -> Writer {
+    Writer::Claude(key.to_owned())
 }
 
 fn article() -> Input {
     prepare("Un titre", &format!("<p>{}</p>", "Du texte. ".repeat(60))).unwrap()
 }
 
-fn tags() -> Value {
+pub(super) fn tags() -> Value {
     json!({ "models": [
         { "name": "mistral:latest", "capabilities": ["completion"] },
         { "name": "ancien:7b" },
@@ -79,7 +89,7 @@ fn tags() -> Value {
     ]})
 }
 
-fn claude_says(text: &str, stop: &str) -> Value {
+pub(super) fn claude_says(text: &str, stop: &str) -> Value {
     json!({ "stop_reason": stop, "content": [
         { "type": "thinking", "thinking": "" },
         { "type": "text", "text": text },
@@ -183,13 +193,13 @@ async fn une_consigne_cachee_n_a_pas_d_effet_hors_du_resume() {
     .await;
     assert_eq!(
         at(&url)
-            .with_ollama("mistral:latest", &input)
+            .summarize(&ollama("mistral:latest"), &input)
             .await
             .unwrap(),
         EVIL
     );
 
-    let (claude, seen_claude) = serve(|_| {
+    let (claude_url, seen_claude) = serve(|_| {
         (
             200,
             json!({ "stop_reason": "tool_use", "content": [
@@ -200,7 +210,10 @@ async fn une_consigne_cachee_n_a_pas_d_effet_hors_du_resume() {
     })
     .await;
     assert_eq!(
-        at(&claude).with_claude("sk-ant-x", &input).await.unwrap(),
+        at(&claude_url)
+            .summarize(&claude("sk-ant-x"), &input)
+            .await
+            .unwrap(),
         EVIL
     );
 
@@ -258,7 +271,7 @@ async fn un_modele_execute_ailleurs_ne_recoit_pas_l_article() {
         "",
     ] {
         assert_eq!(
-            at(&url).with_ollama(model, &article()).await,
+            at(&url).summarize(&ollama(model), &article()).await,
             Err(SummaryError::ModelNotLocal)
         );
     }
@@ -286,7 +299,7 @@ async fn une_erreur_d_ollama_est_expliquee() {
     })
     .await;
     let err = at(&url)
-        .with_ollama("mistral:latest", &article())
+        .summarize(&ollama("mistral:latest"), &article())
         .await
         .unwrap_err();
     assert_eq!(
@@ -300,7 +313,10 @@ async fn une_erreur_d_ollama_est_expliquee() {
 #[tokio::test]
 async fn la_demande_a_claude_suit_l_api() {
     let (url, seen) = serve(|_| (200, claude_says("Voilà.", "end_turn"))).await;
-    let text = at(&url).with_claude("sk-ant-x", &article()).await.unwrap();
+    let text = at(&url)
+        .summarize(&claude("sk-ant-x"), &article())
+        .await
+        .unwrap();
     assert_eq!(text, "Voilà.");
     let seen = seen.lock().unwrap();
     let (head, body) = &seen[0];
@@ -320,17 +336,20 @@ async fn la_demande_a_claude_suit_l_api() {
 async fn un_refus_ou_une_reponse_coupee_se_voient() {
     let (url, _) = serve(|_| (200, claude_says("Début", "refusal"))).await;
     assert_eq!(
-        at(&url).with_claude("sk-ant-x", &article()).await,
+        at(&url).summarize(&claude("sk-ant-x"), &article()).await,
         Err(SummaryError::Refused)
     );
     let (url, _) = serve(|_| (200, claude_says("Début", "max_tokens"))).await;
     assert_eq!(
-        at(&url).with_claude("sk-ant-x", &article()).await.unwrap(),
+        at(&url)
+            .summarize(&claude("sk-ant-x"), &article())
+            .await
+            .unwrap(),
         "Début…"
     );
     let (url, _) = serve(|_| (200, claude_says("", "max_tokens"))).await;
     assert_eq!(
-        at(&url).with_claude("sk-ant-x", &article()).await,
+        at(&url).summarize(&claude("sk-ant-x"), &article()).await,
         Err(SummaryError::Empty)
     );
 }
@@ -346,7 +365,7 @@ async fn les_erreurs_de_claude_ne_montrent_pas_la_cle() {
         let (url, _) =
             serve(move |_| (status, json!({ "error": { "message": "crédit épuisé" } }))).await;
         let err = at(&url)
-            .with_claude("sk-ant-secret", &article())
+            .summarize(&claude("sk-ant-secret"), &article())
             .await
             .unwrap_err();
         assert_eq!(err, expected);
@@ -354,7 +373,7 @@ async fn les_erreurs_de_claude_ne_montrent_pas_la_cle() {
     }
     let (url, seen) = serve(|_| (200, Value::Null)).await;
     assert_eq!(
-        at(&url).with_claude("sk-ant-\n", &article()).await,
+        at(&url).summarize(&claude("sk-ant-\n"), &article()).await,
         Err(SummaryError::RefusedKey)
     );
     assert!(seen.lock().unwrap().is_empty());
@@ -364,7 +383,7 @@ async fn les_erreurs_de_claude_ne_montrent_pas_la_cle() {
 async fn une_redirection_n_est_pas_suivie() {
     let (url, seen) = serve(|_| (307, Value::Null)).await;
     assert_eq!(
-        at(&url).with_claude("sk-ant-x", &article()).await,
+        at(&url).summarize(&claude("sk-ant-x"), &article()).await,
         Err(SummaryError::Service(307, String::new()))
     );
     assert_eq!(seen.lock().unwrap().len(), 1);
@@ -380,7 +399,7 @@ async fn une_reponse_demesuree_est_refusee() {
     })
     .await;
     assert!(matches!(
-        at(&url).with_claude("sk-ant-x", &article()).await,
+        at(&url).summarize(&claude("sk-ant-x"), &article()).await,
         Err(SummaryError::Network(_))
     ));
 }
@@ -394,7 +413,8 @@ async fn annuler_arrete_le_resume() {
     let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
     let s = at(&url);
     let input = article();
-    let (result, ()) = tokio::join!(s.with_claude("sk-ant-x", &input), async {
+    let writer = claude("sk-ant-x");
+    let (result, ()) = tokio::join!(s.summarize(&writer, &input), async {
         let _socket = listener.accept().await.unwrap();
         s.cancel();
     });

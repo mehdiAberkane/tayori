@@ -61,6 +61,9 @@ fn main() {
         "delete_claude_key",
         "summarize_article",
         "cancel_summary",
+        "get_digests",
+        "start_digest",
+        "cancel_digest",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

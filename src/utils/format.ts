@@ -10,6 +10,19 @@ export function formatDate(seconds: number | null): string {
   return dateFormat.format(new Date(seconds * 1000));
 }
 
+const dayFormat = new Intl.DateTimeFormat("fr-FR", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
+
+/** Jour en toutes lettres (« lundi 14 décembre ») à partir de « AAAA-MM-JJ ». */
+export function formatDay(day: string): string {
+  // À midi, heure locale : aucun fuseau ne fait changer de jour.
+  const date = new Date(`${day}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? day : dayFormat.format(date);
+}
+
 const relativeFormat = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
 
 /** Date relative (« il y a 3 heures ») ; au-delà d'un mois, date courte. */

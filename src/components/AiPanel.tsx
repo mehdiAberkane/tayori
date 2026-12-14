@@ -60,7 +60,7 @@ export function AiPanel() {
 
   return (
     <section className="space-y-3" aria-label="Résumés">
-      <h3 className="text-sm font-semibold">Résumés d'articles</h3>
+      <h3 className="text-sm font-semibold">Résumés</h3>
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
           {error}
@@ -118,7 +118,8 @@ export function AiPanel() {
           {settings.provider === "claude" && (
             <p className="text-xs text-zinc-500">
               Quand vous cliquez sur « Résumer », le titre et le texte de cet article partent chez
-              Anthropic, avec votre clé. Chaque résumé est payant, sur votre compte.
+              Anthropic, avec votre clé. « Résumer la journée » envoie le titre et le début de 20
+              articles au plus par catégorie. Chaque résumé est payant, sur votre compte.
             </p>
           )}
 

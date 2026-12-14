@@ -12,6 +12,7 @@
 
 pub mod claude;
 pub mod commands;
+pub mod digest;
 pub mod key;
 pub mod ollama;
 
@@ -26,6 +27,8 @@ use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
+
+use crate::db::AiProvider;
 
 /// Texte d'article envoyé au modèle, au plus. En octets, car c'est ce qui suit le
 /// mieux le nombre de jetons d'une langue à l'autre (13 000 environ en japonais,
@@ -98,15 +101,22 @@ impl std::error::Error for SummaryError {}
 /// Ce qui est envoyé au modèle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
+    instructions: &'static str,
     message: String,
     /// L'article était plus long que `MAX_INPUT_BYTES` : seul son début est envoyé.
     pub truncated: bool,
+    /// Temps laissé au modèle pour répondre.
+    timeout: Duration,
+}
+
+/// Texte qui ne peut ni ouvrir ni refermer une balise de la demande.
+fn inert(s: &str) -> String {
+    s.replace('<', "‹").replace('>', "›")
 }
 
 /// Prépare le texte d'un article : texte visible seulement (ni balises, ni
 /// scripts), borné, et placé entre des balises qu'il ne peut pas refermer.
 pub fn prepare(title: &str, html: &str) -> Result<Input, SummaryError> {
-    let inert = |s: &str| s.replace('<', "‹").replace('>', "›");
     let mut text = inert(&crate::html::visible_text(html, MAX_INPUT_BYTES + 1));
     if text.chars().count() < MIN_INPUT_CHARS {
         return Err(SummaryError::TooShort);
@@ -114,12 +124,14 @@ pub fn prepare(title: &str, html: &str) -> Result<Input, SummaryError> {
     let truncated = text.len() > MAX_INPUT_BYTES;
     text.truncate(text.floor_char_boundary(MAX_INPUT_BYTES));
     Ok(Input {
+        instructions: INSTRUCTIONS,
         message: format!(
             "<article>\nTitre : {}\n\n{}\n</article>\n\nRésume cet article.",
             inert(title),
             text
         ),
         truncated,
+        timeout: TIMEOUT,
     })
 }
 
@@ -146,6 +158,21 @@ fn clean_answer(raw: &str) -> Result<String, SummaryError> {
         return Err(SummaryError::Empty);
     }
     Ok(text.to_owned())
+}
+
+/// Qui écrit : un modèle d'Ollama, ou Claude avec une clé.
+pub enum Writer {
+    Ollama(String),
+    Claude(String),
+}
+
+impl Writer {
+    pub fn provider(&self) -> AiProvider {
+        match self {
+            Self::Ollama(_) => AiProvider::Ollama,
+            Self::Claude(_) => AiProvider::Claude,
+        }
+    }
 }
 
 /// Services joints et résumé en cours (un seul à la fois).
@@ -204,18 +231,18 @@ impl Summarizer {
         work.await.unwrap_or(Err(SummaryError::Cancelled))
     }
 
-    pub async fn with_ollama(&self, model: &str, input: &Input) -> Result<String, SummaryError> {
-        self.only_one(async {
-            clean_answer(&ollama::ask(&self.client, &self.ollama, model, input).await?)
-        })
-        .await
+    /// Demande un texte au modèle, sans toucher au résumé d'article en cours.
+    pub async fn write(&self, writer: &Writer, input: &Input) -> Result<String, SummaryError> {
+        let raw = match writer {
+            Writer::Ollama(model) => ollama::ask(&self.client, &self.ollama, model, input).await?,
+            Writer::Claude(key) => claude::ask(&self.client, &self.claude, key, input).await?,
+        };
+        clean_answer(&raw)
     }
 
-    pub async fn with_claude(&self, key: &str, input: &Input) -> Result<String, SummaryError> {
-        self.only_one(async {
-            clean_answer(&claude::ask(&self.client, &self.claude, key, input).await?)
-        })
-        .await
+    /// Résume un article, à la place de celui qui serait encore en cours.
+    pub async fn summarize(&self, writer: &Writer, input: &Input) -> Result<String, SummaryError> {
+        self.only_one(self.write(writer, input)).await
     }
 
     /// Modèles d'Ollama qui tournent sur ce PC.
