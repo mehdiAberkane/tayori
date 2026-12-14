@@ -8,6 +8,7 @@ pub mod net;
 pub mod products;
 pub mod reader;
 pub mod refresh;
+pub mod startup;
 pub mod summary;
 pub mod transfer;
 pub mod tray;
@@ -19,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use commands::{AppDb, AppNet, AppScheduler};
 use refresh::scheduler::{self, RefreshEvent, Scheduler};
 use serde::Serialize;
-use tauri::{Emitter, Manager, Runtime, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, Runtime};
 use tauri_plugin_notification::NotificationExt;
 
 /// Informations affichées dans la fenêtre (nom, version).
@@ -120,10 +121,11 @@ fn manage_states<R: Runtime>(
     fetcher.set_generic_user_agent(database.settings()?.generic_user_agent);
     app.manage(AppDb(Mutex::new(database)));
     app.manage(AppNet(fetcher));
-    app.manage(AppScheduler(Arc::new(Scheduler::default())));
+    app.manage(AppScheduler(Arc::new(Scheduler::new(net::has_route))));
     app.manage(reader::images::ArticleImages::default());
     app.manage(commands::AppPending::default());
     app.manage(update::AppUpdate::default());
+    app.manage(window::LastPlace::default());
     app.manage(summary::Summarizer::new()?);
     Ok(())
 }
@@ -132,15 +134,17 @@ pub fn run() {
     tauri::Builder::default()
         // Instance unique (en premier) : relancer Tayori ramène la fenêtre
         // déjà ouverte au lieu d'en ouvrir une seconde.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !startup::is_minimized(args) {
+                window::show(app);
+            }
         }))
         // Notifications, lancement au démarrage : utilisés depuis Rust
         // seulement, aucune permission notification ni autostart pour la fenêtre.
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
+            Some(vec![startup::MINIMIZED_ARG]),
         ))
         // Ouverture des liens depuis Rust seulement : aucune permission opener
         // n'est donnée à la fenêtre (voir commands::reader).
@@ -157,8 +161,12 @@ pub fn run() {
             manage_states(app, database)?;
 
             // Après les états ci-dessus : la page appelle les commandes dès son chargement.
-            window::create(app)?;
+            let minimized = startup::is_minimized(std::env::args());
+            if startup::opens_window(app.handle(), minimized) {
+                window::create(app.handle())?;
+            }
             tray::create(app.handle())?;
+            startup::upgrade_autostart(app.handle());
 
             // Actualisation en arrière-plan : au lancement, puis selon les
             // intervalles. La fenêtre reçoit un événement « refresh » ; les
@@ -190,17 +198,24 @@ pub fn run() {
             });
             Ok(())
         })
-        // Fermer la fenêtre la masque : Tayori reste dans la zone de
-        // notification et continue d'actualiser (« Quitter » dans son menu).
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-        })
+        .on_window_event(window::on_event)
         .invoke_handler(app_handler!())
-        .run(tauri::generate_context!())
-        .expect("erreur au lancement de Tayori");
+        .build(tauri::generate_context!())
+        .expect("erreur au lancement de Tayori")
+        .run(|_app, event| match event {
+            // Plus de fenêtre : Tayori reste dans la zone de notification et
+            // continue d'actualiser. « Quitter » et une mise à jour donnent un code.
+            RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
+            // Clic sur l'icône du Dock.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => window::show(_app),
+            _ => {}
+        });
 }
 
 #[cfg(test)]

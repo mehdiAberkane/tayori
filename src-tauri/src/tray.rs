@@ -1,6 +1,6 @@
 //! Icône de la zone de notification : menu « Ouvrir », « Actualiser »,
-//! « Quitter », et nombre de non lus dans l'info-bulle. Fermer la fenêtre la
-//! masque : Tayori continue d'actualiser en arrière-plan.
+//! « Quitter », et nombre de non lus dans l'info-bulle. Fermer la fenêtre ne
+//! quitte pas : Tayori continue d'actualiser en arrière-plan.
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -8,6 +8,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use crate::commands::{AppDb, AppScheduler};
 use crate::refresh::lock;
+use crate::window;
 
 const TRAY_ID: &str = "tayori";
 const MENU_OPEN: &str = "open";
@@ -20,15 +21,6 @@ pub fn tooltip(unread: u64) -> String {
         0 => "Tayori".to_owned(),
         1 => "Tayori — 1 non lu".to_owned(),
         n => format!("Tayori — {n} non lus"),
-    }
-}
-
-/// Ramène la fenêtre principale au premier plan.
-pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
     }
 }
 
@@ -59,7 +51,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            MENU_OPEN => show_main_window(app),
+            MENU_OPEN => window::show(app),
             MENU_REFRESH => {
                 // Un passage automatique : il notifie les nouveaux articles.
                 if let Some(scheduler) = app.try_state::<AppScheduler>() {
@@ -76,7 +68,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 ..
             } = event
             {
-                show_main_window(tray.app_handle());
+                window::show(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {

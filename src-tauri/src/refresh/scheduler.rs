@@ -1,6 +1,7 @@
 //! Actualisation en arrière-plan : au lancement, puis toutes les minutes on
-//! regarde quelles sources sont dues. Rien ne part quand la fenêtre signale
-//! que le PC est hors ligne ; le retour du réseau relance un passage.
+//! regarde quelles sources sont dues. Rien ne part quand le PC est hors
+//! ligne : la fenêtre le signale et son retour relance un passage ; sans
+//! fenêtre, on regarde à chaque tic si une route vers Internet existe.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,7 +29,10 @@ pub enum RefreshEvent {
 /// État partagé entre la boucle et les commandes.
 #[derive(Debug)]
 pub struct Scheduler {
-    online: AtomicBool,
+    /// Dit par la fenêtre ; `None` quand elle est fermée.
+    online: Mutex<Option<bool>>,
+    /// Le PC a-t-il une route vers Internet ?
+    has_route: fn() -> bool,
     /// Le prochain passage actualise toutes les sources en bonne santé, pas
     /// seulement celles qui sont dues (« Actualiser » de la zone de notification).
     force: AtomicBool,
@@ -41,25 +45,42 @@ pub struct Scheduler {
 
 impl Default for Scheduler {
     fn default() -> Self {
+        Self::new(|| true)
+    }
+}
+
+impl Scheduler {
+    pub fn new(has_route: fn() -> bool) -> Self {
         Self {
-            online: AtomicBool::new(true),
+            online: Mutex::new(None),
+            has_route,
             force: AtomicBool::new(false),
             wake: Notify::new(),
             pass: tokio::sync::Mutex::new(()),
             last_purge: Mutex::new(None),
         }
     }
-}
 
-impl Scheduler {
+    fn online(&self) -> std::sync::MutexGuard<'_, Option<bool>> {
+        self.online
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     pub fn is_online(&self) -> bool {
-        self.online.load(Ordering::SeqCst)
+        let told = *self.online();
+        told.unwrap_or_else(self.has_route)
+    }
+
+    /// La fenêtre est fermée : ce qu'elle a dit ne vaut plus.
+    pub fn forget_online(&self) {
+        *self.online() = None;
     }
 
     /// Signalé par la fenêtre ; le retour en ligne relance un passage.
     pub fn set_online(&self, online: bool) {
-        let was = self.online.swap(online, Ordering::SeqCst);
-        if online && !was {
+        let was = self.online().replace(online);
+        if online && was == Some(false) {
             self.wake.notify_one();
         }
     }
@@ -171,5 +192,29 @@ pub async fn run_forever<F: FeedFetch>(
             () = tokio::time::sleep(TICK) => {}
             () = scheduler.wake.notified() => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sans_fenetre_la_route_vers_internet_decide() {
+        let offline = Scheduler::new(|| false);
+        assert!(!offline.is_online());
+        offline.set_online(true);
+        assert!(
+            offline.is_online(),
+            "la fenêtre a raison tant qu'elle est là"
+        );
+        offline.forget_online();
+        assert!(!offline.is_online());
+
+        let online = Scheduler::new(|| true);
+        online.set_online(false);
+        assert!(!online.is_online());
+        online.forget_online();
+        assert!(online.is_online());
     }
 }

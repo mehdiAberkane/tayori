@@ -2,9 +2,24 @@
 //! distante ne s'y charge, et aucune autre fenêtre ne peut être ouverte depuis
 //! la page ; les liens partent dans le navigateur du système
 //! (`commands::reader::open_article_link`).
+//!
+//! La fermer la détruit, pour libérer la mémoire du moteur web ; elle est
+//! recréée à l'ouverture suivante, à la même place.
+
+use std::sync::{Mutex, PoisonError};
 
 use tauri::webview::NewWindowResponse;
-use tauri::{App, Runtime, Url, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, Url, WebviewWindow,
+    WebviewWindowBuilder, Window, WindowEvent,
+};
+
+use crate::commands::{AppPending, AppScheduler};
+use crate::reader::images::ArticleImages;
+use crate::summary::Summarizer;
+
+/// Nom de la seule fenêtre (`tauri.conf.json`).
+const MAIN: &str = "main";
 
 /// Adresse de l'application : `http://tauri.localhost` sous Windows (servie par
 /// Tauri, jamais par le réseau), `tauri://localhost` ailleurs.
@@ -24,8 +39,11 @@ pub fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
 }
 
 /// Crée la fenêtre décrite dans `tauri.conf.json` (`"create": false`), avec ses
-/// gardes de navigation.
-pub fn create<R: Runtime>(app: &App<R>) -> tauri::Result<WebviewWindow<R>> {
+/// gardes de navigation, là où elle était à sa dernière fermeture.
+///
+/// À appeler au démarrage ou par `show` : sous Windows, créer une fenêtre
+/// depuis un gestionnaire d'événement bloque l'application.
+pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     let config = app
         .config()
         .app
@@ -35,10 +53,142 @@ pub fn create<R: Runtime>(app: &App<R>) -> tauri::Result<WebviewWindow<R>> {
     let dev_url = tauri::is_dev()
         .then(|| app.config().build.dev_url.clone())
         .flatten();
-    WebviewWindowBuilder::from_config(app.handle(), config)?
+    let window = WebviewWindowBuilder::from_config(app, config)?
+        .visible(false)
         .on_navigation(move |url| is_app_url(url, dev_url.as_ref()))
         .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()
+        .build()?;
+    if let Some(place) = app.try_state::<LastPlace>().and_then(|last| last.get()) {
+        place.restore(&window);
+    }
+    focus(&window);
+    Ok(window)
+}
+
+fn focus<R: Runtime>(window: &WebviewWindow<R>) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// Ramène la fenêtre au premier plan, ou la recrée si elle a été fermée.
+pub fn show<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        focus(&window);
+        return;
+    }
+    // Deux demandes de suite n'ouvrent qu'une fenêtre.
+    static OPENING: Mutex<()> = Mutex::new(());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _one = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
+        match app.get_webview_window(MAIN) {
+            Some(window) => focus(&window),
+            None => {
+                if let Err(e) = create(&app) {
+                    eprintln!("fenêtre impossible à ouvrir : {e}");
+                }
+            }
+        }
+    });
+}
+
+/// Suit la fermeture de la fenêtre.
+pub fn on_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+    if window.label() != MAIN {
+        return;
+    }
+    match event {
+        WindowEvent::CloseRequested { .. } => remember(window),
+        WindowEvent::Destroyed => release(window.app_handle()),
+        _ => {}
+    }
+}
+
+/// Retient la place de la fenêtre, pour l'y recréer.
+pub fn remember<R: Runtime>(window: &Window<R>) {
+    if let (Some(place), Some(last)) = (Place::of(window), window.try_state::<LastPlace>()) {
+        last.set(place);
+    }
+}
+
+/// Oublie ce qui ne servait qu'à la fenêtre : import en attente, images de
+/// l'article ouvert, résumé en cours (son résultat n'irait nulle part).
+pub fn release<R: Runtime>(app: &AppHandle<R>) {
+    crate::commands::transfer::cancel_pending(app.state::<AppPending>());
+    app.state::<ArticleImages>().close();
+    app.state::<Summarizer>().cancel();
+    app.state::<AppScheduler>().0.forget_online();
+}
+
+/// Place de la fenêtre, gardée tant que Tayori tourne.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    maximized: bool,
+}
+
+#[derive(Default)]
+pub struct LastPlace(Mutex<Option<Place>>);
+
+impl LastPlace {
+    fn get(&self) -> Option<Place> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Agrandie, la fenêtre garde aussi la taille qu'elle avait avant.
+    fn set(&self, place: Place) {
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *last = Some(match *last {
+            Some(before) if place.maximized => Place {
+                maximized: true,
+                ..before
+            },
+            _ => place,
+        });
+    }
+}
+
+impl Place {
+    /// `None` si la fenêtre est réduite : sa position ne veut alors rien dire.
+    fn of<R: Runtime>(window: &Window<R>) -> Option<Self> {
+        if window.is_minimized().unwrap_or(true) {
+            return None;
+        }
+        Some(Self {
+            position: window.outer_position().ok()?,
+            size: window.inner_size().ok()?,
+            maximized: window.is_maximized().ok()?,
+        })
+    }
+
+    fn restore<R: Runtime>(self, window: &WebviewWindow<R>) {
+        // Un écran débranché depuis : la fenêtre reste à sa place par défaut.
+        let on_screen = window.available_monitors().is_ok_and(|monitors| {
+            monitors
+                .iter()
+                .any(|m| self.starts_on(*m.position(), *m.size()))
+        });
+        if on_screen {
+            let _ = window.set_position(self.position);
+            let _ = window.set_size(self.size);
+        }
+        if self.maximized {
+            let _ = window.maximize();
+        }
+    }
+
+    /// Le haut de la fenêtre, par où on la déplace, est-il sur cet écran ?
+    fn starts_on(self, screen: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> bool {
+        const MARGIN: i64 = 50;
+        let inside = |at: i32, start: i32, length: u32| {
+            let offset = i64::from(at) - i64::from(start);
+            offset >= -MARGIN && offset + MARGIN < i64::from(length)
+        };
+        inside(self.position.x, screen.x, size.width)
+            && inside(self.position.y, screen.y, size.height)
+    }
 }
 
 #[cfg(test)]
@@ -92,6 +242,7 @@ mod tests {
         let windows = conf["app"]["windows"].as_array().unwrap();
         assert_eq!(windows.len(), 1);
         assert_eq!(windows[0]["create"], false);
+        assert_eq!(windows[0]["label"], MAIN);
 
         let capability: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
@@ -107,5 +258,40 @@ mod tests {
             not_ours,
             ["core:event:allow-listen", "core:event:allow-unlisten"]
         );
+    }
+
+    fn place(x: i32, y: i32, width: u32, maximized: bool) -> Place {
+        Place {
+            position: PhysicalPosition::new(x, y),
+            size: PhysicalSize::new(width, 800),
+            maximized,
+        }
+    }
+
+    #[test]
+    fn la_fenetre_ne_revient_que_sur_un_ecran_present() {
+        let on = |x, y, left| {
+            place(x, y, 1200, false).starts_on(
+                PhysicalPosition::new(left, 0),
+                PhysicalSize::new(1920, 1080),
+            )
+        };
+        assert!(on(100, 100, 0));
+        assert!(on(-8, 0, 0), "bords invisibles de Windows");
+        assert!(on(-1800, 10, -1920), "écran de gauche");
+        assert!(!on(-1800, 10, 0), "écran débranché");
+        assert!(!on(1900, 10, 0));
+        assert!(!on(100, 1070, 0));
+        assert!(!on(i32::MIN, i32::MAX, 0));
+    }
+
+    #[test]
+    fn une_fenetre_agrandie_garde_sa_taille_d_avant() {
+        let last = LastPlace::default();
+        last.set(place(10, 10, 900, false));
+        last.set(place(-8, -8, 1936, true));
+        assert_eq!(last.get(), Some(place(10, 10, 900, true)));
+        last.set(place(20, 20, 1000, false));
+        assert_eq!(last.get(), Some(place(20, 20, 1000, false)));
     }
 }

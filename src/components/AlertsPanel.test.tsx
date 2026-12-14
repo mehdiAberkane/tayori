@@ -129,7 +129,7 @@ describe("AlertsPanel", () => {
     backend();
     render(<AlertsPanel sources={[]} onChanged={vi.fn()} />);
     const box = (await screen.findByLabelText(
-      "Lancer Tayori au démarrage de Windows",
+      "Lancer Tayori au démarrage de Windows, dans la zone de notification",
     )) as HTMLInputElement;
     expect(box.checked).toBe(false);
     fireEvent.click(box);
@@ -141,7 +141,7 @@ describe("AlertsPanel", () => {
     backend({ get_autostart: new Error("indisponible") });
     render(<AlertsPanel sources={[]} onChanged={vi.fn()} />);
     expect(await screen.findByText("« CVE »")).toBeTruthy();
-    expect(screen.queryByLabelText("Lancer Tayori au démarrage de Windows")).toBeNull();
+    expect(screen.queryByLabelText("Lancer Tayori au démarrage de Windows, dans la zone de notification")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

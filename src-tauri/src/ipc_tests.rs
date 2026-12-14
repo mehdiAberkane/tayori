@@ -438,7 +438,7 @@ fn l_actualisation_sans_source_ne_demande_rien() {
     );
     // Sans icône ni fenêtre à montrer, rien ne casse.
     crate::tray::update_unread(w.app.handle());
-    crate::tray::show_main_window(w.app.handle());
+    crate::window::show(w.app.handle());
 }
 
 /// Critère du ticket : gardé, sauvegardé, restauré sur une base vide, puis lu.
@@ -463,4 +463,76 @@ fn un_article_garde_se_lit_encore_apres_une_restauration() {
     let view = new.ok("read_article", json!({ "id": found[0]["id"] }));
     let content = view["content"].to_string();
     assert!(content.contains("Texte") && !content.contains("onclick") && !content.contains("x()"));
+}
+
+#[test]
+fn fermer_la_fenetre_oublie_ce_qui_ne_servait_qu_a_elle() {
+    use crate::commands::transfer::stage_opml;
+    let w = Window::open();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.opml");
+    let opml = r#"<opml version="2.0"><body><outline type="rss" text="Blog" xmlUrl="https://exemple.fr/feed"/></body></opml>"#;
+    std::fs::write(&path, opml).unwrap();
+    let pending = w.app.state::<commands::AppPending>();
+    stage_opml(&path, &w.app.state::<AppDb>(), &pending).unwrap();
+    w.ok("set_online", json!({ "online": false }));
+
+    window::release(w.app.handle());
+    w.err("confirm_opml_import", json!({}));
+    // « Hors ligne » dit par une fenêtre fermée ne bloque pas l'actualisation.
+    let scheduler = Arc::clone(&w.app.state::<AppScheduler>().0);
+    assert_eq!(scheduler.is_online(), net::has_route());
+}
+
+#[test]
+fn la_fenetre_est_recreee_quand_on_la_demande() {
+    let w = Window::with_label("autre");
+    assert!(w.app.get_webview_window("main").is_none());
+    window::show(w.app.handle());
+    window::show(w.app.handle());
+    for _ in 0..500 {
+        if w.app.get_webview_window("main").is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("la fenêtre n'a pas été recréée");
+}
+
+#[test]
+fn tayori_demarre_sans_fenetre_sauf_apres_une_mise_a_jour() {
+    let w = Window::open();
+    let opens = |minimized| startup::opens_window(w.app.handle(), minimized);
+    assert!(opens(false));
+    assert!(!opens(true));
+    w.db().set_window_after_update(true).unwrap();
+    assert!(opens(true));
+    assert!(!opens(true), "une seule fois");
+    assert!(!w.db().autostart_upgraded().unwrap());
+    w.db().set_autostart_upgraded().unwrap();
+    assert!(w.db().autostart_upgraded().unwrap());
+}
+
+#[test]
+fn la_fenetre_fermee_revient_et_les_autres_sont_ignorees() {
+    let w = Window::with_label("autre");
+    // Une place est retenue, mais son écran n'est plus là : la fenêtre s'ouvre quand même.
+    window::remember(&w.view.as_ref().window());
+    let view = window::create(w.app.handle()).unwrap();
+    let main = view.as_ref().window();
+    w.app.state::<AppScheduler>().0.set_online(false);
+    let online = || w.app.state::<AppScheduler>().0.is_online();
+
+    let other = w.view.as_ref().window();
+    window::on_event(&other, &tauri::WindowEvent::Destroyed);
+    assert!(!online(), "une autre fenêtre ne change rien");
+    window::on_event(&main, &tauri::WindowEvent::Destroyed);
+    assert_eq!(online(), net::has_route());
+}
+
+#[test]
+fn en_developpement_le_lancement_automatique_n_est_pas_reecrit() {
+    let w = Window::open();
+    startup::upgrade_autostart(w.app.handle());
+    assert!(!w.db().autostart_upgraded().unwrap());
 }

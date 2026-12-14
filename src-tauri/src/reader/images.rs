@@ -60,6 +60,11 @@ impl ArticleImages {
         });
     }
 
+    /// La fenêtre se ferme : plus aucune image à charger.
+    pub fn close(&self) {
+        *self.current() = None;
+    }
+
     /// Charge la n-ième image de l'article ouvert, en adresse `data:`.
     pub async fn load<F: Fetch>(
         &self,
