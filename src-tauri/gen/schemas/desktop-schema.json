@@ -495,6 +495,12 @@
           "markdownDescription": "Enables the get_autostart command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-background",
+          "markdownDescription": "Enables the get_background command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_database_size command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-database-size",
@@ -591,6 +597,12 @@
           "markdownDescription": "Enables the open_series command without any pre-configured scope."
         },
         {
+          "description": "Enables the pick_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick-background",
+          "markdownDescription": "Enables the pick_background command without any pre-configured scope."
+        },
+        {
           "description": "Enables the pick_backup command without any pre-configured scope.",
           "type": "string",
           "const": "allow-pick-backup",
@@ -669,6 +681,12 @@
           "markdownDescription": "Enables the set_autostart command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-background",
+          "markdownDescription": "Enables the set_background command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_category_color command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-category-color",
@@ -685,6 +703,12 @@
           "type": "string",
           "const": "allow-set-claude-key",
           "markdownDescription": "Enables the set_claude_key command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_glass command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-glass",
+          "markdownDescription": "Enables the set_glass command without any pre-configured scope."
         },
         {
           "description": "Enables the set_online command without any pre-configured scope.",
@@ -909,6 +933,12 @@
           "markdownDescription": "Denies the get_autostart command without any pre-configured scope."
         },
         {
+          "description": "Denies the get_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-background",
+          "markdownDescription": "Denies the get_background command without any pre-configured scope."
+        },
+        {
           "description": "Denies the get_database_size command without any pre-configured scope.",
           "type": "string",
           "const": "deny-get-database-size",
@@ -1005,6 +1035,12 @@
           "markdownDescription": "Denies the open_series command without any pre-configured scope."
         },
         {
+          "description": "Denies the pick_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick-background",
+          "markdownDescription": "Denies the pick_background command without any pre-configured scope."
+        },
+        {
           "description": "Denies the pick_backup command without any pre-configured scope.",
           "type": "string",
           "const": "deny-pick-backup",
@@ -1083,6 +1119,12 @@
           "markdownDescription": "Denies the set_autostart command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_background command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-background",
+          "markdownDescription": "Denies the set_background command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_category_color command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-category-color",
@@ -1099,6 +1141,12 @@
           "type": "string",
           "const": "deny-set-claude-key",
           "markdownDescription": "Denies the set_claude_key command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_glass command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-glass",
+          "markdownDescription": "Denies the set_glass command without any pre-configured scope."
         },
         {
           "description": "Denies the set_online command without any pre-configured scope.",

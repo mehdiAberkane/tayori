@@ -69,7 +69,7 @@ export function SettingsPanel({ sources, onChanged, appearance }: Props) {
   return (
     <section className="mx-auto w-full max-w-2xl space-y-6 p-6" aria-label="Réglages">
       <h2 className="text-lg font-semibold">Réglages</h2>
-      <AppearancePanel appearance={appearance.appearance} onChange={appearance.change} />
+      <AppearancePanel control={appearance} />
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}

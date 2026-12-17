@@ -202,6 +202,13 @@ export default function App() {
 
   return (
     <div className="flex h-screen">
+      {appearance.background && (
+        <div
+          className="backdrop-image"
+          style={{ backgroundImage: `url("${appearance.background}")` }}
+          aria-hidden
+        />
+      )}
       <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-side">
         <header className="flex items-baseline gap-2 px-4 pt-4 pb-2">
           <h1 className="text-xl font-semibold tracking-tight">Tayori</h1>

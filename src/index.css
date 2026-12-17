@@ -5,23 +5,66 @@
    thème choisi. `appearance.test.ts` refuse une teinte Tailwind en dur. */
 @theme inline {
   --color-page: var(--bg);
-  --color-side: var(--sidebar);
+  --color-side: var(--ink-side);
   --color-panel: var(--panel);
-  --color-hover: var(--card-hover);
+  --color-hover: var(--ink-hover);
   --color-soft: var(--accent-soft);
   --color-line: var(--line);
   --color-field: var(--border);
   --color-fg: var(--text);
-  --color-muted: var(--muted);
+  --color-muted: var(--ink-muted);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
-  --color-link: var(--accent-text);
-  --color-danger: var(--danger-text);
-  --color-warn: var(--warn-text);
-  --color-ok: var(--ok-text);
+  --color-link: var(--ink-link);
+  --color-danger: var(--ink-danger);
+  --color-warn: var(--ink-warn);
+  --color-ok: var(--ink-ok);
   --radius-sm: calc(var(--radius) / 2);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) * 1.25);
+}
+
+/* Couleurs qui changent quand un décor (image de fond, bureau flouté) passe
+   derrière les textes : ailleurs, celles du thème. */
+:root {
+  --ink-side: var(--sidebar);
+  --ink-hover: var(--card-hover);
+  --ink-muted: var(--muted);
+  --ink-link: var(--accent-text);
+  --ink-danger: var(--danger-text);
+  --ink-warn: var(--warn-text);
+  --ink-ok: var(--ok-text);
+}
+/* Textes renforcés et surfaces translucides. Avec `--image-max`, ils gardent un
+   contraste de 4,5 sur n'importe quelle image (`appearance.test.ts`). */
+:root:is([data-image], [data-glass][data-palette="verre"]):not([data-palette="contraste"]) {
+  --ink-side: color-mix(in srgb, var(--sidebar) 40%, transparent);
+  --ink-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --ink-muted: color-mix(in srgb, var(--text) 65%, var(--muted));
+  --ink-link: color-mix(in srgb, var(--text) 65%, var(--accent-text));
+  --ink-danger: color-mix(in srgb, var(--text) 65%, var(--danger-text));
+  --ink-warn: color-mix(in srgb, var(--text) 65%, var(--warn-text));
+  --ink-ok: color-mix(in srgb, var(--text) 65%, var(--ok-text));
+}
+/* L'image remplace les motifs du thème. `--image-strength` : réglage, de 0 à 1. */
+.backdrop-image {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: center / cover no-repeat;
+  opacity: calc(var(--image-max) * var(--image-strength, 1));
+}
+:root[data-image]:not([data-palette="contraste"]) {
+  background: var(--bg);
+}
+:root[data-image] #root::before {
+  content: none;
+}
+/* Windows 11 dessine le bureau flouté ; un voile du thème le recouvre en partie.
+   L'aperçu d'un autre thème garde son fond opaque. */
+:root[data-glass][data-palette="verre"]:not([data-image]) {
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
 }
 
 :root {
@@ -60,19 +103,19 @@ body {
 .reader-content blockquote {
   border-left: 3px solid var(--border);
   padding-left: 1em;
-  color: var(--muted);
+  color: var(--ink-muted);
 }
 .reader-content code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.9em;
-  background: var(--card-hover);
+  background: var(--ink-hover);
   border-radius: 0.25em;
   padding: 0.1em 0.3em;
 }
 .reader-content pre {
   overflow-x: auto;
   white-space: pre;
-  background: var(--card-hover);
+  background: var(--ink-hover);
   border-radius: 0.4em;
   padding: 0.75em 1em;
 }
@@ -81,7 +124,7 @@ body {
   border: 1px solid var(--border);
   padding: 0.25em 0.5em;
 }
-.reader-content figcaption { font-size: 0.85em; color: var(--muted); }
+.reader-content figcaption { font-size: 0.85em; color: var(--ink-muted); }
 .reader-content hr { margin-block: 1.5em; border-color: var(--border); }
 
 /* Vignette d'un thème dans les réglages : la colonne, puis trois articles. */

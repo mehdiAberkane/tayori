@@ -84,6 +84,9 @@ pub struct BackupAppearance {
     /// En texte : un mode inconnu ne doit pas faire refuser la sauvegarde.
     pub mode: String,
     pub compact: bool,
+    /// Absente des sauvegardes plus anciennes. L'image, elle, n'y est pas.
+    #[serde(default, rename = "imageStrength")]
+    pub image_strength: Option<u8>,
 }
 
 /// Fichier de sauvegarde (JSON).
@@ -260,6 +263,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
                 palette: appearance.palette,
                 mode: appearance.mode.as_str().to_owned(),
                 compact: appearance.compact,
+                image_strength: Some(appearance.image_strength),
             }),
         },
         categories: categories

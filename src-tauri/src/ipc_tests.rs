@@ -455,25 +455,52 @@ fn le_resume_du_jour_se_lance_et_rend_son_etat() {
 #[test]
 fn l_apparence_se_regle_et_un_theme_invalide_redevient_celui_de_base() {
     let w = Window::open();
-    let base = json!({ "palette": "base", "mode": "system", "compact": false });
+    let base =
+        json!({ "palette": "base", "mode": "system", "compact": false, "imageStrength": 100 });
     assert_eq!(w.ok("get_appearance", json!({})), base);
-    let neon = json!({ "palette": "neon", "mode": "light", "compact": true });
+    let neon = json!({ "palette": "neon", "mode": "light", "compact": true, "imageStrength": 35 });
     assert_eq!(w.ok("set_appearance", neon.clone()), neon);
     assert_eq!(w.ok("get_appearance", json!({})), neon);
     for bad in ["", "Néon", "a b", "x\"]{}", &"a".repeat(21)] {
         let saved = w.ok(
             "set_appearance",
-            json!({ "palette": bad, "mode": "dark", "compact": false }),
+            json!({ "palette": bad, "mode": "dark", "compact": false, "imageStrength": 100 }),
         );
         assert_eq!(saved["palette"], "base", "{bad}");
     }
     w.err(
         "set_appearance",
-        json!({ "palette": "base", "mode": "rose", "compact": false }),
+        json!({ "palette": "base", "mode": "rose", "compact": false, "imageStrength": 100 }),
     );
     for theme in [json!("dark"), json!("light"), json!(null)] {
         w.ok("set_title_bar", json!({ "theme": theme }));
     }
+}
+
+#[test]
+fn l_image_de_fond_est_gardee_verifiee_et_enlevee() {
+    let w = Window::open();
+    assert_eq!(w.ok("get_background", json!({})), Value::Null);
+    let image = "data:image/jpeg;base64,/9j/4AA=";
+    w.ok("set_background", json!({ "image": image }));
+    assert_eq!(w.ok("get_background", json!({})), image);
+    w.err(
+        "set_background",
+        json!({ "image": "https://evil.fr/a.jpg" }),
+    );
+    assert_eq!(w.ok("get_background", json!({})), image);
+    w.ok("set_background", json!({ "image": null }));
+    assert_eq!(w.ok("get_background", json!({})), Value::Null);
+
+    let weak = json!({ "palette": "base", "mode": "dark", "compact": false, "imageStrength": 0 });
+    assert_eq!(w.ok("set_appearance", weak)["imageStrength"], 10);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn sans_windows_11_la_fenetre_reste_opaque() {
+    let w = Window::open();
+    assert_eq!(w.ok("set_glass", json!({ "shown": true })), false);
 }
 
 #[test]

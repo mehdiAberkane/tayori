@@ -1,5 +1,6 @@
 pub mod agenda;
 pub mod alerts;
+pub mod background;
 pub mod commands;
 pub mod db;
 pub mod feeds;
@@ -113,6 +114,10 @@ macro_rules! app_handler {
             commands::appearance::get_appearance,
             commands::appearance::set_appearance,
             commands::appearance::set_title_bar,
+            commands::appearance::set_glass,
+            commands::appearance::get_background,
+            commands::appearance::pick_background,
+            commands::appearance::set_background,
             commands::agenda::get_agenda,
             commands::agenda::set_agenda_enabled,
             commands::agenda::set_reminder,
