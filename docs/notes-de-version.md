@@ -3,6 +3,40 @@
 Chaque section `## vX.Y.Z` est reprise telle quelle par la publication et
 affichée dans Tayori, comme du texte, avant d'installer la mise à jour.
 
+## v0.3.0
+
+À savoir avant d'installer
+- La base est convertie au premier lancement : les versions précédentes ne
+  pourront plus l'ouvrir. Faites une sauvegarde avant (Réglages,
+  « Sauvegarder… »).
+
+Lecture
+- Article entier : quand un flux ne donne qu'un extrait, « Charger l'article
+  entier » va chercher le texte sur la page du site, qui voit alors votre
+  adresse IP. « Articles entiers », dans le menu « ⋯ » d'une source, le fait dès
+  l'ouverture. Un article réservé aux abonnés reste incomplet.
+- Doublons : la même annonce dans plusieurs sources ne prend plus qu'une ligne,
+  avec « N sources en parlent ». La lire marque tout le groupe comme lu.
+- Export d'un article ou de la liste affichée dans un fichier Markdown.
+- Plus d'images reconnues dans les articles.
+
+Sources
+- Règles de tri : si une source, un mot ou une sévérité correspond, alors garder,
+  marquer lu ou notifier. Elles s'appliquent aux nouveaux articles.
+- Santé des sources : celles en panne, muettes, déplacées ou encore en HTTP, avec
+  de quoi les corriger.
+- Comptes Mastodon et Bluesky, dépôts GitLab, Codeberg, Forgejo et Gitea.
+
+Apparence
+- Dix thèmes, en clair ou en sombre, liste compacte et image de fond. L'image de
+  fond n'est pas dans la sauvegarde.
+- Nouvelle icône.
+
+Corrections
+- Les noms des sources sont de nouveau visibles dans la colonne de gauche.
+- Les flux GitLab qui étaient refusés sont lus, et les messages sans titre
+  prennent le début de leur texte.
+
 ## v0.2.0
 
 À savoir avant d'installer
