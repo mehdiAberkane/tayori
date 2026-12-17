@@ -12,6 +12,7 @@ import {
   type Category,
 } from "../services/categories";
 import { errorMessage, type Source } from "../services/sources";
+import { RowActionsButton, RowActionsPanel } from "./RowActions";
 import { SOURCE_DRAG_TYPE, SourceList } from "./SourceList";
 
 export type SidebarPage = "digest" | "agenda";
@@ -83,6 +84,8 @@ export function Sidebar({
   const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
+  /** Catégorie dont les actions sont ouvertes. */
+  const [acting, setActing] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<number | null>(null);
   const [coloring, setColoring] = useState<number | null>(null);
   const [confirming, setConfirming] = useState<number | null>(null);
@@ -226,44 +229,68 @@ export function Sidebar({
               aria-current={isSelected(selection, scope) ? "true" : undefined}
               className="flex min-w-0 flex-1 items-baseline justify-between gap-2 text-left text-sm font-medium"
             >
-              <span className="truncate">{label}</span>
+              <span className="truncate" title={label}>
+                {label}
+              </span>
               <Count n={byCategory.get(categoryId) ?? 0} />
             </button>
           )}
-          {category && renaming !== category.id && (
-            <div className="flex shrink-0 gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+          {category ? (
+            <RowActionsButton
+              id={`category-actions-${category.id}`}
+              name={category.name}
+              open={acting === category.id}
+              onToggle={() => setActing(acting === category.id ? null : category.id)}
+            />
+          ) : (
+            // Même retrait que les catégories : les compteurs restent alignés.
+            <span className="w-6 shrink-0" aria-hidden />
+          )}
+        </div>
+        {category && acting === category.id && (
+          <div className="px-7">
+            <RowActionsPanel
+              id={`category-actions-${category.id}`}
+              name={category.name}
+              onClose={() => setActing(null)}
+            >
               <button
                 type="button"
                 onClick={() => {
+                  setActing(null);
                   setRenaming(category.id);
                   setDraft(category.name);
                 }}
                 aria-label={`Renommer la catégorie ${category.name}`}
-                className="text-xs text-zinc-500"
+                className="hover:text-zinc-900 dark:hover:text-zinc-100"
               >
-                ✎
+                Renommer
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  setColoring(coloring === category.id ? null : category.id)
-                }
+                onClick={() => {
+                  setActing(null);
+                  setColoring(coloring === category.id ? null : category.id);
+                }}
                 aria-label={`Couleur de ${category.name}`}
-                className="text-xs text-zinc-500"
+                className="hover:text-zinc-900 dark:hover:text-zinc-100"
               >
-                ●
+                Couleur
               </button>
               <button
                 type="button"
-                onClick={() => setConfirming(category.id)}
+                onClick={() => {
+                  setActing(null);
+                  setConfirming(category.id);
+                }}
                 aria-label={`Supprimer la catégorie ${category.name}`}
-                className="text-xs text-red-600"
+                className="text-red-600 hover:text-red-500"
               >
-                ✕
+                Supprimer
               </button>
-            </div>
-          )}
-        </div>
+            </RowActionsPanel>
+          </div>
+        )}
         {category && coloring === category.id && (
           <div
             className="flex gap-1 px-7 py-1"

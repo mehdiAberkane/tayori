@@ -22,6 +22,10 @@ const source: Source = {
   linkSelector: null,
 };
 
+function openActions(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: `Actions de ${name}` }));
+}
+
 describe("SourceList", () => {
   afterEach(() => {
     cleanup();
@@ -61,11 +65,33 @@ describe("SourceList", () => {
     expect(screen.getByText("exemple.fr")).toBeTruthy();
   });
 
+  it("ne montre les actions d'une source qu'à la demande", () => {
+    const sources = [source, { ...source, id: 4, title: "Autre" }];
+    render(<SourceList sources={sources} categories={[]} onChanged={vi.fn()} />);
+    // Fermées, elles ne sont pas dans la page : transparentes, elles cachaient le nom.
+    expect(screen.queryByRole("button", { name: "Renommer Exemple" })).toBeNull();
+    expect(screen.queryByLabelText("Catégorie de Exemple")).toBeNull();
+    expect(screen.getByText("Exemple").getAttribute("title")).toBe("Exemple");
+
+    openActions("Exemple");
+    expect(screen.getByLabelText("Catégorie de Exemple")).toBeTruthy();
+    openActions("Autre");
+    expect(screen.queryByRole("button", { name: "Renommer Exemple" })).toBeNull();
+
+    // Échap referme et rend le clavier au bouton.
+    fireEvent.keyDown(screen.getByRole("button", { name: "Renommer Autre" }), { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Renommer Autre" })).toBeNull();
+    const more = screen.getByRole("button", { name: "Actions de Autre" });
+    expect(document.activeElement).toBe(more);
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("renomme une source", async () => {
     const onChanged = vi.fn();
     invokeMock.mockResolvedValue({ ...source, title: "Nouveau" });
     render(<SourceList sources={[source]} onChanged={onChanged} />);
 
+    openActions("Exemple");
     fireEvent.click(screen.getByRole("button", { name: "Renommer Exemple" }));
     fireEvent.change(screen.getByLabelText("Nouveau nom"), { target: { value: "Nouveau" } });
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
@@ -79,6 +105,7 @@ describe("SourceList", () => {
     invokeMock.mockResolvedValue(true);
     render(<SourceList sources={[source]} onChanged={onChanged} />);
 
+    openActions("Exemple");
     fireEvent.click(screen.getByRole("button", { name: "Supprimer Exemple" }));
     expect(invokeMock).not.toHaveBeenCalled();
     expect(screen.getByText("Supprimer « Exemple » et tous ses articles ?")).toBeTruthy();
@@ -92,6 +119,7 @@ describe("SourceList", () => {
   it("annuler la suppression ne supprime rien", () => {
     render(<SourceList sources={[source]} onChanged={vi.fn()} />);
 
+    openActions("Exemple");
     fireEvent.click(screen.getByRole("button", { name: "Supprimer Exemple" }));
     fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
 
@@ -103,6 +131,7 @@ describe("SourceList", () => {
     invokeMock.mockRejectedValue("le nom de la source ne peut pas être vide");
     render(<SourceList sources={[source]} onChanged={vi.fn()} />);
 
+    openActions("Exemple");
     fireEvent.click(screen.getByRole("button", { name: "Renommer Exemple" }));
     fireEvent.change(screen.getByLabelText("Nouveau nom"), { target: { value: " " } });
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
@@ -117,6 +146,7 @@ describe("SourceList", () => {
     invokeMock.mockResolvedValue({ sourceId: 3, status: "updated", newArticles: 2 });
     render(<SourceList sources={[source]} onChanged={onChanged} />);
 
+    openActions("Exemple");
     fireEvent.click(screen.getByRole("button", { name: "Actualiser Exemple" }));
 
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
