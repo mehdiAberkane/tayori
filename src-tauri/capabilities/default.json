@@ -42,6 +42,8 @@
     "allow-set-source-interval",
     "allow-set-online",
     "allow-read-article",
+    "allow-load-full-article",
+    "allow-set-source-load-full",
     "allow-load-article-image",
     "allow-open-article-link",
     "allow-set-article-kept",

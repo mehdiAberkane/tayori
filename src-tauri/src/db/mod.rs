@@ -11,6 +11,7 @@ mod article_filter;
 mod articles;
 mod categories;
 mod digests;
+mod full_text;
 mod groups;
 mod health;
 mod migrations;
@@ -30,9 +31,12 @@ use rusqlite::Connection;
 
 pub use appearance::{Appearance, FULL_STRENGTH, ThemeMode};
 pub use article_filter::{ArticleFilter, ArticleQuery, ArticleScope, fts_query};
-pub use articles::{Article, InsertReport, NewArticle, UnreadCount, UnreadCounts, index_texts};
+pub use articles::{
+    Article, InsertReport, MAX_INDEXED_CHARS, NewArticle, UnreadCount, UnreadCounts, index_texts,
+};
 pub use categories::Category;
 pub use digests::{Digest, DigestArticle, DigestTopic, KEEP_DAYS};
+pub use full_text::FullText;
 pub use health::Publications;
 pub use migrations::SCHEMA_VERSION;
 pub use releases::{AgendaStatus, DueRelease, Release, Reminder};

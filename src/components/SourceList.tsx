@@ -4,6 +4,7 @@ import {
   errorMessage,
   refreshSource,
   renameSource,
+  setSourceLoadFull,
   type Source,
 } from "../services/sources";
 import { formatRelative, hostOf, INSECURE_NOTE, isInsecure } from "../utils/format";
@@ -82,6 +83,16 @@ export function SourceList({
     try {
       await setSourceCategory(sourceId, categoryId);
       setActing(null);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function toggleLoadFull(source: Source) {
+    setError(null);
+    try {
+      await setSourceLoadFull(source.id, !source.loadFull);
       onChanged();
     } catch (err) {
       setError(errorMessage(err));
@@ -259,6 +270,18 @@ export function SourceList({
                     >
                       Renommer
                     </button>
+                    {source.kind !== "vuln" && (
+                      <button
+                        type="button"
+                        onClick={() => toggleLoadFull(source)}
+                        aria-pressed={source.loadFull ?? false}
+                        aria-label={`Articles entiers de ${source.title}`}
+                        title="Pour un flux qui ne donne que des extraits : va chercher la page de chaque article que vous ouvrez."
+                        className="hover:text-fg"
+                      >
+                        {source.loadFull ? "✓ Articles entiers" : "Articles entiers"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {

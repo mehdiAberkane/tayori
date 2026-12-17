@@ -310,6 +310,24 @@ fn le_lecteur_recoit_un_contenu_nettoye() {
         "ouvrir marque comme lu"
     );
     w.err("read_article", json!({ "id": 99 }));
+    assert_eq!(view["fullText"], "available");
+    w.err("load_full_article", json!({ "id": 99 }));
+    w.db()
+        .save_full_text(1, "<p>Article entier</p>", "Article entier")
+        .unwrap();
+    // Déjà chargé : rendu sans réseau.
+    let full = w.ok("load_full_article", json!({ "id": 1 }));
+    assert_eq!(full["fullText"], "loaded");
+    assert_eq!(full["content"][0]["children"][0]["text"], "Article entier");
+    let source = &full["article"]["sourceId"];
+    w.ok(
+        "set_source_load_full",
+        json!({ "id": source, "load": true }),
+    );
+    assert_eq!(
+        w.ok("read_article", json!({ "id": 2 }))["fullText"],
+        "automatic"
+    );
     // Un lien ou une image ne se demande que par son numéro.
     w.err("open_article_link", json!({ "articleId": 1, "index": 5 }));
     w.err("load_article_image", json!({ "articleId": 1, "index": 5 }));

@@ -4737,6 +4737,8 @@ name = "tayori"
 version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
+ "ego-tree",
+ "encoding_rs",
  "feed-rs",
  "futures-util",
  "html5ever",

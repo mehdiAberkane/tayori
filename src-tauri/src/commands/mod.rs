@@ -7,6 +7,7 @@ pub mod appearance;
 pub mod articles;
 pub mod categories;
 pub mod export;
+pub mod full_text;
 pub mod health;
 pub mod products;
 pub mod reader;

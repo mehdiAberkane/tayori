@@ -346,6 +346,7 @@ fn restore_skips_invalid_entries_and_settings() {
     backup.settings.refresh_interval_minutes = 1;
     backup.sources[0].feed_url = "javascript:alert(1)".to_owned();
     backup.sources.push(BackupSource {
+        load_full: false,
         feed_url: "http://192.168.1.1/feed".to_owned(),
         site_url: None,
         title: "Interne".to_owned(),
@@ -509,6 +510,7 @@ fn backup_keeps_keywords_and_notification_settings() {
     let db = filled();
     let sec = db.list_sources().unwrap()[0].clone();
     db.set_source_notify(sec.id, true).unwrap();
+    db.set_source_load_full(sec.id, true).unwrap();
     db.set_category_notify(sec.category_id.unwrap(), true)
         .unwrap();
     db.insert_keyword("CVE", KeywordMode::Watch, true, true)
@@ -528,6 +530,7 @@ fn backup_keeps_keywords_and_notification_settings() {
 
     let mut target = db_empty();
     apply_restore(&mut target, &parse_backup(&json).unwrap(), NOW).unwrap();
+    assert!(target.list_sources().unwrap().iter().any(|s| s.load_full));
     let words: Vec<(String, bool)> = target
         .list_keywords()
         .unwrap()

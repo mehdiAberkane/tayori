@@ -182,6 +182,9 @@ fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreRe
         if s.notify {
             db.set_source_notify(id, true).map_err(e)?;
         }
+        if s.load_full {
+            db.set_source_load_full(id, true).map_err(e)?;
+        }
         result.sources_added += 1;
     }
 

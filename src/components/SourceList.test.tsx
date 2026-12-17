@@ -100,6 +100,21 @@ describe("SourceList", () => {
     expect(invokeMock).toHaveBeenCalledWith("rename_source", { id: 3, title: "Nouveau" });
   });
 
+  it("règle le chargement des articles entiers, sauf pour une base de vulnérabilités", async () => {
+    invokeMock.mockResolvedValue(true);
+    const onChanged = vi.fn();
+    const { rerender } = render(<SourceList sources={[source]} onChanged={onChanged} />);
+    fireEvent.click(screen.getByRole("button", { name: "Actions de Exemple" }));
+    const name = "Articles entiers de Exemple";
+    fireEvent.click(screen.getByRole("button", { name }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(invokeMock).toHaveBeenCalledWith("set_source_load_full", { id: source.id, load: true });
+    rerender(<SourceList sources={[{ ...source, loadFull: true }]} onChanged={onChanged} />);
+    expect(screen.getByRole("button", { name }).getAttribute("aria-pressed")).toBe("true");
+    rerender(<SourceList sources={[{ ...source, kind: "vuln" }]} onChanged={onChanged} />);
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
   it("ne supprime qu'après confirmation", async () => {
     const onChanged = vi.fn();
     invokeMock.mockResolvedValue(true);

@@ -491,6 +491,10 @@ export function ArticleFeed({
             sourceName={sourceNames.get(view.article.sourceId)}
             onClose={() => setView(null)}
             onToggleKept={() => toggleKept(view.article)}
+            onFullArticle={(full) =>
+              // Un autre article a pu être ouvert entre-temps.
+              setView((v) => (v?.article.id === full.article.id ? full : v))
+            }
           />
         </div>
       )}
