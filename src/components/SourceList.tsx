@@ -8,6 +8,7 @@ import {
 } from "../services/sources";
 import { formatRelative, hostOf, INSECURE_NOTE, isInsecure } from "../utils/format";
 import { FLAG_AFTER_FAILURES } from "../services/settings";
+import { RowActionsButton, RowActionsPanel } from "./RowActions";
 import { setSourceCategory, type Category } from "../services/categories";
 
 interface Props {
@@ -40,6 +41,8 @@ export function SourceList({
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
   const [confirming, setConfirming] = useState<number | null>(null);
+  /** Source dont les actions sont ouvertes. */
+  const [acting, setActing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState<number | null>(null);
 
@@ -57,6 +60,7 @@ export function SourceList({
   }
 
   function startRename(source: Source) {
+    setActing(null);
     setConfirming(null);
     setEditing(source.id);
     setDraft(source.title);
@@ -77,6 +81,7 @@ export function SourceList({
   async function moveTo(sourceId: number, categoryId: number | null) {
     try {
       await setSourceCategory(sourceId, categoryId);
+      setActing(null);
       onChanged();
     } catch (err) {
       setError(errorMessage(err));
@@ -158,100 +163,117 @@ export function SourceList({
                 </div>
               </div>
             ) : (
-              <div className="group flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => onSelect?.(source.id)}
-                  aria-current={selectedId === source.id ? "true" : undefined}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <p className="flex items-baseline justify-between gap-2 text-sm">
-                    <span className="truncate">{source.title}</span>
-                    {(unread?.get(source.id) ?? 0) > 0 && (
-                      <span
-                        className="shrink-0 text-xs text-sky-600"
-                        aria-label={`${unread?.get(source.id)} non lus`}
-                      >
-                        {unread?.get(source.id)}
+              <>
+                <div className="flex items-start gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onSelect?.(source.id)}
+                    aria-current={selectedId === source.id ? "true" : undefined}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <p className="flex items-baseline justify-between gap-2 text-sm">
+                      <span className="truncate" title={source.title}>
+                        {source.title}
                       </span>
-                    )}
-                  </p>
-                  <p className="truncate text-xs text-zinc-500">
-                    {source.kind === "page" && "Page suivie · "}
-                    {source.kind === "vuln" && "Vulnérabilités · "}
-                    {isInsecure(source.feedUrl) && (
-                      <span className="text-amber-600 dark:text-amber-400" title={INSECURE_NOTE}>
-                        HTTP ·{" "}
-                      </span>
-                    )}
-                    {hostOf(source.feedUrl)}
-                  </p>
-                  {source.lastError ? (
-                    <p
-                      className="truncate text-xs text-red-600 dark:text-red-400"
-                      title={source.lastError}
-                    >
-                      {(source.consecutiveFailures ?? 0) >= FLAG_AFTER_FAILURES
-                        ? `⚠ En échec (${source.consecutiveFailures} tentatives) : `
-                        : "Erreur : "}
-                      {source.lastError}
+                      {(unread?.get(source.id) ?? 0) > 0 && (
+                        <span
+                          className="shrink-0 text-xs text-sky-600"
+                          aria-label={`${unread?.get(source.id)} non lus`}
+                        >
+                          {unread?.get(source.id)}
+                        </span>
+                      )}
                     </p>
-                  ) : (
-                    source.lastFetchedAt !== null && (
-                      <p className="truncate text-xs text-zinc-400">
-                        Actualisé {formatRelative(source.lastFetchedAt)}
+                    <p className="truncate text-xs text-zinc-500">
+                      {source.kind === "page" && "Page suivie · "}
+                      {source.kind === "vuln" && "Vulnérabilités · "}
+                      {isInsecure(source.feedUrl) && (
+                        <span className="text-amber-600 dark:text-amber-400" title={INSECURE_NOTE}>
+                          HTTP ·{" "}
+                        </span>
+                      )}
+                      {hostOf(source.feedUrl)}
+                    </p>
+                    {source.lastError ? (
+                      <p
+                        className="truncate text-xs text-red-600 dark:text-red-400"
+                        title={source.lastError}
+                      >
+                        {(source.consecutiveFailures ?? 0) >= FLAG_AFTER_FAILURES
+                          ? `⚠ En échec (${source.consecutiveFailures} tentatives) : `
+                          : "Erreur : "}
+                        {source.lastError}
                       </p>
-                    )
-                  )}
-                </button>
-                <div className="flex shrink-0 gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                  {categories && (
-                    <select
-                      aria-label={`Catégorie de ${source.title}`}
-                      value={source.categoryId ?? ""}
-                      onChange={(e) =>
-                        moveTo(source.id, e.target.value ? Number(e.target.value) : null)
-                      }
-                      className="max-w-20 rounded bg-transparent text-xs text-zinc-500"
-                    >
-                      <option value="">Sans catégorie</option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => refreshOne(source.id)}
-                    disabled={refreshing !== null}
-                    aria-label={`Actualiser ${source.title}`}
-                    className="rounded px-1 text-xs text-zinc-500 hover:text-zinc-900 disabled:opacity-50 dark:hover:text-zinc-100"
-                  >
-                    {refreshing === source.id ? "…" : "Actualiser"}
+                    ) : (
+                      source.lastFetchedAt !== null && (
+                        <p className="truncate text-xs text-zinc-400">
+                          Actualisé {formatRelative(source.lastFetchedAt)}
+                        </p>
+                      )
+                    )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => startRename(source)}
-                    aria-label={`Renommer ${source.title}`}
-                    className="rounded px-1 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-                  >
-                    Renommer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditing(null);
-                      setConfirming(source.id);
-                    }}
-                    aria-label={`Supprimer ${source.title}`}
-                    className="rounded px-1 text-xs text-red-600 hover:text-red-500"
-                  >
-                    Supprimer
-                  </button>
+                  <RowActionsButton
+                    id={`source-actions-${source.id}`}
+                    name={source.title}
+                    open={acting === source.id}
+                    onToggle={() => setActing(acting === source.id ? null : source.id)}
+                  />
                 </div>
-              </div>
+                {acting === source.id && (
+                  <RowActionsPanel
+                    id={`source-actions-${source.id}`}
+                    name={source.title}
+                    onClose={() => setActing(null)}
+                  >
+                    {categories && (
+                      <select
+                        aria-label={`Catégorie de ${source.title}`}
+                        value={source.categoryId ?? ""}
+                        onChange={(e) =>
+                          moveTo(source.id, e.target.value ? Number(e.target.value) : null)
+                        }
+                        className="w-full min-w-0 rounded bg-transparent"
+                      >
+                        <option value="">Sans catégorie</option>
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => refreshOne(source.id)}
+                      disabled={refreshing !== null}
+                      aria-label={`Actualiser ${source.title}`}
+                      className="hover:text-zinc-900 disabled:opacity-50 dark:hover:text-zinc-100"
+                    >
+                      {refreshing === source.id ? "…" : "Actualiser"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startRename(source)}
+                      aria-label={`Renommer ${source.title}`}
+                      className="hover:text-zinc-900 dark:hover:text-zinc-100"
+                    >
+                      Renommer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActing(null);
+                        setEditing(null);
+                        setConfirming(source.id);
+                      }}
+                      aria-label={`Supprimer ${source.title}`}
+                      className="text-red-600 hover:text-red-500"
+                    >
+                      Supprimer
+                    </button>
+                  </RowActionsPanel>
+                )}
+              </>
             )}
           </li>
         ))}

@@ -107,6 +107,7 @@ describe("Sidebar", () => {
 
   it("renomme une catégorie et change sa couleur", async () => {
     const { onChanged } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Actions de IA" }));
     fireEvent.click(screen.getByRole("button", { name: "Renommer la catégorie IA" }));
     fireEvent.change(screen.getByLabelText("Nouveau nom de la catégorie"), {
       target: { value: "Intelligence artificielle" },
@@ -119,6 +120,7 @@ describe("Sidebar", () => {
       }),
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Actions de Sécurité" }));
     fireEvent.click(screen.getByRole("button", { name: "Couleur de Sécurité" }));
     fireEvent.click(screen.getByRole("button", { name: "Couleur #ff006e" }));
     await waitFor(() =>
@@ -129,6 +131,7 @@ describe("Sidebar", () => {
 
   it("supprimer une catégorie demande confirmation et annonce le sort des sources", async () => {
     const { onChanged } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Actions de IA" }));
     fireEvent.click(screen.getByRole("button", { name: "Supprimer la catégorie IA" }));
     expect(invokeMock).not.toHaveBeenCalled();
     expect(
@@ -141,6 +144,7 @@ describe("Sidebar", () => {
 
   it("range une source par le menu", async () => {
     const { onChanged } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Actions de Delta" }));
     fireEvent.change(screen.getByLabelText("Catégorie de Delta"), { target: { value: "20" } });
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(invokeMock).toHaveBeenCalledWith("set_source_category", {
