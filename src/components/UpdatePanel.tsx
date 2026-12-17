@@ -72,14 +72,14 @@ export function UpdatePanel({ auto = false }: Props) {
     <div
       role="region"
       aria-label="Mise à jour disponible"
-      className="space-y-2 rounded-md border border-sky-200 bg-sky-50 p-3 text-sm dark:border-sky-900 dark:bg-sky-950/40"
+      className="space-y-2 rounded-md border border-line bg-soft p-3 text-sm"
     >
       <p className="font-medium">
         Tayori {update.version} est disponible (vous avez la{" "}
         {update.currentVersion}).
       </p>
       {update.notes && (
-        <div className="max-h-48 overflow-y-auto whitespace-pre-wrap text-xs text-zinc-600 dark:text-zinc-400">
+        <div className="max-h-48 overflow-y-auto whitespace-pre-wrap text-xs text-muted">
           {update.notes}
         </div>
       )}
@@ -88,7 +88,7 @@ export function UpdatePanel({ auto = false }: Props) {
           type="button"
           onClick={install}
           disabled={installing}
-          className="rounded bg-sky-600 px-3 py-1 text-white disabled:opacity-50"
+          className="rounded bg-accent px-3 py-1 text-on-accent disabled:opacity-50"
         >
           {installing ? "Installation…" : "Installer et redémarrer"}
         </button>
@@ -96,7 +96,7 @@ export function UpdatePanel({ auto = false }: Props) {
           type="button"
           onClick={() => setDismissed(true)}
           disabled={installing}
-          className="rounded px-3 py-1 text-zinc-500"
+          className="rounded px-3 py-1 text-muted"
         >
           Plus tard
         </button>
@@ -109,7 +109,7 @@ export function UpdatePanel({ auto = false }: Props) {
       <>
         {offer}
         {error && (
-          <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+          <p role="alert" className="text-xs text-danger">
             {error}
           </p>
         )}
@@ -124,20 +124,20 @@ export function UpdatePanel({ auto = false }: Props) {
         type="button"
         onClick={check}
         disabled={checking || installing}
-        className="rounded border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+        className="rounded border border-field px-3 py-1 text-sm hover:bg-hover disabled:opacity-50"
       >
         {checking ? "Recherche…" : "Rechercher une mise à jour"}
       </button>
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-muted">
         Une mise à jour n'est installée que si sa signature correspond à la clé
         de Tayori.
       </p>
       {error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
-      <p role="status" className="text-xs text-emerald-600">
+      <p role="status" className="text-xs text-ok">
         {status ?? ""}
       </p>
       {offer}

@@ -3,6 +3,7 @@
 
 pub mod agenda;
 pub mod alerts;
+pub mod appearance;
 pub mod articles;
 pub mod categories;
 pub mod products;

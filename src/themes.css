@@ -1,0 +1,370 @@
+/* Thèmes. Un thème est un bloc de ces variables, choisi par `data-palette` et
+   `data-theme` sur <html> (et sur les vignettes des réglages). Les composants
+   n'emploient que les couleurs nommées de `index.css`, jamais une teinte en dur.
+   Repris de Todoom (même auteur, licence MIT). Motifs en CSS ou en SVG écrits
+   ici, polices du système : rien n'est téléchargé.
+   Les identifiants sont aussi dans `PALETTES` (services/appearance.ts). */
+
+/* Thème de base, en sombre. */
+:root,
+[data-palette] {
+  --bg: #0b0b0e;
+  --sidebar: #111116;
+  --panel: #17171d;
+  --card-hover: #1e1e26;
+  --border: #3d3d4a;
+  --text: #ececf1;
+  --muted: #a0a0ae;
+  --accent: #38bdf8;
+  --accent-soft: color-mix(in srgb, #38bdf8 13%, transparent);
+  --on-accent: #04202f;
+  --accent-text: #7dd3fc;
+  --danger-text: #fca5a5;
+  --warn-text: #fbbf24;
+  --ok-text: #6ee7b7;
+  --radius: 8px;
+  --font: ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font);
+  --bg-pattern: none;
+  /* Séparations discrètes ; `--border` sert aux champs. */
+  --line: color-mix(in srgb, var(--border) 55%, transparent);
+  color-scheme: dark;
+}
+
+/* Thème de base, en clair. */
+:root[data-theme="light"],
+[data-palette][data-theme="light"] {
+  --bg: #ffffff;
+  --sidebar: #f5f5f8;
+  --panel: #fafafc;
+  --card-hover: #ececf1;
+  --border: #c3c3ce;
+  --text: #18181d;
+  --muted: #5b5b68;
+  --accent: #0369a1;
+  --accent-soft: color-mix(in srgb, #0369a1 10%, transparent);
+  --on-accent: #ffffff;
+  --accent-text: #075985;
+  --danger-text: #b91c1c;
+  --warn-text: #92400e;
+  --ok-text: #047857;
+  color-scheme: light;
+}
+
+/* Forêt : sous-bois calme, et feuillage de printemps en clair. */
+[data-palette="foret"] {
+  --bg: #0c1812;
+  --sidebar: #0f1e17;
+  --panel: #13251c;
+  --card-hover: #35362a;
+  --border: #5a8a68;
+  --text: #ece8da;
+  --muted: #a3ae99;
+  --accent: #e0a43a;
+  --accent-soft: color-mix(in srgb, #e0a43a 15%, transparent);
+  --on-accent: #1f1405;
+  --accent-text: #f6d9a0;
+  --danger-text: #ffb4a6;
+  --warn-text: #f0a868;
+  --ok-text: #8fd49f;
+  --radius: 12px;
+  --bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='%2386b38a' fill-opacity='0.05'%3E%3Cpath d='M30 40c14-18 38-18 46 0-16 10-34 12-46 0z'/%3E%3Cpath d='M104 110c10-20 34-24 44-8-14 12-32 16-44 8z'/%3E%3Cpath d='M18 128c6-14 24-18 32-6-10 8-24 10-32 6z'/%3E%3C/g%3E%3C/svg%3E");
+}
+[data-palette="foret"][data-theme="light"] {
+  --bg: #eef3e6;
+  --sidebar: #e3ebd8;
+  --panel: #fbfaf3;
+  --card-hover: #f6f2e4;
+  --border: #5f7d4c;
+  --text: #1f2a1c;
+  --muted: #56664d;
+  --accent: #276b33;
+  --accent-soft: color-mix(in srgb, #276b33 12%, transparent);
+  --on-accent: #ffffff;
+  --accent-text: #24622f;
+  --danger-text: #b3261e;
+  --warn-text: #9a4505;
+  --ok-text: #1b6e34;
+  --bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='%234d7a3a' fill-opacity='0.04'%3E%3Cpath d='M30 40c14-18 38-18 46 0-16 10-34 12-46 0z'/%3E%3Cpath d='M104 110c10-20 34-24 44-8-14 12-32 16-44 8z'/%3E%3Cpath d='M18 128c6-14 24-18 32-6-10 8-24 10-32 6z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Verre : panneaux translucides devant une aurore dessinée ici (la fenêtre, elle, reste opaque). */
+[data-palette="verre"] {
+  --bg: #0f1220;
+  --sidebar: rgba(18, 22, 36, 0.45);
+  --panel: rgba(24, 28, 44, 0.95);
+  --card-hover: rgba(255, 255, 255, 0.15);
+  --border: rgba(255, 255, 255, 0.16);
+  --text: #f2f4fb;
+  --muted: #b8bed0;
+  --accent: #8ab4ff;
+  --accent-soft: color-mix(in srgb, #8ab4ff 16%, transparent);
+  --on-accent: #0b1020;
+  --accent-text: #cfe0ff;
+  --radius: 14px;
+  --bg-pattern: radial-gradient(circle at 12% 18%, rgba(90, 120, 255, 0.35), transparent 45%), radial-gradient(circle at 88% 26%, rgba(190, 90, 255, 0.28), transparent 45%), radial-gradient(circle at 50% 105%, rgba(40, 200, 220, 0.25), transparent 55%);
+}
+[data-palette="verre"][data-theme="light"] {
+  --bg: #e9edf7;
+  --sidebar: rgba(255, 255, 255, 0.45);
+  --panel: rgba(255, 255, 255, 0.97);
+  --card-hover: rgba(255, 255, 255, 0.85);
+  --border: rgba(20, 30, 60, 0.14);
+  --text: #141a2b;
+  --muted: #485170;
+  --accent: #2f5fd0;
+  --accent-soft: color-mix(in srgb, #2f5fd0 12%, transparent);
+  --on-accent: #ffffff;
+  --accent-text: #1f45a3;
+  --ok-text: #0b6238;
+  --bg-pattern: radial-gradient(circle at 12% 18%, rgba(120, 150, 255, 0.35), transparent 45%), radial-gradient(circle at 88% 26%, rgba(210, 150, 255, 0.3), transparent 45%), radial-gradient(circle at 50% 105%, rgba(90, 220, 230, 0.3), transparent 55%);
+}
+
+/* Contraste élevé : noir et blanc purs, accent jaune, rien de translucide. */
+[data-palette="contraste"] {
+  --bg: #000000;
+  --sidebar: #000000;
+  --panel: #000000;
+  --card-hover: #1f1f1f;
+  --border: #ffffff;
+  --text: #ffffff;
+  --muted: #d6d6d6;
+  --accent: #ffd500;
+  --accent-soft: #332b00;
+  --on-accent: #000000;
+  --accent-text: #ffe566;
+  --danger-text: #ff9d94;
+  --warn-text: #ffb347;
+  --ok-text: #6dff9c;
+  --radius: 6px;
+  --line: var(--border);
+}
+[data-palette="contraste"][data-theme="light"] {
+  --bg: #ffffff;
+  --sidebar: #ffffff;
+  --panel: #ffffff;
+  --card-hover: #ececec;
+  --border: #000000;
+  --text: #000000;
+  --muted: #2b2b2b;
+  --accent: #5e4a00;
+  --accent-soft: #fff176;
+  --on-accent: #ffffff;
+  --accent-text: #3d3000;
+  --danger-text: #a00000;
+  --warn-text: #7a3300;
+  --ok-text: #004d20;
+  --line: var(--border);
+}
+
+/* Néon : sombre seulement. */
+[data-palette="neon"] {
+  --bg: #0d0221;
+  --sidebar: #12042e;
+  --panel: #1b0745;
+  --card-hover: #2e1272;
+  --border: #7a4bd1;
+  --text: #fbf6ff;
+  --muted: #bba9e8;
+  --accent: #ff4aa8;
+  --accent-soft: color-mix(in srgb, #ff4aa8 16%, transparent);
+  --on-accent: #1a0026;
+  --accent-text: #ffa3d6;
+  --danger-text: #ff9ab0;
+  --warn-text: #ffb36b;
+  --ok-text: #7dffb8;
+  --radius: 10px;
+  --bg-pattern: radial-gradient(ellipse 80% 30% at 50% 100%, rgb(255 42 157 / 0.26), transparent 70%), linear-gradient(to top, rgb(25 230 255 / 0.1), transparent 28%);
+}
+
+/* Manga : page en noir et blanc, un seul rouge vif. */
+[data-palette="manga"] {
+  --bg: #0b0b0b;
+  --sidebar: #131313;
+  --panel: #171717;
+  --card-hover: #2e2e2e;
+  --border: #f1ede2;
+  --text: #f6f2e8;
+  --muted: #bdb8ab;
+  --accent: #ff6379;
+  --accent-soft: color-mix(in srgb, #ff6379 16%, transparent);
+  --on-accent: #111111;
+  --accent-text: #ff8a9a;
+  --danger-text: #ff8a9a;
+  --warn-text: #ffb066;
+  --ok-text: #7ee8a4;
+  --radius: 3px;
+  --font-heading: Impact, Haettenschweiler, "Arial Narrow Bold", "Franklin Gothic Condensed", "Arial Narrow", sans-serif;
+  --line: var(--border);
+}
+[data-palette="manga"][data-theme="light"] {
+  --bg: #f1ede2;
+  --sidebar: #e8e2d2;
+  --panel: #fbf8ef;
+  --card-hover: #f4f0e4;
+  --border: #111111;
+  --text: #111111;
+  --muted: #55514a;
+  --accent: #c8001c;
+  --accent-soft: color-mix(in srgb, #c8001c 12%, transparent);
+  --on-accent: #ffffff;
+  --accent-text: #b00019;
+  --danger-text: #b00019;
+  --warn-text: #7d4300;
+  --ok-text: #146a32;
+  --line: var(--border);
+}
+
+/* Papier : clair seulement. Encre bleue sur papier crème, titres manuscrits (polices du système). */
+[data-palette="papier"],
+[data-palette="papier"][data-theme="light"] {
+  --bg: #f3ead3;
+  --sidebar: #ebe0c4;
+  --panel: #faf3e0;
+  --card-hover: #fff8dc;
+  --border: #8a7c55;
+  --text: #1b2a4a;
+  --muted: #4f5a73;
+  --accent: #1f4fa8;
+  --accent-soft: color-mix(in srgb, #1f4fa8 12%, transparent);
+  --on-accent: #fffdf4;
+  --accent-text: #1a479a;
+  --danger-text: #a3201a;
+  --warn-text: #7a4a00;
+  --ok-text: #1a6b3a;
+  --radius: 3px;
+  --font-heading: "Segoe Print", "Bradley Hand", "Chilanka", "Comic Sans MS", "Comic Neue", cursive;
+  --bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .22 0 0 0 0 .08 0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Terminal : sombre seulement. Phosphore vert, police à chasse fixe, angles droits. */
+[data-palette="terminal"] {
+  --bg: #050a05;
+  --sidebar: #070f07;
+  --panel: #0a140a;
+  --card-hover: #143014;
+  --border: #2f8f2f;
+  --text: #5dff7a;
+  --muted: #4fcf6a;
+  --accent: #5dff7a;
+  --accent-soft: color-mix(in srgb, #5dff7a 14%, transparent);
+  --on-accent: #031003;
+  --accent-text: #8dffa0;
+  --danger-text: #ff7a6a;
+  --warn-text: #ffc24d;
+  --ok-text: #8dffa0;
+  --radius: 0;
+  --font: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+}
+
+/* Sakura : rose pâle, et nuit de hanami en sombre. */
+[data-palette="sakura"] {
+  --bg: #1c0f1f;
+  --sidebar: #231226;
+  --panel: #291630;
+  --card-hover: #46294f;
+  --border: #8a5a98;
+  --text: #fbeaf1;
+  --muted: #cfb0c0;
+  --accent: #ff8fb8;
+  --accent-soft: color-mix(in srgb, #ff8fb8 16%, transparent);
+  --on-accent: #2a0f1c;
+  --accent-text: #ffb3cf;
+  --danger-text: #ff9aa8;
+  --warn-text: #ffc27a;
+  --ok-text: #8ff0b0;
+  --radius: 12px;
+  --bg-pattern: radial-gradient(circle at 93% 6%, rgb(255 191 94 / 0.18), transparent 9%), radial-gradient(circle at 84% 3%, rgb(255 191 94 / 0.12), transparent 7%);
+}
+[data-palette="sakura"][data-theme="light"] {
+  --bg: #fff5f7;
+  --sidebar: #fde8ee;
+  --panel: #fffafb;
+  --card-hover: #fff0f4;
+  --border: #b8607a;
+  --text: #3a1f2b;
+  --muted: #75485a;
+  --accent: #b0125a;
+  --accent-soft: color-mix(in srgb, #b0125a 10%, transparent);
+  --on-accent: #ffffff;
+  --accent-text: #9c0f50;
+  --danger-text: #b3162d;
+  --warn-text: #8a4300;
+  --ok-text: #17693a;
+  --bg-pattern: none;
+}
+
+/* Océan : grands fonds, et lagon en clair. */
+[data-palette="ocean"] {
+  --bg: #04121f;
+  --sidebar: #061b2e;
+  --panel: #082237;
+  --card-hover: #19486a;
+  --border: #3a86ad;
+  --text: #e6f6ff;
+  --muted: #9fc4d9;
+  --accent: #2de2e6;
+  --accent-soft: color-mix(in srgb, #2de2e6 14%, transparent);
+  --on-accent: #03212b;
+  --accent-text: #7ef0f2;
+  --danger-text: #ff9a9a;
+  --warn-text: #ffc27a;
+  --ok-text: #8ff5be;
+  --radius: 10px;
+  --bg-pattern: linear-gradient(180deg, rgb(1 8 16 / 0.6), transparent 40%, rgb(8 60 100 / 0.35));
+}
+[data-palette="ocean"][data-theme="light"] {
+  --bg: #eaf8f6;
+  --sidebar: #d5f0ee;
+  --panel: #f6fcfb;
+  --card-hover: #fbf5e6;
+  --border: #3f8f8c;
+  --text: #0d2f3a;
+  --muted: #3f6370;
+  --accent: #006670;
+  --accent-soft: color-mix(in srgb, #006670 10%, transparent);
+  --on-accent: #ffffff;
+  --accent-text: #005a63;
+  --danger-text: #b3162d;
+  --warn-text: #8a4300;
+  --ok-text: #17693a;
+  --bg-pattern: linear-gradient(180deg, rgb(255 255 255 / 0.6), transparent 35%, rgb(240 226 190 / 0.45));
+}
+
+/* Détails propres à certains thèmes, sur la page seulement (pas les vignettes). */
+:root[data-palette="contraste"] * {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-palette="contraste"] :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+:root[data-palette="manga"] :is(h1, h2, h3) {
+  letter-spacing: 0.04em;
+  font-weight: 400;
+}
+:root[data-palette="terminal"] * {
+  border-radius: 0;
+}
+:root[data-palette="terminal"] body {
+  text-shadow: 0 0 5px rgb(93 255 122 / 0.3);
+}
+/* Pétales et bulles : très pâles, car du texte passe devant. */
+:root:is([data-palette="sakura"], [data-palette="ocean"]) #root::before {
+  content: "";
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 260px;
+  height: 280px;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.16;
+}
+:root[data-palette="sakura"] #root::before {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 280'%3E%3Cg fill='%23f29bb7'%3E%3Cpath transform='translate(210 200) rotate(25)' d='M0-34C24-34 34-6 0 34C-34-6-24-34 0-34Z'/%3E%3Cpath transform='translate(150 240) rotate(-40)' d='M0-24C17-24 24-4 0 24C-24-4-17-24 0-24Z'/%3E%3Cpath transform='translate(245 120) rotate(70)' d='M0-26C18-26 26-4 0 26C-26-4-18-26 0-26Z'/%3E%3Cpath transform='translate(120 170) rotate(150)' d='M0-18C13-18 18-3 0 18C-18-3-13-18 0-18Z'/%3E%3Cpath transform='translate(255 245) rotate(-15)' d='M0-20C14-20 20-3 0 20C-20-3-14-20 0-20Z'/%3E%3Cpath transform='translate(70 255) rotate(110)' d='M0-16C11-16 16-3 0 16C-16-3-11-16 0-16Z'/%3E%3C/g%3E%3C/svg%3E") no-repeat right bottom / contain;
+}
+:root[data-palette="ocean"] #root::before {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 320'%3E%3Cg fill='none' stroke='%2360d6d6' stroke-width='2'%3E%3Ccircle cx='60' cy='290' r='22'/%3E%3Ccircle cx='120' cy='240' r='12'/%3E%3Ccircle cx='40' cy='215' r='9'/%3E%3Ccircle cx='150' cy='170' r='16'/%3E%3Ccircle cx='85' cy='140' r='7'/%3E%3Ccircle cx='190' cy='290' r='10'/%3E%3Ccircle cx='215' cy='105' r='6'/%3E%3C/g%3E%3Cg fill='%2360d6d6' fill-opacity='0.35'%3E%3Ccircle cx='54' cy='283' r='5'/%3E%3Ccircle cx='147' cy='164' r='4'/%3E%3C/g%3E%3C/svg%3E") no-repeat right bottom / contain;
+}

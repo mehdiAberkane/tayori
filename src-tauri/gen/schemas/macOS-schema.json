@@ -483,6 +483,12 @@
           "markdownDescription": "Enables the get_app_info command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_appearance command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-appearance",
+          "markdownDescription": "Enables the get_appearance command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_autostart command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-autostart",
@@ -639,6 +645,12 @@
           "markdownDescription": "Enables the set_agenda_enabled command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_appearance command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-appearance",
+          "markdownDescription": "Enables the set_appearance command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_article_kept command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-article-kept",
@@ -709,6 +721,12 @@
           "type": "string",
           "const": "allow-set-source-notify",
           "markdownDescription": "Enables the set_source_notify command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_title_bar command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-title-bar",
+          "markdownDescription": "Enables the set_title_bar command without any pre-configured scope."
         },
         {
           "description": "Enables the start_digest command without any pre-configured scope.",
@@ -879,6 +897,12 @@
           "markdownDescription": "Denies the get_app_info command without any pre-configured scope."
         },
         {
+          "description": "Denies the get_appearance command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-appearance",
+          "markdownDescription": "Denies the get_appearance command without any pre-configured scope."
+        },
+        {
           "description": "Denies the get_autostart command without any pre-configured scope.",
           "type": "string",
           "const": "deny-get-autostart",
@@ -1035,6 +1059,12 @@
           "markdownDescription": "Denies the set_agenda_enabled command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_appearance command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-appearance",
+          "markdownDescription": "Denies the set_appearance command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_article_kept command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-article-kept",
@@ -1105,6 +1135,12 @@
           "type": "string",
           "const": "deny-set-source-notify",
           "markdownDescription": "Denies the set_source_notify command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_title_bar command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-title-bar",
+          "markdownDescription": "Denies the set_title_bar command without any pre-configured scope."
         },
         {
           "description": "Denies the start_digest command without any pre-configured scope.",

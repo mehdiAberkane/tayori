@@ -19,9 +19,9 @@ interface Props {
 }
 
 const button =
-  "rounded border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900";
+  "rounded border border-field px-3 py-1 text-sm hover:bg-hover disabled:opacity-50";
 const small =
-  "shrink-0 rounded px-2 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900";
+  "shrink-0 rounded px-2 text-xs text-muted hover:bg-hover";
 
 const ecosystemLabel = (id: string) => ECOSYSTEMS.find((e) => e.id === id)?.label ?? id;
 
@@ -100,18 +100,18 @@ export function ProductsPanel({ onChanged }: Props) {
   return (
     <section className="space-y-3" aria-label="Mes produits">
       <h3 className="font-medium">Mes produits</h3>
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-muted">
         Les avis de sécurité qui touchent ces produits sont mis en avant. La comparaison se fait sur
         ce PC : votre liste n'est envoyée à personne. Il faut suivre au moins une source de
         l'onglet « Vulnérabilités ».
       </p>
       {error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
       {status && (
-        <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
+        <p role="status" className="text-sm text-ok">
           {status}
         </p>
       )}
@@ -128,12 +128,12 @@ export function ProductsPanel({ onChanged }: Props) {
           placeholder="MariaDB, Home Assistant…"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-transparent px-3 py-1.5 outline-none focus:border-sky-500 dark:border-zinc-700"
+          className="min-w-0 flex-1 rounded-md border border-field bg-panel px-3 py-1.5 outline-none focus:border-accent"
         />
         <button
           type="submit"
           disabled={busy || !name.trim()}
-          className="rounded-md bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+          className="rounded-md bg-accent px-3 py-1.5 font-medium text-on-accent hover:opacity-90 disabled:opacity-50"
         >
           Surveiller
         </button>
@@ -152,7 +152,7 @@ export function ProductsPanel({ onChanged }: Props) {
                 disabled={busy}
                 onClick={() => run(async () => setList(await deleteProduct(p.id)))}
                 aria-label={`Ne plus surveiller ${p.label}`}
-                className={`${small} hover:text-red-600`}
+                className={`${small} hover:text-danger`}
               >
                 Supprimer
               </button>
@@ -168,7 +168,7 @@ export function ProductsPanel({ onChanged }: Props) {
               <li key={p.id} className="flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate">
                   {p.name}{" "}
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-xs text-muted">
                     {plural(p.packages, "dépendance", "dépendances")} · SBOM du{" "}
                     {formatDate(p.importedAt)}
                   </span>
@@ -188,7 +188,7 @@ export function ProductsPanel({ onChanged }: Props) {
                     disabled={busy}
                     onClick={() => run(async () => setList(await deleteProject(p.id)))}
                     aria-label={`Ne plus surveiller le projet ${p.name}`}
-                    className={`${small} hover:text-red-600`}
+                    className={`${small} hover:text-danger`}
                   >
                     Supprimer
                   </button>
@@ -196,7 +196,7 @@ export function ProductsPanel({ onChanged }: Props) {
               </li>
             ))}
           </ul>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-muted">
             Un avis n'est retenu que si la version du SBOM est touchée ou inconnue : mettez le SBOM
             à jour quand le projet change. Seuls les avis GitHub nomment les paquets avec leurs
             versions.
@@ -205,7 +205,7 @@ export function ProductsPanel({ onChanged }: Props) {
       )}
 
       {missing.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 p-2 text-sm dark:border-amber-800">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-warn p-2 text-sm">
           <span className="min-w-0 flex-1">
             Avis GitHub non suivis : {missing.map(ecosystemLabel).join(", ")}. Ces dépendances ne
             peuvent rien déclencher.
@@ -225,7 +225,7 @@ export function ProductsPanel({ onChanged }: Props) {
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
-            className="h-4 w-4 accent-sky-600"
+            className="h-4 w-4 accent-accent"
             checked={list.notify}
             disabled={busy}
             onChange={(e) => toggleNotify(e.target.checked)}

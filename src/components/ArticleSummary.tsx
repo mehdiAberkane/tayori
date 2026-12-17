@@ -65,25 +65,25 @@ export function ArticleSummary({ articleId, provider }: Props) {
             ? "Le titre et le texte de l'article seront envoyés à Anthropic, avec votre clé. Chaque résumé est payant."
             : "Résumé par Ollama, sur ce PC : l'article n'est envoyé nulle part."
         }
-        className="text-xs text-sky-600 hover:underline"
+        className="text-xs text-link hover:underline"
       >
         {running ? "Annuler le résumé" : summary ? "Résumer à nouveau" : "Résumer"}
       </button>
-      <p role="status" className="text-xs text-zinc-500">
+      <p role="status" className="text-xs text-muted">
         {running ? "Résumé en cours…" : ""}
       </p>
       {error && (
-        <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+        <p role="alert" className="text-xs text-danger">
           {error}
         </p>
       )}
       {summary && (
         <section
           aria-label="Résumé"
-          className="max-h-64 space-y-2 overflow-y-auto rounded-md border border-zinc-200 bg-zinc-50 p-3 text-sm dark:border-zinc-800 dark:bg-zinc-900"
+          className="max-h-64 space-y-2 overflow-y-auto rounded-md border border-line bg-panel p-3 text-sm"
         >
           <p className="whitespace-pre-wrap break-words">{summary.text}</p>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-muted">
             Écrit par {summary.provider === "claude" ? "Claude" : "un modèle local"}, qui peut se
             tromper ou se laisser influencer par l'article.
             {summary.truncated && " L'article est long : seul son début a été lu."}

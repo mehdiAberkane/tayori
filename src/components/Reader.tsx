@@ -126,7 +126,7 @@ function ReaderImage({
   return (
     <span
       ref={placeholder}
-      className="my-1 inline-block rounded border border-dashed border-zinc-300 px-2 py-1 text-xs text-zinc-500 dark:border-zinc-700"
+      className="my-1 inline-block rounded border border-dashed border-field px-2 py-1 text-xs text-muted"
       data-testid="image-placeholder"
     >
       {!enabled
@@ -180,7 +180,7 @@ function render(
             onKeyDown={(e) => {
               if (e.key === "Enter") open();
             }}
-            className="cursor-pointer text-sky-600 underline decoration-sky-300 hover:decoration-sky-600 dark:text-sky-400"
+            className="cursor-pointer text-link underline decoration-field hover:decoration-accent"
           >
             {render(node.children, ctx)}
           </a>
@@ -230,21 +230,21 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
 
   return (
     <article className="flex h-full flex-col" aria-label="Lecteur">
-      <header className="space-y-1 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
+      <header className="space-y-1 border-b border-line px-6 py-4">
         <div className="flex items-start justify-between gap-4">
-          <h2 className="text-lg font-semibold leading-snug">
+          <h2 className="text-xl font-semibold leading-snug">
             {article.title || "(sans titre)"}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fermer le lecteur"
-            className="shrink-0 rounded px-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+            className="shrink-0 rounded px-2 text-muted hover:text-fg"
           >
             ✕
           </button>
         </div>
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-muted">
           {[
             sourceName,
             article.author,
@@ -266,7 +266,7 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
             type="button"
             onClick={onToggleKept}
             aria-pressed={article.isKept}
-            className="mr-3 text-xs text-amber-600 hover:underline"
+            className="mr-3 text-xs text-warn hover:underline"
           >
             {article.isKept ? "★ Gardé pour plus tard" : "☆ Lire plus tard"}
           </button>
@@ -276,7 +276,7 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
             type="button"
             onClick={openOriginal}
             title={article.url}
-            className="text-xs text-sky-600 hover:underline"
+            className="text-xs text-link hover:underline"
           >
             Ouvrir l'article d'origine
           </button>
@@ -286,7 +286,7 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
             type="button"
             onClick={() => setRequestedFor(article.id)}
             title="Les sites qui hébergent les images verront votre adresse IP et l'heure de lecture."
-            className="ml-3 text-xs text-sky-600 hover:underline"
+            className="ml-3 text-xs text-link hover:underline"
           >
             Charger les images
           </button>
@@ -295,12 +295,12 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
           <ArticleSummary key={article.id} articleId={article.id} provider={view.summarizer} />
         )}
         {error && (
-          <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+          <p role="alert" className="text-xs text-danger">
             {error}
           </p>
         )}
       </header>
-      <div className="reader-content flex-1 overflow-y-auto px-6 py-4 text-sm leading-relaxed">
+      <div className="reader-content flex-1 overflow-y-auto px-6 py-4 text-[15px] leading-relaxed">
         {view.content.length > 0 ? (
           render(view.content, {
             articleId: article.id,
@@ -309,7 +309,7 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
             onLinkError: setError,
           })
         ) : (
-          <p className="text-zinc-500">
+          <p className="text-muted">
             {article.summary ??
               "Le flux ne donne pas le contenu de cet article."}
           </p>

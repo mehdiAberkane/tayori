@@ -19,7 +19,7 @@ interface Props {
   onChanged: () => void;
 }
 
-const checkbox = "h-4 w-4 accent-sky-600";
+const checkbox = "h-4 w-4 accent-accent";
 
 /**
  * Mots-clés suivis ou masqués, notifications par catégorie et par source
@@ -95,14 +95,14 @@ export function AlertsPanel({ sources, onChanged }: Props) {
   return (
     <section className="space-y-6" aria-label="Mots-clés et notifications">
       {error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
 
       <div className="space-y-2">
         <h3 className="font-medium">Mots-clés</h3>
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-muted">
           Suivi : l'article est mis en avant dans le fil. Masqué : l'article est replié. Les
           accents et les majuscules ne comptent pas.
         </p>
@@ -117,14 +117,14 @@ export function AlertsPanel({ sources, onChanged }: Props) {
             placeholder="CVE, Tauri, un titre d'anime…"
             value={word}
             onChange={(e) => setWord(e.target.value)}
-            className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-transparent px-3 py-1.5 outline-none focus:border-sky-500 dark:border-zinc-700"
+            className="min-w-0 flex-1 rounded-md border border-field bg-panel px-3 py-1.5 outline-none focus:border-accent"
           />
           <label className="flex items-center gap-1">
             <span className="sr-only">Rôle du mot-clé</span>
             <select
               value={mode}
               onChange={(e) => setMode(e.target.value as KeywordMode)}
-              className="rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+              className="rounded border border-field bg-panel px-2 py-1"
             >
               <option value="watch">Suivre</option>
               <option value="mute">Masquer</option>
@@ -152,20 +152,20 @@ export function AlertsPanel({ sources, onChanged }: Props) {
           <button
             type="submit"
             disabled={!word.trim()}
-            className="rounded-md bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+            className="rounded-md bg-accent px-3 py-1.5 font-medium text-on-accent hover:opacity-90 disabled:opacity-50"
           >
             Ajouter
           </button>
         </form>
         {keywords.length === 0 ? (
-          <p className="text-sm text-zinc-500">Aucun mot-clé.</p>
+          <p className="text-sm text-muted">Aucun mot-clé.</p>
         ) : (
           <ul className="space-y-1 text-sm" aria-label="Mots-clés enregistrés">
             {keywords.map((k) => (
               <li key={k.id} className="flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate">
                   « {k.word} »{" "}
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-xs text-muted">
                     {k.mode === "watch" ? "suivi" : "masqué"}
                     {k.wholeWord && " · mot entier"}
                     {k.notify && " · notifie"}
@@ -175,7 +175,7 @@ export function AlertsPanel({ sources, onChanged }: Props) {
                   type="button"
                   onClick={() => remove(k.id)}
                   aria-label={`Supprimer le mot-clé ${k.word}`}
-                  className="shrink-0 rounded px-2 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-red-600 dark:hover:bg-zinc-900"
+                  className="shrink-0 rounded px-2 text-xs text-muted hover:bg-hover hover:text-danger"
                 >
                   Supprimer
                 </button>
@@ -187,14 +187,14 @@ export function AlertsPanel({ sources, onChanged }: Props) {
 
       <div className="space-y-2">
         <h3 className="font-medium">Notifications</h3>
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-muted">
           Coupées par défaut. Les nouveaux articles d'une actualisation donnent une seule
           notification, même s'ils sont nombreux. Tayori continue d'actualiser quand sa fenêtre
           est fermée (icône dans la zone de notification).
         </p>
         {categories.length > 0 && (
           <fieldset className="space-y-1 text-sm">
-            <legend className="text-xs text-zinc-500">Par catégorie</legend>
+            <legend className="text-xs text-muted">Par catégorie</legend>
             {categories.map((c) => (
               <label key={c.id} className="flex items-center gap-2">
                 <input
@@ -211,7 +211,7 @@ export function AlertsPanel({ sources, onChanged }: Props) {
         )}
         {sources.length > 0 ? (
           <fieldset className="space-y-1 text-sm">
-            <legend className="text-xs text-zinc-500">Par source</legend>
+            <legend className="text-xs text-muted">Par source</legend>
             {sources.map((s) => (
               <label key={s.id} className="flex items-center gap-2">
                 <input
@@ -226,7 +226,7 @@ export function AlertsPanel({ sources, onChanged }: Props) {
             ))}
           </fieldset>
         ) : (
-          <p className="text-sm text-zinc-500">Aucune source.</p>
+          <p className="text-sm text-muted">Aucune source.</p>
         )}
       </div>
 

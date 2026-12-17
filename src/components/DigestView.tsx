@@ -79,7 +79,7 @@ export function DigestView({ categories, onOpenCategory, onOpenSettings }: Props
       <section
         key={digest.categoryId ?? 0}
         aria-label={name}
-        className="space-y-2 rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
+        className="space-y-2 rounded-md border border-line p-4"
       >
         <div className="flex items-baseline justify-between gap-4">
           <h4 className="min-w-0 truncate text-sm font-semibold">{name}</h4>
@@ -88,14 +88,14 @@ export function DigestView({ categories, onOpenCategory, onOpenSettings }: Props
               type="button"
               onClick={() => onOpenCategory({ kind: "category", id: digest.categoryId })}
               aria-label={`Voir les articles de ${name}`}
-              className="shrink-0 text-xs text-sky-600 hover:underline"
+              className="shrink-0 text-xs text-link hover:underline"
             >
               Voir les articles
             </button>
           )}
         </div>
         <p className="whitespace-pre-wrap break-words text-sm">{digest.text}</p>
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-muted">
           {digest.articles < digest.unread
             ? `${digest.articles} articles lus sur ${digest.unread} non lus`
             : digest.articles > 1
@@ -118,12 +118,12 @@ export function DigestView({ categories, onOpenCategory, onOpenSettings }: Props
     <div className="mx-auto max-w-3xl space-y-4 p-6">
       <h2 className="text-lg font-semibold">Résumé du jour</h2>
       {overview && !provider && !running && (
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-muted">
           Choisissez d'abord qui écrit les résumés : Ollama sur ce PC, ou Claude avec votre clé.{" "}
           <button
             type="button"
             onClick={onOpenSettings}
-            className="text-sky-600 hover:underline"
+            className="text-link hover:underline"
           >
             Ouvrir les réglages
           </button>
@@ -135,12 +135,12 @@ export function DigestView({ categories, onOpenCategory, onOpenSettings }: Props
             type="button"
             disabled={starting || (!running && topics === 0)}
             onClick={() => void run(running ? cancelDigest : startDigest)}
-            className="rounded-md bg-sky-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+            className="rounded-md bg-accent px-3 py-1.5 text-sm text-on-accent disabled:opacity-50"
           >
             {running ? "Arrêter" : "Résumer la journée"}
           </button>
           {!running && (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-muted">
               {topics === 0
                 ? "Aucun article non lu dans les dernières 24 heures."
                 : "Les 20 articles non lus les plus récents de chaque catégorie, sur les dernières 24 heures. Un résumé déjà fait aujourd'hui est remplacé. "}
@@ -154,7 +154,7 @@ export function DigestView({ categories, onOpenCategory, onOpenSettings }: Props
           )}
         </div>
       )}
-      <p role="status" className="text-sm text-zinc-500">
+      <p role="status" className="text-sm text-muted">
         {running
           ? running.total > 0
             ? `Résumé en cours : catégorie ${running.done + 1} sur ${running.total}…`
@@ -162,12 +162,12 @@ export function DigestView({ categories, onOpenCategory, onOpenSettings }: Props
           : ""}
       </p>
       {shown && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {shown}
         </p>
       )}
       {days.length > 0 && (
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-muted">
           Écrit par un modèle, qui peut se tromper. Un article malveillant peut aussi lui faire
           dire du faux sur un autre : ouvrez l'article avant de vous y fier. Les résumés sont
           gardés 7 jours.

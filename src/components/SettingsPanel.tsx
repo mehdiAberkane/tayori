@@ -11,6 +11,8 @@ import {
 import { errorMessage, type Source } from "../services/sources";
 import { formatBytes } from "../utils/format";
 import { AiPanel } from "./AiPanel";
+import { AppearancePanel } from "./AppearancePanel";
+import type { AppearanceControl } from "../services/appearance";
 import { AlertsPanel } from "./AlertsPanel";
 import { ProductsPanel } from "./ProductsPanel";
 import { TransferPanel } from "./TransferPanel";
@@ -19,6 +21,7 @@ import { UpdatePanel } from "./UpdatePanel";
 interface Props {
   sources: Source[];
   onChanged: () => void;
+  appearance: AppearanceControl;
 }
 
 function label(minutes: number): string {
@@ -26,7 +29,7 @@ function label(minutes: number): string {
 }
 
 /** Réglages : actualisation, conservation des articles lus, import / export et sauvegarde. */
-export function SettingsPanel({ sources, onChanged }: Props) {
+export function SettingsPanel({ sources, onChanged, appearance }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -66,8 +69,9 @@ export function SettingsPanel({ sources, onChanged }: Props) {
   return (
     <section className="mx-auto w-full max-w-2xl space-y-6 p-6" aria-label="Réglages">
       <h2 className="text-lg font-semibold">Réglages</h2>
+      <AppearancePanel appearance={appearance.appearance} onChange={appearance.change} />
       {error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
@@ -80,7 +84,7 @@ export function SettingsPanel({ sources, onChanged }: Props) {
               onChange={(e) =>
                 save({ ...settings, refreshIntervalMinutes: Number(e.target.value) })
               }
-              className="rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+              className="rounded border border-field bg-panel px-2 py-1"
             >
               {INTERVAL_CHOICES.some((c) => c.minutes === settings.refreshIntervalMinutes) ? null : (
                 <option value={settings.refreshIntervalMinutes}>
@@ -99,7 +103,7 @@ export function SettingsPanel({ sources, onChanged }: Props) {
             <select
               value={settings.keepReadDays}
               onChange={(e) => save({ ...settings, keepReadDays: Number(e.target.value) })}
-              className="rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+              className="rounded border border-field bg-panel px-2 py-1"
             >
               {KEEP_READ_CHOICES.some((c) => c.days === settings.keepReadDays) ? null : (
                 <option value={settings.keepReadDays}>{settings.keepReadDays} jours</option>
@@ -111,13 +115,13 @@ export function SettingsPanel({ sources, onChanged }: Props) {
               ))}
             </select>
           </label>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-muted">
             Les articles gardés « à lire plus tard » ne sont jamais supprimés. Pour les autres,
             Tayori garde les 2 000 plus récents de chaque source, et les non lus pendant 180 jours
             au moins (« Toujours » les garde aussi sans limite d'âge).
           </p>
           {size !== null && (
-            <p className="text-xs text-zinc-500">Taille de la base : {formatBytes(size)}.</p>
+            <p className="text-xs text-muted">Taille de la base : {formatBytes(size)}.</p>
           )}
           <label className="flex items-center justify-between gap-4 text-sm">
             Toujours charger les images des articles
@@ -127,7 +131,7 @@ export function SettingsPanel({ sources, onChanged }: Props) {
               onChange={(e) => save({ ...settings, loadImages: e.target.checked })}
             />
           </label>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-muted">
             Désactivé, les images d'un article ne sont demandées qu'avec le bouton « Charger les
             images » : sinon, les sites voient votre adresse IP et l'heure de lecture.
           </p>
@@ -139,11 +143,11 @@ export function SettingsPanel({ sources, onChanged }: Props) {
               onChange={(e) => save({ ...settings, genericUserAgent: e.target.checked })}
             />
           </label>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-muted">
             Les sites reçoivent un nom générique, plus difficile à recouper d'un site à l'autre. Ils
             voient toujours votre adresse IP, et certains peuvent refuser de répondre.
           </p>
-          <p role="status" className="text-xs text-emerald-600">
+          <p role="status" className="text-xs text-ok">
             {saved ? "Réglages enregistrés." : ""}
           </p>
         </div>
@@ -162,7 +166,7 @@ export function SettingsPanel({ sources, onChanged }: Props) {
                   onChange={(e) =>
                     saveSource(s.id, e.target.value ? Number(e.target.value) : null)
                   }
-                  className="rounded border border-zinc-300 bg-transparent px-2 py-0.5 text-xs dark:border-zinc-700"
+                  className="rounded border border-field bg-panel px-2 py-0.5 text-xs"
                 >
                   <option value="">Réglage général</option>
                   {INTERVAL_CHOICES.map((c) => (
@@ -186,6 +190,7 @@ export function SettingsPanel({ sources, onChanged }: Props) {
       <TransferPanel
         onChanged={() => {
           onChanged();
+          appearance.reload();
           getSettings()
             .then(setSettings)
             .catch(() => {

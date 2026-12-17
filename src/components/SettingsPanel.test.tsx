@@ -34,6 +34,12 @@ function routes() {
   });
 }
 
+const appearance = {
+  appearance: { palette: "base", mode: "system" as const, compact: false },
+  change: vi.fn(async () => {}),
+  reload: vi.fn(),
+};
+
 describe("SettingsPanel", () => {
   afterEach(() => {
     cleanup();
@@ -42,7 +48,7 @@ describe("SettingsPanel", () => {
 
   it("affiche les réglages et enregistre un nouvel intervalle", async () => {
     routes();
-    render(<SettingsPanel sources={[source]} onChanged={vi.fn()} />);
+    render(<SettingsPanel appearance={appearance} sources={[source]} onChanged={vi.fn()} />);
     const intervalle = await screen.findByLabelText("Actualiser les sources toutes les");
     expect((intervalle as HTMLSelectElement).value).toBe("30");
 
@@ -60,7 +66,7 @@ describe("SettingsPanel", () => {
 
   it("garde les articles lus pour toujours si on le choisit", async () => {
     routes();
-    render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
+    render(<SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} />);
     fireEvent.change(await screen.findByLabelText("Garder les articles lus"), {
       target: { value: "0" },
     });
@@ -78,7 +84,7 @@ describe("SettingsPanel", () => {
     routes();
     const onChanged = vi.fn();
     render(
-      <SettingsPanel sources={[{ ...source, refreshIntervalMinutes: 360 }]} onChanged={onChanged} />,
+      <SettingsPanel appearance={appearance} sources={[{ ...source, refreshIntervalMinutes: 360 }]} onChanged={onChanged} />,
     );
     const select = screen.getByLabelText("Intervalle de Exemple") as HTMLSelectElement;
     expect(select.value).toBe("360");
@@ -101,7 +107,7 @@ describe("SettingsPanel", () => {
     if (cmd === "get_ai_settings") return { provider: "off", ollamaModel: "", hasClaudeKey: false };
       throw "intervalle hors limites (5 minutes à 7 jours)";
     });
-    render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
+    render(<SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} />);
     fireEvent.change(await screen.findByLabelText("Actualiser les sources toutes les"), {
       target: { value: "15" },
     });
@@ -112,13 +118,13 @@ describe("SettingsPanel", () => {
 
   it("affiche la taille de la base", async () => {
     routes();
-    render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
+    render(<SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} />);
     expect(await screen.findByText("Taille de la base : 12,6 Mo.")).toBeTruthy();
   });
 
   it("peut couper le chargement des images", async () => {
     routes();
-    render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
+    render(<SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} />);
     fireEvent.click(await screen.findByLabelText("Toujours charger les images des articles"));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("update_settings", {
@@ -132,7 +138,7 @@ describe("SettingsPanel", () => {
 
   it("peut cacher aux sites le nom de l'application", async () => {
     routes();
-    render(<SettingsPanel sources={[]} onChanged={vi.fn()} />);
+    render(<SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} />);
     const choix = await screen.findByLabelText("Ne pas se présenter aux sites comme Tayori");
     expect((choix as HTMLInputElement).checked).toBe(false);
     fireEvent.click(choix);

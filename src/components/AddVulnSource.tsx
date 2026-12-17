@@ -98,8 +98,8 @@ export function AddVulnSource({ busy, onAdd, inputClass, buttonClass }: Props) {
           />
         </label>
       )}
-      <p className="text-xs text-zinc-500">{CHOICES.find((c) => c.kind === kind)?.help}</p>
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-muted">{CHOICES.find((c) => c.kind === kind)?.help}</p>
+      <p className="text-xs text-muted">
         Les articles de toutes vos sources qui citent une faille exploitée portent la pastille
         « Exploitée ».
       </p>

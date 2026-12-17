@@ -30,6 +30,8 @@ interface Props {
    * fil propose de les afficher, sans recharger la liste qu'on est en train de lire.
    */
   arrivalsKey?: number;
+  /** Liste compacte (réglage d'apparence). */
+  compact?: boolean;
   /** Appelé quand des articles changent d'état lu / non lu. */
   onReadChanged: () => void;
 }
@@ -41,6 +43,7 @@ export function ArticleFeed({
   sources,
   reloadKey,
   arrivalsKey = 0,
+  compact = false,
   onReadChanged,
 }: Props) {
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -266,11 +269,11 @@ export function ArticleFeed({
   return (
     <div className="flex h-full">
       <section
-        className={`flex h-full flex-col ${view ? "w-2/5 min-w-72 border-r border-zinc-200 dark:border-zinc-800" : "flex-1"}`}
+        className={`flex h-full flex-col ${view ? "w-2/5 min-w-72 border-r border-line" : "flex-1"}`}
         aria-label="Fil de lecture"
       >
-        <header className="flex items-center justify-between gap-2 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
-          <h2 className="truncate text-sm font-semibold">{title}</h2>
+        <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+          <h2 className="truncate text-base font-semibold">{title}</h2>
           <div className="flex shrink-0 items-center gap-3 text-xs">
             <label className="flex items-center gap-1">
               <input
@@ -310,7 +313,7 @@ export function ArticleFeed({
               type="button"
               onClick={markAll}
               disabled={articles.length === 0}
-              className="rounded px-2 py-0.5 text-sky-600 hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-900"
+              className="rounded px-2 py-0.5 text-link hover:bg-hover disabled:opacity-50"
             >
               {search.trim() || periodDays > 0 || exploitedOnly || productsOnly
                 ? "Marquer les résultats comme lus"
@@ -318,7 +321,7 @@ export function ArticleFeed({
             </button>
           </div>
         </header>
-        <div className="flex items-center gap-2 border-b border-zinc-200 px-4 py-1.5 dark:border-zinc-800">
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2">
           <input
             ref={searchBox}
             type="search"
@@ -333,13 +336,13 @@ export function ArticleFeed({
                 e.currentTarget.blur();
               }
             }}
-            className="min-w-0 flex-1 rounded border border-zinc-300 bg-transparent px-2 py-0.5 text-sm dark:border-zinc-700"
+            className="min-w-0 flex-1 rounded border border-field bg-panel px-2 py-1 text-sm"
           />
           <select
             aria-label="Période"
             value={periodDays}
             onChange={(e) => setPeriodDays(Number(e.target.value))}
-            className="rounded border border-zinc-300 bg-transparent px-1 py-0.5 text-xs dark:border-zinc-700"
+            className="rounded border border-field bg-panel px-1 py-1 text-xs"
           >
             <option value={0}>Toute période</option>
             <option value={1}>Dernières 24 h</option>
@@ -351,7 +354,7 @@ export function ArticleFeed({
           <button
             type="button"
             onClick={() => setShowKey((k) => k + 1)}
-            className="border-b border-sky-200 bg-sky-50 px-4 py-1.5 text-left text-xs font-medium text-sky-700 hover:bg-sky-100 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-300"
+            className="border-b border-line bg-soft px-4 py-1.5 text-left text-xs font-medium text-link hover:bg-hover"
           >
             {arrivals >= PAGE_SIZE
               ? `${PAGE_SIZE} nouveaux articles ou plus`
@@ -362,23 +365,23 @@ export function ArticleFeed({
           </button>
         )}
         {source?.lastError && (
-          <p className="border-b border-red-200 bg-red-50 px-4 py-1.5 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          <p className="border-b border-line bg-hover px-4 py-1.5 text-xs text-danger">
             Dernière actualisation en échec : {source.lastError}
           </p>
         )}
         {error && (
           <p
             role="alert"
-            className="px-4 py-2 text-sm text-red-600 dark:text-red-400"
+            className="px-4 py-2 text-sm text-danger"
           >
             {error}
           </p>
         )}
         <div className="min-h-0 flex-1">
           {loading ? (
-            <p className="p-4 text-sm text-zinc-500">Chargement…</p>
+            <p className="p-4 text-sm text-muted">Chargement…</p>
           ) : articles.length === 0 ? (
-            <p className="p-4 text-sm text-zinc-500">
+            <p className="p-4 text-sm text-muted">
               {search.trim()
                 ? "Aucun article ne correspond à cette recherche."
                 : productsOnly
@@ -403,10 +406,11 @@ export function ArticleFeed({
               onToggleKept={toggleKept}
               readingId={view?.article.id ?? null}
               showSource={scope.kind !== "source"}
+              compact={compact}
             />
           )}
         </div>
-        <p className="border-t border-zinc-200 px-4 py-1 text-[11px] text-zinc-400 dark:border-zinc-800">
+        <p className="border-t border-line px-4 py-1 text-[11px] text-muted">
           j / k : se déplacer · Entrée : lire · v : article d'origine · m : lu /
           non lu · s : à lire plus tard · / : chercher
         </p>

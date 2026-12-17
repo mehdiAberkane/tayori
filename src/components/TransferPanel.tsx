@@ -32,7 +32,7 @@ const STATUS_LABEL: Record<ImportItem["status"], string> = {
 };
 
 const button =
-  "rounded border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900";
+  "rounded border border-field px-3 py-1 text-sm hover:bg-hover disabled:opacity-50";
 
 /** Import / export OPML et sauvegarde complète, avec aperçu avant d'écrire. */
 export function TransferPanel({ onChanged }: Props) {
@@ -155,24 +155,24 @@ export function TransferPanel({ onChanged }: Props) {
           Restaurer une sauvegarde…
         </button>
       </div>
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-muted">
         La sauvegarde contient les sources, catégories, réglages, l'état lu /
         gardé des articles et le contenu de ceux gardés « à lire plus tard ».
         Restaurer fusionne avec l'existant : rien n'est supprimé.
       </p>
 
       {error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
-      <p role="status" className="text-xs text-emerald-600">
+      <p role="status" className="text-xs text-ok">
         {status ?? ""}
       </p>
 
       {pending?.kind === "opml" && (
         <div
-          className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-800"
+          className="space-y-2 rounded-md border border-line p-3"
           aria-label="Aperçu de l'import"
           role="region"
         >
@@ -186,7 +186,7 @@ export function TransferPanel({ onChanged }: Props) {
             {plural(pending.preview.invalid, "refusée", "refusées")}.
           </p>
           {pending.preview.newCategories.length > 0 && (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-muted">
               Catégories créées : {pending.preview.newCategories.join(", ")}
             </p>
           )}
@@ -196,10 +196,10 @@ export function TransferPanel({ onChanged }: Props) {
                 <span
                   className={`w-20 shrink-0 ${
                     item.status === "new"
-                      ? "text-emerald-600"
+                      ? "text-ok"
                       : item.status === "invalid"
-                        ? "text-red-600"
-                        : "text-zinc-400"
+                        ? "text-danger"
+                        : "text-muted"
                   }`}
                 >
                   {STATUS_LABEL[item.status]}
@@ -224,14 +224,14 @@ export function TransferPanel({ onChanged }: Props) {
 
       {pending?.kind === "backup" && (
         <div
-          className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-800"
+          className="space-y-2 rounded-md border border-line p-3"
           aria-label="Aperçu de la restauration"
           role="region"
         >
           <p className="text-sm">
             Sauvegarde du {formatDate(pending.preview.exportedAt)}
           </p>
-          <ul className="list-inside list-disc text-xs text-zinc-600 dark:text-zinc-400">
+          <ul className="list-inside list-disc text-xs text-muted">
             <li>
               {plural(
                 pending.preview.newSources,
@@ -302,7 +302,7 @@ function Actions({
         type="button"
         onClick={onConfirm}
         disabled={busy || disabled}
-        className="rounded bg-sky-600 px-3 py-1 text-sm text-white disabled:opacity-50"
+        className="rounded bg-accent px-3 py-1 text-sm text-on-accent disabled:opacity-50"
       >
         {confirmLabel}
       </button>
@@ -310,7 +310,7 @@ function Actions({
         type="button"
         onClick={onCancel}
         disabled={busy}
-        className="rounded px-3 py-1 text-sm text-zinc-500"
+        className="rounded px-3 py-1 text-sm text-muted"
       >
         Annuler
       </button>

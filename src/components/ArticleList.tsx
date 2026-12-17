@@ -5,6 +5,8 @@ import { VulnBadges } from "./VulnBadges";
 
 /** Hauteur fixe d'une ligne : la liste n'affiche que les lignes visibles. */
 export const ROW_HEIGHT = 88;
+/** Liste compacte : le titre et la source, sans résumé. */
+export const COMPACT_ROW_HEIGHT = 52;
 /** Lignes rendues en plus au-dessus et au-dessous de la zone visible. */
 const OVERSCAN = 8;
 /** Hauteur supposée quand la fenêtre ne la donne pas encore (premier rendu, tests). */
@@ -27,6 +29,7 @@ interface Props {
   readingId?: number | null;
   /** Affiche le nom de la source sur chaque ligne (vue « Tous »). */
   showSource: boolean;
+  compact?: boolean;
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -56,7 +59,9 @@ export function ArticleList({
   onToggleKept,
   readingId = null,
   showSource,
+  compact = false,
 }: Props) {
+  const rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(FALLBACK_VIEWPORT);
@@ -72,8 +77,8 @@ export function ArticleList({
     return () => window.removeEventListener("resize", measure);
   }, []);
 
-  const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-  const last = Math.min(articles.length, Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + OVERSCAN);
+  const first = Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN);
+  const last = Math.min(articles.length, Math.ceil((scrollTop + viewport) / rowHeight) + OVERSCAN);
 
   useEffect(() => {
     if (hasMore && articles.length - last < LOAD_AHEAD) onLoadMore();
@@ -83,10 +88,10 @@ export function ArticleList({
   function reveal(index: number) {
     const el = scroller.current;
     if (!el) return;
-    const top = index * ROW_HEIGHT;
+    const top = index * rowHeight;
     const height = el.clientHeight || viewport;
     if (top < el.scrollTop) el.scrollTop = top;
-    else if (top + ROW_HEIGHT > el.scrollTop + height) el.scrollTop = top + ROW_HEIGHT - height;
+    else if (top + rowHeight > el.scrollTop + height) el.scrollTop = top + rowHeight - height;
     setScrollTop(el.scrollTop);
   }
 
@@ -147,7 +152,7 @@ export function ArticleList({
       aria-activedescendant={activeId}
       tabIndex={0}
     >
-      <div style={{ height: articles.length * ROW_HEIGHT }} className="relative">
+      <div style={{ height: articles.length * rowHeight }} className="relative">
         {articles.slice(first, last).map((article, offset) => {
           const index = first + offset;
           const isSelected = index === current;
@@ -166,18 +171,18 @@ export function ArticleList({
                 setSelected(index);
                 onOpen(article);
               }}
-              style={{ top: index * ROW_HEIGHT, height: ROW_HEIGHT }}
+              style={{ top: index * rowHeight, height: rowHeight }}
               data-watched={watched.length > 0 || undefined}
               data-muted={muted || undefined}
-              className={`absolute inset-x-0 cursor-pointer overflow-hidden border-b border-l-4 border-b-zinc-100 px-4 py-2 dark:border-b-zinc-900 ${
-                watched.length > 0 && !muted ? "border-l-amber-400" : "border-l-transparent"
+              className={`absolute inset-x-0 cursor-pointer overflow-hidden border-b border-l-4 border-b-line px-4 py-2 ${
+                watched.length > 0 && !muted ? "border-l-warn" : "border-l-transparent"
               } ${
-                isSelected ? "bg-sky-50 dark:bg-sky-950/40" : "hover:bg-zinc-50 dark:hover:bg-zinc-900"
+                isSelected ? "bg-soft" : "hover:bg-hover"
               } ${muted ? "opacity-60" : ""}`}
             >
               {muted ? (
                 // Article replié par un mot-clé masqué : il s'ouvre normalement.
-                <p className="truncate text-xs italic text-zinc-500">
+                <p className="truncate text-xs italic text-muted">
                   Masqué (« {article.mutedBy} »){source ? ` · ${source}` : ""}
                 </p>
               ) : (
@@ -185,37 +190,45 @@ export function ArticleList({
                   <div className="flex items-baseline gap-2">
                     {!article.isRead && (
                       <span
-                        className="h-2 w-2 shrink-0 rounded-full bg-sky-500"
+                        className="h-2 w-2 shrink-0 rounded-full bg-accent"
                         aria-label="non lu"
                       />
                     )}
                     <p
                       className={`min-w-0 flex-1 truncate text-sm ${
-                        article.isRead ? "text-zinc-500" : "font-semibold"
+                        article.isRead ? "text-muted" : "font-semibold"
                       }`}
                     >
                       {article.title || "(sans titre)"}
                     </p>
                     <VulnBadges article={article} />
                     {article.isKept && (
-                      <span className="shrink-0 text-xs text-amber-500" aria-label="à lire plus tard">
+                      <span className="shrink-0 text-xs text-warn" aria-label="à lire plus tard">
                         ★
                       </span>
                     )}
-                    <span className="shrink-0 text-xs text-zinc-400">
+                    <span className="shrink-0 text-xs text-muted">
                       {formatRelative(article.publishedAt ?? article.receivedAt)}
                     </span>
                   </div>
-                  {showSource && source && (
-                    <p className="truncate text-xs text-sky-700 dark:text-sky-400">{source}</p>
+                  {/* Compacte, la ligne n'a la place que d'un des deux. */}
+                  {showSource && source && !(compact && watched.length > 0) && (
+                    <p className="truncate text-xs text-link">{source}</p>
                   )}
                   {watched.length > 0 && (
-                    <p className="truncate text-xs text-amber-600 dark:text-amber-400">
+                    <p className="truncate text-xs text-warn">
                       {watched.map((k) => `« ${k} »`).join(" ")}
                     </p>
                   )}
-                  {article.summary && (
-                    <p className="line-clamp-2 text-xs text-zinc-500">{article.summary}</p>
+                  {article.summary && !compact && (
+                    <p
+                      className={`text-xs text-muted ${
+                        // Avec la source et un mot-clé, il reste une ligne.
+                        watched.length > 0 && showSource ? "truncate" : "line-clamp-2"
+                      }`}
+                    >
+                      {article.summary}
+                    </p>
                   )}
                 </>
               )}
