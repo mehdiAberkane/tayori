@@ -36,6 +36,8 @@ fn main() {
         "set_source_interval",
         "set_online",
         "read_article",
+        "load_full_article",
+        "set_source_load_full",
         "load_article_image",
         "open_article_link",
         "set_article_kept",

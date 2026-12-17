@@ -16,6 +16,7 @@ import {
 import { errorMessage } from "../services/sources";
 import { formatRelative } from "../utils/format";
 import { ArticleSummary } from "./ArticleSummary";
+import { FullArticle } from "./FullArticle";
 import { VulnBadges } from "./VulnBadges";
 
 /**
@@ -209,10 +210,12 @@ interface Props {
   onClose: () => void;
   /** Garde / retire « à lire plus tard ». */
   onToggleKept?: () => void;
+  /** L'article vient d'être chargé en entier. */
+  onFullArticle?: (view: ArticleView) => void;
 }
 
 /** Panneau de lecture : titre, source, date, contenu nettoyé. */
-export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
+export function Reader({ view, sourceName, onClose, onToggleKept, onFullArticle }: Props) {
   const { article } = view;
   const [error, setError] = useState<string | null>(null);
   /** Article dont les images ont été demandées : la demande ne vaut que pour lui. */
@@ -313,8 +316,16 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
             Charger les images
           </button>
         )}
+        {onFullArticle && (view.fullText === "available" || view.fullText === "automatic") && (
+          <FullArticle
+            key={article.id}
+            articleId={article.id}
+            automatic={view.fullText === "automatic"}
+            onLoaded={onFullArticle}
+          />
+        )}
         {view.summarizer && (
-          <ArticleSummary key={article.id} articleId={article.id} provider={view.summarizer} />
+          <ArticleSummary key={`summary-${article.id}`} articleId={article.id} provider={view.summarizer} />
         )}
         {exportedId === article.id && (
           <p role="status" className="text-xs text-muted">

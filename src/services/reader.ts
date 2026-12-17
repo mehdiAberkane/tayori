@@ -16,11 +16,18 @@ export interface ArticleView {
   loadImages: boolean;
   /** Modèle prêt à résumer l'article ; `null` : pas de bouton « Résumer ». */
   summarizer: AiProvider | null;
+  /** Article entier : déjà là, à la demande, ou à charger dès l'ouverture. */
+  fullText?: "unavailable" | "available" | "automatic" | "loaded";
 }
 
 /** Article pour le lecteur ; il est marqué lu. */
 export function readArticle(id: number): Promise<ArticleView> {
   return invoke<ArticleView>("read_article", { id });
+}
+
+/** Va chercher la page de l'article et le rend en entier, à la place de l'extrait du flux. */
+export function loadFullArticle(id: number): Promise<ArticleView> {
+  return invoke<ArticleView>("load_full_article", { id });
 }
 
 /**

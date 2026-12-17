@@ -37,6 +37,9 @@ pub struct BackupSource {
     pub link_selector: Option<String>,
     #[serde(default)]
     pub notify: bool,
+    /// Articles chargés en entier (absent des sauvegardes plus anciennes).
+    #[serde(default)]
+    pub load_full: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,6 +234,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
             title: s.title,
             link_selector: s.link_selector,
             notify: s.notify,
+            load_full: s.load_full,
         })
         .collect();
     let saved = db.saved_articles().map_err(e)?;

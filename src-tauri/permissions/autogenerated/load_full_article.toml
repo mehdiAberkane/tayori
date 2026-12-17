@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-full-article"
+description = "Enables the load_full_article command without any pre-configured scope."
+commands.allow = ["load_full_article"]
+
+[[permission]]
+identifier = "deny-load-full-article"
+description = "Denies the load_full_article command without any pre-configured scope."
+commands.deny = ["load_full_article"]

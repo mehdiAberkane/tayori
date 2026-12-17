@@ -107,7 +107,7 @@ fn compile(selector: &str) -> Result<Selector, PageError> {
 }
 
 /// Adresse de base des liens relatifs : `<base href>` s'il est en http(s).
-fn base_of(doc: &Html, page_url: &Url) -> Url {
+pub(crate) fn base_of(doc: &Html, page_url: &Url) -> Url {
     Selector::parse("base[href]")
         .ok()
         .and_then(|sel| doc.select(&sel).next())

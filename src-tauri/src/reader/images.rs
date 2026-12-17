@@ -60,6 +60,14 @@ impl ArticleImages {
         });
     }
 
+    /// L'article ouvert vient d'être chargé en entier : ses images changent. Sans
+    /// effet si un autre article a été ouvert entre-temps.
+    pub fn replace(&self, id: i64, images: Vec<Url>) {
+        if let Some(open) = self.current().as_mut().filter(|open| open.id == id) {
+            open.images = images;
+        }
+    }
+
     /// La fenêtre se ferme : plus aucune image à charger.
     pub fn close(&self) {
         *self.current() = None;

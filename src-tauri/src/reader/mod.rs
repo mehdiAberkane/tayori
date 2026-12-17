@@ -9,6 +9,7 @@
 //! - Liens et images sont numérotés : la fenêtre ne donne qu'un numéro, Rust
 //!   relit l'adresse dans le contenu enregistré.
 
+pub mod full_text;
 pub mod images;
 
 use base64::Engine;
@@ -122,7 +123,6 @@ fn dropped(tag: &str) -> bool {
             | "audio"
             | "source"
             | "track"
-            | "picture"
             | "head"
             | "title"
             | "meta"
@@ -213,12 +213,14 @@ impl Walker<'_> {
             }
             "img" => {
                 let alt = crate::feeds::clean_text(el.value().attr("alt").unwrap_or(""));
-                match el
-                    .value()
-                    .attr("src")
+                // `data-src` : la vraie adresse d'une image que la page charge
+                // par script, en montrant d'abord une image vide.
+                let target = ["src", "data-src"]
+                    .iter()
                     .filter(|_| self.images.len() < MAX_IMAGES)
-                    .and_then(|s| image_target(s, self.base))
-                {
+                    .filter_map(|name| el.value().attr(name))
+                    .find_map(|s| image_target(s, self.base));
+                match target {
                     Some(url) => {
                         self.images.push(url);
                         vec![Node::Image {
@@ -268,14 +270,18 @@ pub struct Sanitized {
 /// Nettoie un contenu HTML de flux. `base` : adresse de l'article, pour les
 /// liens et images relatifs.
 pub fn sanitize(html: &str, base: Option<&Url>) -> Sanitized {
-    let fragment = crate::html::parse_fragment(html);
+    sanitize_element(crate::html::parse_fragment(html).root_element(), base)
+}
+
+/// Nettoie le contenu d'un élément d'un arbre déjà lu.
+fn sanitize_element(el: ElementRef<'_>, base: Option<&Url>) -> Sanitized {
     let mut walker = Walker {
         base,
         links: Vec::new(),
         images: Vec::new(),
         nodes: 0,
     };
-    let nodes = walker.children(fragment.root_element(), 0);
+    let nodes = walker.children(el, 0);
     Sanitized {
         nodes,
         links: walker.links,

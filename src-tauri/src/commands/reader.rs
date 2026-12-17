@@ -6,7 +6,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use super::{AppDb, AppNet, lock};
-use crate::db::{AiProvider, Article, Database};
+use crate::db::{AiProvider, Article, Database, FullText};
 use crate::reader::images::ArticleImages;
 use crate::reader::{self, Node};
 
@@ -57,6 +57,7 @@ pub struct ArticleView {
     pub load_images: bool,
     /// Modèle prêt à résumer l'article, s'il y en a un.
     pub summarizer: Option<AiProvider>,
+    pub full_text: FullText,
 }
 
 fn base_url(url: Option<&str>) -> Option<Url> {
@@ -76,6 +77,24 @@ pub(super) fn sanitized(db: &Database, id: i64) -> Result<reader::Sanitized, Str
     ))
 }
 
+/// Article prêt pour le lecteur, et les adresses de ses images.
+pub(super) fn view_of(db: &Database, id: i64) -> Result<(ArticleView, Vec<Url>), String> {
+    let e = |e: crate::db::DbError| e.to_string();
+    let sanitized = sanitized(db, id)?;
+    let article = db
+        .get_article(id)
+        .map_err(e)?
+        .ok_or_else(|| "cet article n'existe plus".to_owned())?;
+    let view = ArticleView {
+        article,
+        content: sanitized.nodes,
+        load_images: db.settings().map_err(e)?.load_images,
+        summarizer: db.ai_settings().map_err(e)?.ready(),
+        full_text: db.full_text(id).map_err(e)?,
+    };
+    Ok((view, sanitized.images))
+}
+
 /// Ouvre un article dans le lecteur et le marque comme lu.
 #[tauri::command]
 pub fn read_article(
@@ -84,21 +103,10 @@ pub fn read_article(
     id: i64,
 ) -> Result<ArticleView, String> {
     let db = lock(&db)?;
-    let sanitized = sanitized(&db, id)?;
     db.set_read(id, true).map_err(|e| e.to_string())?;
-    let article = db
-        .get_article(id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "cet article n'existe plus".to_owned())?;
-    let load_images = db.settings().map_err(|e| e.to_string())?.load_images;
-    let summarizer = db.ai_settings().map_err(|e| e.to_string())?.ready();
-    images.open(id, sanitized.images);
-    Ok(ArticleView {
-        article,
-        content: sanitized.nodes,
-        load_images,
-        summarizer,
-    })
+    let (view, found) = view_of(&db, id)?;
+    images.open(id, found);
+    Ok(view)
 }
 
 /// Charge la n-ième image de l'article ouvert (la fenêtre ne donne qu'un

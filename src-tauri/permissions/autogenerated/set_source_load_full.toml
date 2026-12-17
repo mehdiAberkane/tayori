@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-source-load-full"
+description = "Enables the set_source_load_full command without any pre-configured scope."
+commands.allow = ["set_source_load_full"]
+
+[[permission]]
+identifier = "deny-set-source-load-full"
+description = "Denies the set_source_load_full command without any pre-configured scope."
+commands.deny = ["set_source_load_full"]

@@ -124,7 +124,7 @@ pub(super) fn sort_at(published_at: Option<i64>, received_at: i64) -> i64 {
 }
 
 /// Longueur de contenu indexée pour la recherche.
-pub(super) const MAX_INDEXED_CHARS: usize = 50_000;
+pub const MAX_INDEXED_CHARS: usize = 50_000;
 
 /// Texte de recherche du contenu de chaque article, dans l'ordre : texte brut
 /// seulement (le HTML est retiré).

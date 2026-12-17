@@ -96,6 +96,20 @@ describe("Reader", () => {
     expect(container.querySelector("b")).toBeNull();
   });
 
+  it("propose l'article entier seulement quand il manque", async () => {
+    const full = view([el("p", t("Tout le texte"))], { fullText: "loaded" });
+    invokeMock.mockResolvedValue(full);
+    const onFullArticle = vi.fn();
+    const props = { sourceName: "Exemple", onClose: vi.fn(), onFullArticle };
+    const { rerender } = render(<Reader {...props} view={view([], { fullText: "available" })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Charger l'article entier" }));
+    await waitFor(() => expect(onFullArticle).toHaveBeenCalledWith(full));
+    for (const v of [full, view([], { fullText: "unavailable" })]) {
+      rerender(<Reader {...props} view={v} />);
+      expect(screen.queryByRole("button", { name: "Charger l'article entier" })).toBeNull();
+    }
+  });
+
   it("une balise hors liste blanche n'est jamais créée", () => {
     const { container } = setup(
       view([

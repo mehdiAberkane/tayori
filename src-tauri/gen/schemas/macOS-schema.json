@@ -615,6 +615,12 @@
           "markdownDescription": "Enables the load_article_image command without any pre-configured scope."
         },
         {
+          "description": "Enables the load_full_article command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-load-full-article",
+          "markdownDescription": "Enables the load_full_article command without any pre-configured scope."
+        },
+        {
           "description": "Enables the mark_all_read command without any pre-configured scope.",
           "type": "string",
           "const": "allow-mark-all-read",
@@ -781,6 +787,12 @@
           "type": "string",
           "const": "allow-set-source-interval",
           "markdownDescription": "Enables the set_source_interval command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_source_load_full command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-source-load-full",
+          "markdownDescription": "Enables the set_source_load_full command without any pre-configured scope."
         },
         {
           "description": "Enables the set_source_notify command without any pre-configured scope.",
@@ -1101,6 +1113,12 @@
           "markdownDescription": "Denies the load_article_image command without any pre-configured scope."
         },
         {
+          "description": "Denies the load_full_article command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-load-full-article",
+          "markdownDescription": "Denies the load_full_article command without any pre-configured scope."
+        },
+        {
           "description": "Denies the mark_all_read command without any pre-configured scope.",
           "type": "string",
           "const": "deny-mark-all-read",
@@ -1267,6 +1285,12 @@
           "type": "string",
           "const": "deny-set-source-interval",
           "markdownDescription": "Denies the set_source_interval command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_source_load_full command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-source-load-full",
+          "markdownDescription": "Denies the set_source_load_full command without any pre-configured scope."
         },
         {
           "description": "Denies the set_source_notify command without any pre-configured scope.",

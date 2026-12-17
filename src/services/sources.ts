@@ -22,6 +22,8 @@ export interface Source {
   notify?: boolean;
   /** Adresse vers laquelle le site renvoie pour de bon, à adopter. */
   movedTo?: string | null;
+  /** Les articles de la source sont chargés en entier dès leur ouverture. */
+  loadFull?: boolean;
 }
 
 export interface PreviewItem {
@@ -146,4 +148,9 @@ export function errorMessage(err: unknown): string {
   if (typeof err === "string") return err;
   if (err instanceof Error) return err.message;
   return "erreur inattendue";
+}
+
+/** Charge en entier, dès leur ouverture, les articles de la source. */
+export function setSourceLoadFull(id: number, load: boolean): Promise<boolean> {
+  return invoke<boolean>("set_source_load_full", { id, load });
 }

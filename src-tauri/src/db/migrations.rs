@@ -264,6 +264,14 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE articles ADD COLUMN notify_pending INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX idx_articles_notify ON articles(id) WHERE notify_pending = 1;
     "#,
+    // Version 18 : article entier. `is_full` : le contenu vient de la page, pas du
+    // flux ; `load_full` : la source le demande dès l'ouverture d'un article.
+    r#"
+    ALTER TABLE articles ADD COLUMN is_full INTEGER NOT NULL DEFAULT 0
+        CHECK (is_full IN (0, 1));
+    ALTER TABLE sources ADD COLUMN load_full INTEGER NOT NULL DEFAULT 0
+        CHECK (load_full IN (0, 1));
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

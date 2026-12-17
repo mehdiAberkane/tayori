@@ -86,6 +86,8 @@ macro_rules! app_handler {
             commands::settings::set_source_interval,
             commands::refresh::set_online,
             commands::reader::read_article,
+            commands::full_text::load_full_article,
+            commands::full_text::set_source_load_full,
             commands::reader::load_article_image,
             commands::reader::open_article_link,
             commands::articles::set_article_kept,

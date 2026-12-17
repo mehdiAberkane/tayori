@@ -52,6 +52,8 @@ pub struct Source {
     pub notify: bool,
     /// Adresse vers laquelle le site renvoie pour de bon, à adopter.
     pub moved_to: Option<String>,
+    /// Les articles de la source sont chargés en entier dès leur ouverture.
+    pub load_full: bool,
 }
 
 /// Adresse du flux et validateurs de la dernière réponse.
@@ -70,7 +72,8 @@ pub struct FetchState {
 
 const SOURCE_COLUMNS: &str =
     "id, feed_url, site_url, title, category_id, last_fetched_at, last_error, created_at,
-     refresh_interval_minutes, consecutive_failures, kind, link_selector, notify, moved_to";
+     refresh_interval_minutes, consecutive_failures, kind, link_selector, notify, moved_to,
+     load_full";
 
 fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
     let feed_url: String = row.get(1)?;
@@ -95,6 +98,7 @@ fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
         link_selector,
         notify: row.get(12)?,
         moved_to: row.get(13)?,
+        load_full: row.get(14)?,
     })
 }
 
