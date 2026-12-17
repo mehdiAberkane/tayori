@@ -6,6 +6,7 @@ import { DigestView } from "./components/DigestView";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar, type SidebarPage } from "./components/Sidebar";
 import { UpdatePanel } from "./components/UpdatePanel";
+import { useAppearance } from "./services/appearance";
 import { onRefreshEvent, setOnline } from "./services/settings";
 import { formatRelative } from "./utils/format";
 import { getAppInfo, type AppInfo } from "./services/appInfo";
@@ -25,6 +26,7 @@ import {
 } from "./services/sources";
 
 export default function App() {
+  const appearance = useAppearance();
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -200,29 +202,29 @@ export default function App() {
 
   return (
     <div className="flex h-screen">
-      <aside className="flex w-72 shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800">
-        <header className="px-4 py-3">
+      <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-side">
+        <header className="flex items-baseline gap-2 px-4 pt-4 pb-2">
           <h1 className="text-xl font-semibold tracking-tight">Tayori</h1>
           {info && (
-            <p className="text-xs text-zinc-400" data-testid="version">
+            <p className="text-xs text-muted" data-testid="version">
               v{info.version}
             </p>
           )}
         </header>
         <div className="flex items-center justify-between px-4 pt-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">
             Sources
           </h2>
           <button
             type="button"
             onClick={refreshAll}
             disabled={refreshing || sources.length === 0}
-            className="rounded px-2 py-0.5 text-xs text-sky-600 hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-900"
+            className="rounded px-2 py-0.5 text-xs text-link hover:bg-hover disabled:opacity-50"
           >
             {refreshing ? "Actualisation…" : "Tout actualiser"}
           </button>
         </div>
-        <p role="status" className="px-4 text-xs text-zinc-500">
+        <p role="status" className="px-4 text-xs text-muted">
           {!online
             ? "Hors ligne : actualisation en pause."
             : refreshing || background
@@ -236,7 +238,7 @@ export default function App() {
           {error ? (
             <p
               role="alert"
-              className="p-4 text-sm text-red-600 dark:text-red-400"
+              className="p-4 text-sm text-danger"
             >
               {error}
             </p>
@@ -258,19 +260,19 @@ export default function App() {
             />
           )}
         </nav>
-        <div className="border-t border-zinc-200 p-2 dark:border-zinc-800">
+        <div className="border-t border-line p-2">
           <UpdatePanel auto />
           <button
             type="button"
             onClick={() => setView("add")}
-            className="w-full rounded-md px-2 py-1.5 text-left text-sm text-sky-600 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+            className="w-full rounded-md px-2 py-1.5 text-left text-sm text-link hover:bg-hover"
           >
             + Ajouter une source
           </button>
           <button
             type="button"
             onClick={() => setView("settings")}
-            className="w-full rounded-md px-2 py-1.5 text-left text-sm text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+            className="w-full rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-hover"
           >
             Réglages
           </button>
@@ -279,12 +281,12 @@ export default function App() {
       <main className="min-w-0 flex-1 overflow-hidden">
         {view === "settings" ? (
           <div className="h-full overflow-y-auto">
-            <SettingsPanel sources={sources} onChanged={refresh} />
+            <SettingsPanel sources={sources} onChanged={refresh} appearance={appearance} />
           </div>
         ) : showAdd ? (
           <div className="h-full overflow-y-auto">
             {sources.length === 0 && (
-              <p className="px-6 pt-6 text-sm text-zinc-500">
+              <p className="px-6 pt-6 text-sm text-muted">
                 Aucune source suivie : ajoutez l'adresse d'un site ou d'un flux
                 pour commencer.
               </p>
@@ -325,6 +327,7 @@ export default function App() {
             sources={sources}
             reloadKey={reloadKey}
             arrivalsKey={arrivalsKey}
+            compact={appearance.appearance.compact}
             onReadChanged={loadCounts}
           />
         )}

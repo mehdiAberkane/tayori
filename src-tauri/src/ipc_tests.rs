@@ -453,6 +453,30 @@ fn le_resume_du_jour_se_lance_et_rend_son_etat() {
 }
 
 #[test]
+fn l_apparence_se_regle_et_un_theme_invalide_redevient_celui_de_base() {
+    let w = Window::open();
+    let base = json!({ "palette": "base", "mode": "system", "compact": false });
+    assert_eq!(w.ok("get_appearance", json!({})), base);
+    let neon = json!({ "palette": "neon", "mode": "light", "compact": true });
+    assert_eq!(w.ok("set_appearance", neon.clone()), neon);
+    assert_eq!(w.ok("get_appearance", json!({})), neon);
+    for bad in ["", "Néon", "a b", "x\"]{}", &"a".repeat(21)] {
+        let saved = w.ok(
+            "set_appearance",
+            json!({ "palette": bad, "mode": "dark", "compact": false }),
+        );
+        assert_eq!(saved["palette"], "base", "{bad}");
+    }
+    w.err(
+        "set_appearance",
+        json!({ "palette": "base", "mode": "rose", "compact": false }),
+    );
+    for theme in [json!("dark"), json!("light"), json!(null)] {
+        w.ok("set_title_bar", json!({ "theme": theme }));
+    }
+}
+
+#[test]
 fn l_agenda_est_coupe_par_defaut_et_ses_rappels_se_reglent() {
     let w = Window::open();
     let view = w.ok("get_agenda", json!({}));

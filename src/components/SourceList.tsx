@@ -99,13 +99,13 @@ export function SourceList({
   }
 
   if (sources.length === 0) {
-    return <p className="px-4 py-2 text-sm text-zinc-500">{emptyText}</p>;
+    return <p className="px-4 py-2 text-sm text-muted">{emptyText}</p>;
   }
 
   return (
     <div className="p-2">
       {error && (
-        <p role="alert" className="px-2 pb-2 text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="px-2 pb-2 text-sm text-danger">
           {error}
         </p>
       )}
@@ -118,8 +118,8 @@ export function SourceList({
               e.dataTransfer.setData(SOURCE_DRAG_TYPE, String(source.id));
               e.dataTransfer.effectAllowed = "move";
             }}
-            className={`rounded-md px-2 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
-              selectedId === source.id ? "bg-zinc-100 dark:bg-zinc-900" : ""
+            className={`rounded-md px-2 py-1.5 hover:bg-hover ${
+              selectedId === source.id ? "bg-soft" : ""
             }`}
           >
             {editing === source.id ? (
@@ -136,9 +136,9 @@ export function SourceList({
                   onKeyDown={(e) => {
                     if (e.key === "Escape") setEditing(null);
                   }}
-                  className="min-w-0 flex-1 rounded border border-zinc-300 bg-transparent px-2 py-0.5 text-sm dark:border-zinc-700"
+                  className="min-w-0 flex-1 rounded border border-field bg-panel px-2 py-0.5 text-sm"
                 />
-                <button type="submit" className="text-xs text-sky-600">
+                <button type="submit" className="text-xs text-link">
                   OK
                 </button>
               </form>
@@ -149,14 +149,14 @@ export function SourceList({
                   <button
                     type="button"
                     onClick={() => confirmDelete(source.id)}
-                    className="rounded bg-red-600 px-2 py-0.5 text-xs text-white"
+                    className="rounded bg-danger px-2 py-0.5 text-xs text-page"
                   >
                     Confirmer la suppression
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirming(null)}
-                    className="rounded px-2 py-0.5 text-xs text-zinc-500"
+                    className="rounded px-2 py-0.5 text-xs text-muted"
                   >
                     Annuler
                   </button>
@@ -177,18 +177,18 @@ export function SourceList({
                       </span>
                       {(unread?.get(source.id) ?? 0) > 0 && (
                         <span
-                          className="shrink-0 text-xs text-sky-600"
+                          className="shrink-0 text-xs tabular-nums text-link"
                           aria-label={`${unread?.get(source.id)} non lus`}
                         >
                           {unread?.get(source.id)}
                         </span>
                       )}
                     </p>
-                    <p className="truncate text-xs text-zinc-500">
+                    <p className="truncate text-xs text-muted">
                       {source.kind === "page" && "Page suivie · "}
                       {source.kind === "vuln" && "Vulnérabilités · "}
                       {isInsecure(source.feedUrl) && (
-                        <span className="text-amber-600 dark:text-amber-400" title={INSECURE_NOTE}>
+                        <span className="text-warn" title={INSECURE_NOTE}>
                           HTTP ·{" "}
                         </span>
                       )}
@@ -196,7 +196,7 @@ export function SourceList({
                     </p>
                     {source.lastError ? (
                       <p
-                        className="truncate text-xs text-red-600 dark:text-red-400"
+                        className="truncate text-xs text-danger"
                         title={source.lastError}
                       >
                         {(source.consecutiveFailures ?? 0) >= FLAG_AFTER_FAILURES
@@ -206,7 +206,7 @@ export function SourceList({
                       </p>
                     ) : (
                       source.lastFetchedAt !== null && (
-                        <p className="truncate text-xs text-zinc-400">
+                        <p className="truncate text-xs text-muted">
                           Actualisé {formatRelative(source.lastFetchedAt)}
                         </p>
                       )
@@ -247,7 +247,7 @@ export function SourceList({
                       onClick={() => refreshOne(source.id)}
                       disabled={refreshing !== null}
                       aria-label={`Actualiser ${source.title}`}
-                      className="hover:text-zinc-900 disabled:opacity-50 dark:hover:text-zinc-100"
+                      className="hover:text-fg disabled:opacity-50"
                     >
                       {refreshing === source.id ? "…" : "Actualiser"}
                     </button>
@@ -255,7 +255,7 @@ export function SourceList({
                       type="button"
                       onClick={() => startRename(source)}
                       aria-label={`Renommer ${source.title}`}
-                      className="hover:text-zinc-900 dark:hover:text-zinc-100"
+                      className="hover:text-fg"
                     >
                       Renommer
                     </button>
@@ -267,7 +267,7 @@ export function SourceList({
                         setConfirming(source.id);
                       }}
                       aria-label={`Supprimer ${source.title}`}
-                      className="text-red-600 hover:text-red-500"
+                      className="text-danger hover:text-danger"
                     >
                       Supprimer
                     </button>

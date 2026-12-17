@@ -62,7 +62,7 @@ function isSelected(selection: Scope | null, scope: Scope): boolean {
 function Count({ n }: { n: number }) {
   if (n <= 0) return null;
   return (
-    <span className="shrink-0 text-xs text-sky-600" aria-label={`${n} non lus`}>
+    <span className="shrink-0 text-xs tabular-nums text-link" aria-label={`${n} non lus`}>
       {n}
     </span>
   );
@@ -180,12 +180,12 @@ export function Sidebar({
       <section
         key={key}
         aria-label={label}
-        className={`rounded-md ${dropTarget === key ? "ring-2 ring-sky-400" : ""}`}
+        className={`rounded-md ${dropTarget === key ? "ring-2 ring-accent" : ""}`}
         {...dropProps(key, categoryId)}
       >
         <div
-          className={`group flex items-center gap-1 rounded-md px-1 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
-            isSelected(selection, scope) ? "bg-zinc-100 dark:bg-zinc-900" : ""
+          className={`group flex items-center gap-1 rounded-md px-1 py-1 hover:bg-hover ${
+            isSelected(selection, scope) ? "bg-soft" : ""
           }`}
         >
           <button
@@ -193,12 +193,12 @@ export function Sidebar({
             onClick={() => toggle(key)}
             aria-expanded={open}
             aria-label={`${open ? "Replier" : "Déplier"} ${label}`}
-            className="w-5 shrink-0 text-xs text-zinc-400"
+            className="w-5 shrink-0 text-xs text-muted"
           >
             {open ? "▾" : "▸"}
           </button>
           <span
-            className="h-2.5 w-2.5 shrink-0 rounded-full bg-zinc-300 dark:bg-zinc-700"
+            className="h-2.5 w-2.5 shrink-0 rounded-full bg-field"
             style={color ? { backgroundColor: color } : undefined}
             aria-hidden
           />
@@ -216,9 +216,9 @@ export function Sidebar({
                 onKeyDown={(e) => {
                   if (e.key === "Escape") setRenaming(null);
                 }}
-                className="min-w-0 flex-1 rounded border border-zinc-300 bg-transparent px-1 text-sm dark:border-zinc-700"
+                className="min-w-0 flex-1 rounded border border-field bg-panel px-1 text-sm"
               />
-              <button type="submit" className="text-xs text-sky-600">
+              <button type="submit" className="text-xs text-link">
                 OK
               </button>
             </form>
@@ -262,7 +262,7 @@ export function Sidebar({
                   setDraft(category.name);
                 }}
                 aria-label={`Renommer la catégorie ${category.name}`}
-                className="hover:text-zinc-900 dark:hover:text-zinc-100"
+                className="hover:text-fg"
               >
                 Renommer
               </button>
@@ -273,7 +273,7 @@ export function Sidebar({
                   setColoring(coloring === category.id ? null : category.id);
                 }}
                 aria-label={`Couleur de ${category.name}`}
-                className="hover:text-zinc-900 dark:hover:text-zinc-100"
+                className="hover:text-fg"
               >
                 Couleur
               </button>
@@ -284,7 +284,7 @@ export function Sidebar({
                   setConfirming(category.id);
                 }}
                 aria-label={`Supprimer la catégorie ${category.name}`}
-                className="text-red-600 hover:text-red-500"
+                className="text-danger hover:text-danger"
               >
                 Supprimer
               </button>
@@ -330,14 +330,14 @@ export function Sidebar({
                     () => setConfirming(null),
                   )
                 }
-                className="rounded bg-red-600 px-2 py-0.5 text-xs text-white"
+                className="rounded bg-danger px-2 py-0.5 text-xs text-page"
               >
                 Supprimer la catégorie
               </button>
               <button
                 type="button"
                 onClick={() => setConfirming(null)}
-                className="rounded px-2 py-0.5 text-xs text-zinc-500"
+                className="rounded px-2 py-0.5 text-xs text-muted"
               >
                 Annuler
               </button>
@@ -370,8 +370,8 @@ export function Sidebar({
         type="button"
         onClick={() => onSelect(allScope)}
         aria-current={isSelected(selection, allScope) ? "true" : undefined}
-        className={`flex w-full items-baseline justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
-          isSelected(selection, allScope) ? "bg-zinc-100 dark:bg-zinc-900" : ""
+        className={`flex w-full items-baseline justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover ${
+          isSelected(selection, allScope) ? "bg-soft" : ""
         }`}
       >
         <span>Tous</span>
@@ -381,14 +381,14 @@ export function Sidebar({
         type="button"
         onClick={() => onSelect(keptScope)}
         aria-current={isSelected(selection, keptScope) ? "true" : undefined}
-        className={`flex w-full items-baseline justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
-          isSelected(selection, keptScope) ? "bg-zinc-100 dark:bg-zinc-900" : ""
+        className={`flex w-full items-baseline justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover ${
+          isSelected(selection, keptScope) ? "bg-soft" : ""
         }`}
       >
         <span>★ À lire plus tard</span>
         {kept > 0 && (
           <span
-            className="shrink-0 text-xs text-amber-600"
+            className="shrink-0 text-xs text-warn"
             aria-label={`${kept} gardés`}
           >
             {kept}
@@ -401,8 +401,8 @@ export function Sidebar({
           type="button"
           onClick={() => onOpenPage(id)}
           aria-current={page === id ? "true" : undefined}
-          className={`w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
-            page === id ? "bg-zinc-100 dark:bg-zinc-900" : ""
+          className={`w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover ${
+            page === id ? "bg-soft" : ""
           }`}
         >
           {label}
@@ -410,7 +410,7 @@ export function Sidebar({
       ))}
 
       {error && (
-        <p role="alert" className="px-2 text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="px-2 text-sm text-danger">
           {error}
         </p>
       )}
@@ -450,9 +450,9 @@ export function Sidebar({
               if (e.key === "Escape") setCreating(false);
             }}
             placeholder="IA, sécurité, anime…"
-            className="min-w-0 flex-1 rounded border border-zinc-300 bg-transparent px-2 py-0.5 text-sm dark:border-zinc-700"
+            className="min-w-0 flex-1 rounded border border-field bg-panel px-2 py-0.5 text-sm"
           />
-          <button type="submit" className="text-xs text-sky-600">
+          <button type="submit" className="text-xs text-link">
             Créer
           </button>
         </form>
@@ -464,7 +464,7 @@ export function Sidebar({
             setRenaming(null);
             setDraft("");
           }}
-          className="px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+          className="px-2 text-xs text-muted hover:text-fg"
         >
           + Nouvelle catégorie
         </button>

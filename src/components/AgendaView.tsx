@@ -68,7 +68,7 @@ export function AgendaView() {
     const on = reminded.has(release.seriesId);
     return (
       <li key={release.id} className="flex items-baseline gap-3 py-1.5 text-sm">
-        <time className="w-12 shrink-0 tabular-nums text-zinc-500">{formatTime(release.airsAt)}</time>
+        <time className="w-12 shrink-0 tabular-nums text-muted">{formatTime(release.airsAt)}</time>
         <div className="min-w-0 flex-1">
           <button
             type="button"
@@ -81,7 +81,7 @@ export function AgendaView() {
           >
             {release.title}
           </button>
-          <p className="truncate text-xs text-zinc-500">
+          <p className="truncate text-xs text-muted">
             {[episodeLabel(release), release.altTitle].filter(Boolean).join(" · ")}
           </p>
         </div>
@@ -90,8 +90,8 @@ export function AgendaView() {
           aria-pressed={on}
           aria-label={`Me prévenir des sorties de ${release.title}`}
           onClick={() => void show(setReminder(release.seriesId, !on))}
-          className={`shrink-0 rounded px-2 py-0.5 text-xs hover:bg-zinc-100 dark:hover:bg-zinc-900 ${
-            on ? "font-medium text-amber-600" : "text-zinc-500"
+          className={`shrink-0 rounded px-2 py-0.5 text-xs hover:bg-hover ${
+            on ? "font-medium text-warn" : "text-muted"
           }`}
         >
           {on ? "★ Rappel" : "☆ Me prévenir"}
@@ -104,21 +104,21 @@ export function AgendaView() {
     <div className="mx-auto max-w-3xl space-y-4 p-6">
       <h2 className="text-lg font-semibold">Agenda</h2>
       {problem && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {problem}
         </p>
       )}
       {agenda && !agenda.enabled && (
         <div className="space-y-2 text-sm">
           <p>Les épisodes d'animes qui sortent cette semaine, avec une notification le jour J.</p>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-muted">
             Une fois activé, Tayori demande la semaine à AniList (graphql.anilist.co) quatre fois par
             jour. AniList voit votre adresse IP, mais ni vos rappels ni vos sources.
           </p>
           <button
             type="button"
             onClick={() => void show(setAgendaEnabled(true))}
-            className="rounded-md bg-sky-600 px-3 py-1.5 text-white"
+            className="rounded-md bg-accent px-3 py-1.5 text-on-accent"
           >
             Activer l'agenda
           </button>
@@ -126,7 +126,7 @@ export function AgendaView() {
       )}
       {agenda?.enabled && (
         <>
-          <div className="space-y-1 text-xs text-zinc-500">
+          <div className="space-y-1 text-xs text-muted">
             <p>
               Heures de la première diffusion, dans votre fuseau : les plateformes peuvent publier
               plus tard. Les rappels du jour arrivent en une notification, à partir de 8 h.
@@ -150,12 +150,12 @@ export function AgendaView() {
             </label>
           )}
           {agenda.fetchedAt !== null && shown.length === 0 && (
-            <p className="text-sm text-zinc-500">Aucune sortie cette semaine.</p>
+            <p className="text-sm text-muted">Aucune sortie cette semaine.</p>
           )}
           {days.map((day) => (
             <section key={day} aria-label={formatDay(day)}>
               <h3 className="text-sm font-semibold">{formatDay(day)}</h3>
-              <ul className="divide-y divide-zinc-100 dark:divide-zinc-900">
+              <ul className="divide-y divide-line">
                 {shown.filter((r) => localDay(r.airsAt) === day).map(row)}
               </ul>
             </section>
@@ -171,7 +171,7 @@ export function AgendaView() {
                       type="button"
                       onClick={() => void show(setReminder(r.seriesId, false))}
                       aria-label={`Retirer le rappel de ${r.title}`}
-                      className="shrink-0 text-xs text-zinc-500 hover:underline"
+                      className="shrink-0 text-xs text-muted hover:underline"
                     >
                       Retirer
                     </button>
@@ -183,7 +183,7 @@ export function AgendaView() {
           <button
             type="button"
             onClick={() => void show(setAgendaEnabled(false))}
-            className="text-xs text-zinc-500 hover:underline"
+            className="text-xs text-muted hover:underline"
           >
             Couper l'agenda
           </button>

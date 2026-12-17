@@ -73,6 +73,17 @@ pub struct BackupSettings {
     /// Absent des sauvegardes plus anciennes.
     #[serde(default)]
     pub generic_user_agent: bool,
+    /// Idem.
+    #[serde(default)]
+    pub appearance: Option<BackupAppearance>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupAppearance {
+    pub palette: String,
+    /// En texte : un mode inconnu ne doit pas faire refuser la sauvegarde.
+    pub mode: String,
+    pub compact: bool,
 }
 
 /// Fichier de sauvegarde (JSON).
@@ -222,6 +233,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
                 .collect(),
         });
     }
+    let appearance = db.appearance().map_err(e)?;
     let mut backup = Backup {
         contents_left_out: 0,
         reminders: db
@@ -244,6 +256,11 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
             keep_read_days: settings.keep_read_days,
             load_images: settings.load_images,
             generic_user_agent: settings.generic_user_agent,
+            appearance: Some(BackupAppearance {
+                palette: appearance.palette,
+                mode: appearance.mode.as_str().to_owned(),
+                compact: appearance.compact,
+            }),
         },
         categories: categories
             .into_iter()

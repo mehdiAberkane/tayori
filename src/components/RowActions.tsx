@@ -20,7 +20,7 @@ export function RowActionsButton({ id, name, open, onToggle }: ButtonProps) {
       aria-label={`Actions de ${name}`}
       title="Actions"
       onClick={onToggle}
-      className="w-6 shrink-0 rounded text-center text-sm text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+      className="w-6 shrink-0 rounded text-center text-sm text-muted hover:text-fg"
     >
       ⋯
     </button>
@@ -46,7 +46,7 @@ export function RowActionsPanel({ id, name, onClose, children }: PanelProps) {
         onClose();
         document.getElementById(`${id}-button`)?.focus();
       }}
-      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1 text-xs text-zinc-500"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1 text-xs text-muted"
     >
       {children}
     </div>

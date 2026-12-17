@@ -39,6 +39,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "list_articles") return [];
     if (cmd === "list_categories") return [];
     if (cmd === "set_online") return null;
+    if (cmd === "get_appearance") return { palette: "sakura", mode: "dark", compact: true };
     if (cmd === "get_agenda")
       return { enabled: false, fetchedAt: null, error: null, releases: [], reminders: [] };
     if (cmd === "get_digests")
@@ -196,6 +197,13 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Voir les articles de Sans catégorie" }));
     expect(await screen.findByRole("heading", { name: "Sans catégorie" })).toBeTruthy();
     expect(entry.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("applique l'apparence enregistrée", async () => {
+    render(<App />);
+    await waitFor(() =>
+      expect(document.documentElement.dataset).toMatchObject({ palette: "sakura", theme: "dark" }),
+    );
   });
 
   it("ouvre l'agenda", async () => {

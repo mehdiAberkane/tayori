@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ArticleList, ROW_HEIGHT } from "./ArticleList";
+import { ArticleList, COMPACT_ROW_HEIGHT, ROW_HEIGHT } from "./ArticleList";
 import type { Article } from "../services/articles";
 
 function article(id: number, over: Partial<Article> = {}): Article {
@@ -51,6 +51,22 @@ describe("ArticleList", () => {
     const rows = screen.getAllByRole("option");
     expect(rows.length).toBeLessThan(40);
     expect(rows[0].textContent).toContain("Article 1");
+  });
+
+  it("compacte, elle montre plus de lignes, sans résumé", () => {
+    const articles = many(10_000).map((a) => ({ ...a, summary: "Un résumé" }));
+    articles[1].watched = ["rust"];
+    setup(articles, { compact: true });
+    expect(screen.queryByText("Un résumé")).toBeNull();
+    const rows = screen.getAllByRole("option");
+    expect(rows[1].style.top).toBe(`${COMPACT_ROW_HEIGHT}px`);
+    expect(rows[0].textContent).toContain("Exemple");
+    // Une ligne n'a la place que de la source ou du mot-clé.
+    expect(rows[1].textContent).toContain("« rust »");
+    expect(rows[1].textContent).not.toContain("Exemple");
+    const list = screen.getByRole("listbox", { name: "Articles" });
+    fireEvent.scroll(list, { target: { scrollTop: 5_000 * COMPACT_ROW_HEIGHT } });
+    expect(screen.getByText("Article 5001")).toBeTruthy();
   });
 
   it("le défilement affiche les lignes de la zone visible", () => {

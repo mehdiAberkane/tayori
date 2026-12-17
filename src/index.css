@@ -1,11 +1,47 @@
 @import "tailwindcss";
+@import "./themes.css";
+
+/* Les seules couleurs des composants (`text-muted`, `bg-panel`…) : celles du
+   thème choisi. `appearance.test.ts` refuse une teinte Tailwind en dur. */
+@theme inline {
+  --color-page: var(--bg);
+  --color-side: var(--sidebar);
+  --color-panel: var(--panel);
+  --color-hover: var(--card-hover);
+  --color-soft: var(--accent-soft);
+  --color-line: var(--line);
+  --color-field: var(--border);
+  --color-fg: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-link: var(--accent-text);
+  --color-danger: var(--danger-text);
+  --color-warn: var(--warn-text);
+  --color-ok: var(--ok-text);
+  --radius-sm: calc(var(--radius) / 2);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) * 1.25);
+}
 
 :root {
-  color-scheme: light dark;
+  font-family: var(--font);
+  color: var(--text);
+  /* Aussi sur la racine : les décors d'un thème se glissent entre elle et la page. */
+  background: var(--bg-pattern) fixed, var(--bg);
 }
 
 body {
-  @apply bg-white text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+  @apply antialiased;
+}
+
+:where(h1, h2, h3) {
+  font-family: var(--font-heading);
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* Contenu du lecteur : mise en forme simple des balises de la liste blanche. */
@@ -22,28 +58,64 @@ body {
 .reader-content ul { list-style: disc; padding-left: 1.5em; }
 .reader-content ol { list-style: decimal; padding-left: 1.5em; }
 .reader-content blockquote {
-  border-left: 3px solid var(--color-zinc-300);
+  border-left: 3px solid var(--border);
   padding-left: 1em;
-  color: var(--color-zinc-500);
+  color: var(--muted);
 }
 .reader-content code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.9em;
-  background: color-mix(in oklab, var(--color-zinc-500) 12%, transparent);
+  background: var(--card-hover);
   border-radius: 0.25em;
   padding: 0.1em 0.3em;
 }
 .reader-content pre {
   overflow-x: auto;
   white-space: pre;
-  background: color-mix(in oklab, var(--color-zinc-500) 10%, transparent);
+  background: var(--card-hover);
   border-radius: 0.4em;
   padding: 0.75em 1em;
 }
 .reader-content pre code { background: none; padding: 0; }
 .reader-content :where(th, td) {
-  border: 1px solid var(--color-zinc-300);
+  border: 1px solid var(--border);
   padding: 0.25em 0.5em;
 }
-.reader-content figcaption { font-size: 0.85em; color: var(--color-zinc-500); }
-.reader-content hr { margin-block: 1.5em; border-color: var(--color-zinc-300); }
+.reader-content figcaption { font-size: 0.85em; color: var(--muted); }
+.reader-content hr { margin-block: 1.5em; border-color: var(--border); }
+
+/* Vignette d'un thème dans les réglages : la colonne, puis trois articles. */
+.theme-sample {
+  display: flex;
+  height: 3.5rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) / 2);
+  background: var(--bg-pattern), var(--bg);
+}
+.theme-sample-side {
+  width: 30%;
+  border-right: 1px solid var(--line);
+  background: var(--sidebar);
+}
+.theme-sample-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-evenly;
+  padding: 0.25rem 0.4rem;
+}
+.theme-sample-list span {
+  width: 60%;
+  height: 0.3rem;
+  border-radius: calc(var(--radius) / 2);
+  background: var(--muted);
+}
+.theme-sample-list span:first-child {
+  width: 85%;
+  background: var(--accent);
+}
+.theme-sample-list span:nth-child(2) {
+  width: 95%;
+  background: var(--text);
+}
