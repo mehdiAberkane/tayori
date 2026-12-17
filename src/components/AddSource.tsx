@@ -37,8 +37,8 @@ const addButton =
   "shrink-0 rounded-md border border-accent px-3 py-1 text-sm text-link hover:bg-hover disabled:opacity-50";
 
 /**
- * « Ajouter une source » : un flux (adresse d'un site, d'un flux ou d'une
- * chaîne YouTube), une page web suivie avec un sélecteur CSS, ou une base de
+ * « Ajouter une source » : un flux (adresse d'un site, d'un flux, d'une chaîne
+ * YouTube, d'un compte Mastodon ou Bluesky, d'un dépôt), une page web suivie avec un sélecteur CSS, ou une base de
  * vulnérabilités. Aperçu puis ajout, sauf pour une base : il n'y a qu'à choisir.
  */
 export function AddSource({ onAdded, categories = [] }: Props) {
@@ -120,7 +120,7 @@ export function AddSource({ onAdded, categories = [] }: Props) {
     <section className="mx-auto w-full max-w-2xl space-y-4 p-6" aria-label="Ajouter une source">
       <h2 className="text-lg font-semibold">Ajouter une source</h2>
       <div className="flex gap-2" role="group" aria-label="Type de source">
-        {tab("feed", "Flux, site ou chaîne YouTube")}
+        {tab("feed", "Flux, site ou compte")}
         {tab("page", "Page web suivie")}
         {tab("vuln", "Vulnérabilités")}
       </div>
@@ -150,9 +150,15 @@ export function AddSource({ onAdded, categories = [] }: Props) {
               {state.kind === "searching" ? "Recherche…" : "Chercher"}
             </button>
           </form>
-          <p className="text-xs text-muted">
-            Chaîne YouTube : collez l'adresse de la chaîne ou son @pseudo.
-          </p>
+          <ul className="space-y-0.5 text-xs text-muted">
+            <li>Chaîne YouTube : son adresse ou son @pseudo.</li>
+            <li>Mastodon : l'adresse du profil ou @nom@instance.</li>
+            <li>Bluesky : l'adresse du profil ou @nom.bsky.social.</li>
+            <li>
+              Dépôt GitLab, Codeberg, Forgejo ou Gitea : son adresse, puis versions, étiquettes
+              ou commits au choix.
+            </li>
+          </ul>
         </>
       ) : mode === "vuln" ? (
         <AddVulnSource

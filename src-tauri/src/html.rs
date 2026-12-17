@@ -32,6 +32,36 @@ const RAW_ELEMENTS: &[&str] = &[
     "script", "style", "noscript", "title", "textarea", "iframe", "xmp", "noembed", "noframes",
 ];
 
+/// Éléments qui vont à la ligne : leur texte ne touche pas celui d'à côté.
+const LINE_ELEMENTS: [&str; 26] = [
+    "address",
+    "article",
+    "blockquote",
+    "br",
+    "dd",
+    "div",
+    "dt",
+    "figcaption",
+    "figure",
+    "footer",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hr",
+    "li",
+    "p",
+    "pre",
+    "section",
+    "table",
+    "td",
+    "th",
+    "tr",
+];
+
 /// Éléments dont le texte n'est pas affiché.
 pub fn is_hidden(name: &str) -> bool {
     matches!(name, "script" | "style" | "noscript" | "template")
@@ -126,6 +156,9 @@ fn strip_markup(raw: &str, max_bytes: usize) -> String {
                 } else {
                     templates + 1
                 };
+            }
+            if templates == 0 && LINE_ELEMENTS.iter().any(|l| name.eq_ignore_ascii_case(l)) {
+                push_text(&mut out, " ", max_bytes);
             }
             let raw_name = RAW_ELEMENTS.iter().find(|r| name.eq_ignore_ascii_case(r));
             match raw_name {

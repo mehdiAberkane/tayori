@@ -36,6 +36,10 @@ fn les_balises_sont_retirees_et_les_entites_decodees() {
         "lien"
     );
     assert_eq!(text("<a title = '>' b>lien</a\n>"), "lien");
+    assert_eq!(
+        text("<p>Un.</p><P>Deux<br/>trois</P><ul><li>a</li><li>b</li></ul>"),
+        "Un. Deux trois a b"
+    );
     // Sans balise, le texte est déjà du texte : rien n'est décodé.
     assert_eq!(text(" a &amp; \n b "), "a &amp; b");
 }

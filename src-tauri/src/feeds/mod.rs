@@ -4,13 +4,15 @@
 //! du texte brut (balises retirées), et les adresses trouvées repassent par la
 //! garde réseau avant d'être visitées.
 
-use feed_rs::model::{Feed, Text};
+mod lenient;
+
+use feed_rs::model::{Entry, Feed, Text};
 use scraper::{Html, Selector};
 use serde::Serialize;
 use url::Url;
 
 use crate::db::NewArticle;
-use crate::kinds::youtube;
+use crate::kinds::{forge, social, youtube};
 use crate::net::{
     AddressPolicy, Fetch, NetError, check_url, fetch_preferring_https, parse_user_url,
 };
@@ -25,6 +27,8 @@ pub const PREVIEW_ITEMS: usize = 3;
 const MAX_CANDIDATES: usize = 8;
 /// Longueur maximale d'un titre gardé (en caractères).
 const MAX_TITLE_CHARS: usize = 300;
+/// Longueur du titre tiré du texte, pour un message qui n'en a pas.
+const MAX_EXCERPT_CHARS: usize = 100;
 
 /// Emplacements essayés quand une page ne déclare aucun flux.
 const COMMON_FEED_PATHS: &[&str] = &[
@@ -117,6 +121,28 @@ fn text_of(text: Option<&Text>) -> String {
     text.map(|t| clean_text(&t.content)).unwrap_or_default()
 }
 
+/// Titre d'un article ; à défaut (message Mastodon ou Bluesky), le début de son
+/// texte, coupé entre deux mots.
+fn title_of(entry: &Entry) -> String {
+    let title = text_of(entry.title.as_ref());
+    if !title.is_empty() {
+        return title;
+    }
+    let content = entry.content.as_ref().and_then(|c| c.body.as_deref());
+    let summary = entry.summary.as_ref().map(|t| t.content.as_str());
+    let text = [summary, content]
+        .into_iter()
+        .flatten()
+        .map(clean_text)
+        .find(|t| !t.is_empty())
+        .unwrap_or_default();
+    let Some((end, _)) = text.char_indices().nth(MAX_EXCERPT_CHARS) else {
+        return text;
+    };
+    let cut = text[..end].rfind(' ').unwrap_or(end);
+    format!("{}…", text[..cut].trim_end())
+}
+
 /// Adresse du site d'un flux : son lien « alternate » ou, à défaut, son
 /// premier lien http(s).
 fn site_url_of(feed: &Feed, feed_url: &Url) -> Option<String> {
@@ -136,12 +162,12 @@ fn site_url_of(feed: &Feed, feed_url: &Url) -> Option<String> {
 
 /// Analyse un flux (RSS, Atom, JSON Feed) ; `None` si ce n'en est pas un.
 pub fn parse_preview(body: &[u8], feed_url: &Url) -> Option<FeedPreview> {
-    let feed = feed_rs::parser::parse(body).ok()?;
+    let feed = lenient::parse(body)?;
     let mut entries: Vec<_> = feed
         .entries
         .iter()
         .map(|e| PreviewItem {
-            title: text_of(e.title.as_ref()),
+            title: title_of(e),
             published_at: e
                 .published
                 .as_ref()
@@ -224,6 +250,8 @@ pub async fn discover<F: Fetch>(
     input: &str,
     policy: AddressPolicy,
 ) -> Result<Vec<FeedPreview>, DiscoverError> {
+    let profile = social::profile_url(input).map(String::from);
+    let input = profile.as_deref().unwrap_or(input);
     match youtube::lookup(input) {
         youtube::Lookup::Feed(feed) => return youtube_preview(fetcher, &feed, policy).await,
         youtube::Lookup::ChannelPage(page) => {
@@ -244,17 +272,40 @@ pub async fn discover<F: Fetch>(
     let page = fetch_preferring_https(fetcher, &url, MAX_PAGE_BYTES).await?;
 
     if let Some(preview) = parse_preview(&page.body, &page.url) {
-        return Ok(vec![preview]);
+        let others = forge::beside_commits(&page.url, preview.site_url.as_deref());
+        let mut previews = preview_all(fetcher, others, policy).await;
+        previews.push(preview);
+        return Ok(previews);
     }
 
-    let html = String::from_utf8_lossy(&page.body);
-    let declared = find_feed_links(&html, &page.url);
-    let candidates = if declared.is_empty() {
+    let declared = find_feed_links(&String::from_utf8_lossy(&page.body), &page.url);
+    let of_repo = forge::feed_urls(&page.url, &declared);
+    // Les emplacements courants, seulement si rien d'autre ne répond.
+    let common = if declared.is_empty() {
         common_feed_urls(&page.url)
     } else {
-        declared
+        Vec::new()
     };
+    let first = if of_repo.is_empty() {
+        declared
+    } else {
+        of_repo
+    };
+    for candidates in [first, common] {
+        let previews = preview_all(fetcher, candidates, policy).await;
+        if !previews.is_empty() {
+            return Ok(previews);
+        }
+    }
+    Err(DiscoverError::NoFeedFound)
+}
 
+/// Aperçus des adresses qui mènent bien à un flux.
+async fn preview_all<F: Fetch>(
+    fetcher: &F,
+    candidates: Vec<Url>,
+    policy: AddressPolicy,
+) -> Vec<FeedPreview> {
     let mut previews: Vec<FeedPreview> = Vec::new();
     for candidate in candidates.into_iter().take(MAX_CANDIDATES) {
         // Une adresse trouvée dans la page est aussi suspecte que la page.
@@ -270,11 +321,7 @@ pub async fn discover<F: Fetch>(
             previews.push(preview);
         }
     }
-    if previews.is_empty() {
-        Err(DiscoverError::NoFeedFound)
-    } else {
-        Ok(previews)
-    }
+    previews
 }
 
 /// Aperçu du flux d'une chaîne YouTube, dont l'adresse a été construite.
@@ -343,7 +390,7 @@ fn non_empty(text: String) -> Option<String> {
 /// Articles d'un flux, prêts à enregistrer. Les textes sont réduits à du texte
 /// brut ; le contenu HTML est gardé brut (borné), pour être nettoyé à l'affichage.
 pub fn parse_articles(body: &[u8], feed_url: &Url) -> Result<Vec<NewArticle>, FeedParseError> {
-    let feed = feed_rs::parser::parse(body).map_err(|_| FeedParseError)?;
+    let feed = lenient::parse(body).ok_or(FeedParseError)?;
     Ok(feed
         .entries
         .into_iter()
@@ -376,7 +423,7 @@ pub fn parse_articles(body: &[u8], feed_url: &Url) -> Result<Vec<NewArticle>, Fe
             NewArticle {
                 guid: non_empty(entry.id.trim().to_owned()),
                 url: link.map(String::from),
-                title: text_of(entry.title.as_ref()),
+                title: title_of(&entry),
                 summary: summary_raw
                     .map(|s| clean_text_max(s, MAX_SUMMARY_CHARS))
                     .and_then(non_empty),
