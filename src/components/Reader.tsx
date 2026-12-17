@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { openArticle } from "../services/articles";
+import { exportArticle } from "../services/export";
 import {
   loadArticleImage,
   openArticleLink,
@@ -219,6 +220,19 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
   const imagesRequested = requestedFor === article.id;
   const canLoadImages = !view.loadImages && !imagesRequested && hasImages(view.content);
 
+  /** Article exporté : la mention disparaît quand on en ouvre un autre. */
+  const [exportedId, setExportedId] = useState<number | null>(null);
+
+  async function exportThis() {
+    setError(null);
+    setExportedId(null);
+    try {
+      if (await exportArticle(article.id)) setExportedId(article.id);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   async function openOriginal() {
     setError(null);
     try {
@@ -281,6 +295,14 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
             Ouvrir l'article d'origine
           </button>
         )}
+        <button
+          type="button"
+          onClick={exportThis}
+          title="Enregistre l'article dans un fichier Markdown"
+          className={`text-xs text-link hover:underline ${article.url ? "ml-3" : ""}`}
+        >
+          Exporter
+        </button>
         {canLoadImages && (
           <button
             type="button"
@@ -293,6 +315,11 @@ export function Reader({ view, sourceName, onClose, onToggleKept }: Props) {
         )}
         {view.summarizer && (
           <ArticleSummary key={article.id} articleId={article.id} provider={view.summarizer} />
+        )}
+        {exportedId === article.id && (
+          <p role="status" className="text-xs text-muted">
+            Article exporté.
+          </p>
         )}
         {error && (
           <p role="alert" className="text-xs text-danger">

@@ -10,6 +10,7 @@ import {
   type Article,
   type Scope,
 } from "../services/articles";
+import { exportArticles } from "../services/export";
 import { errorMessage, type Source } from "../services/sources";
 import { ArticleList } from "./ArticleList";
 import { Reader } from "./Reader";
@@ -68,6 +69,9 @@ export function ArticleFeed({
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** Résultat du dernier export, jusqu'au prochain changement de liste. */
+  const [exported, setExported] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   /** Article affiché dans le lecteur. */
   const [view, setView] = useState<ArticleView | null>(null);
   /** Nouveaux articles arrivés en arrière-plan, pas encore affichés. */
@@ -133,6 +137,7 @@ export function ArticleFeed({
     setLoading(true);
     setError(null);
     setArrivals(0);
+    setExported(null);
     listArticles(filter, null)
       .then((page) => {
         if (gen !== generation.current) return;
@@ -278,6 +283,29 @@ export function ArticleFeed({
     }
   }
 
+  /** Exporte en Markdown les articles affichés, pages suivantes comprises. */
+  async function exportShown() {
+    setError(null);
+    setExported(null);
+    setExporting(true);
+    const gen = generation.current;
+    try {
+      const report = await exportArticles(filter);
+      if (!report || gen !== generation.current) return;
+      setExported(
+        report.truncated
+          ? `Les ${report.articles} articles les plus récents ont été exportés.`
+          : report.articles > 1
+            ? `${report.articles} articles exportés.`
+            : "1 article exporté.",
+      );
+    } catch (err) {
+      if (gen === generation.current) setError(errorMessage(err));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function markAll() {
     try {
       // Les mêmes articles que ceux affichés : recherche, période et failles comprises.
@@ -346,7 +374,7 @@ export function ArticleFeed({
             </button>
           </div>
         </header>
-        <div className="flex items-center gap-2 border-b border-line px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
           <input
             ref={searchBox}
             type="search"
@@ -361,7 +389,7 @@ export function ArticleFeed({
                 e.currentTarget.blur();
               }
             }}
-            className="min-w-0 flex-1 rounded border border-field bg-panel px-2 py-1 text-sm"
+            className="min-w-40 flex-1 rounded border border-field bg-panel px-2 py-1 text-sm"
           />
           <select
             aria-label="Période"
@@ -374,6 +402,15 @@ export function ArticleFeed({
             <option value={7}>7 derniers jours</option>
             <option value={30}>30 derniers jours</option>
           </select>
+          <button
+            type="button"
+            onClick={exportShown}
+            disabled={exporting || loading || articles.length === 0}
+            title="Enregistre les articles affichés (titre, lien, source, résumé) dans un fichier Markdown"
+            className="shrink-0 rounded px-2 py-1 text-xs text-link hover:bg-hover disabled:opacity-50"
+          >
+            Exporter
+          </button>
         </div>
         {arrivals > 0 && (
           <button
@@ -392,6 +429,11 @@ export function ArticleFeed({
         {source?.lastError && (
           <p className="border-b border-line bg-hover px-4 py-1.5 text-xs text-danger">
             Dernière actualisation en échec : {source.lastError}
+          </p>
+        )}
+        {exported && (
+          <p role="status" className="border-b border-line px-4 py-1.5 text-xs text-muted">
+            {exported}
           </p>
         )}
         {error && (

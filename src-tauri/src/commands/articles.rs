@@ -87,7 +87,10 @@ pub fn list_article_twins(db: State<'_, AppDb>, id: i64) -> Result<Vec<Article>,
 }
 
 /// Signale les mots-clés suivis et masqués.
-fn with_keywords(db: &Database, mut articles: Vec<Article>) -> Result<Vec<Article>, String> {
+pub(super) fn with_keywords(
+    db: &Database,
+    mut articles: Vec<Article>,
+) -> Result<Vec<Article>, String> {
     let matcher = Matcher::new(&db.list_keywords().map_err(|e| e.to_string())?);
     if !matcher.is_empty() {
         for article in &mut articles {
