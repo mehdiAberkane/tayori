@@ -42,7 +42,7 @@ pub(super) async fn pick_file<R: Runtime>(
 }
 
 /// Fenêtre « Enregistrer » du système, ouverte par Rust ; `None` si annulée.
-async fn save_file<R: Runtime>(
+pub(super) async fn save_file<R: Runtime>(
     app: &AppHandle<R>,
     name: &str,
     label: &str,
@@ -60,7 +60,7 @@ async fn save_file<R: Runtime>(
         .and_then(|p| p.into_path().ok())
 }
 
-fn write_file(path: &std::path::Path, content: &str) -> Result<(), String> {
+pub(super) fn write_file(path: &std::path::Path, content: &str) -> Result<(), String> {
     std::fs::write(path, content).map_err(|e| format!("écriture impossible : {e}"))
 }
 

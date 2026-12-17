@@ -235,4 +235,28 @@ describe("Reader", () => {
     setup(view([], { summarizer: "ollama" }));
     expect(screen.getByRole("button", { name: "Résumer" })).toBeTruthy();
   });
+
+  it("exporte l'article et le dit, sauf si c'est annulé", async () => {
+    const answers: (() => unknown)[] = [
+      () => false,
+      () => true,
+      () => {
+        throw "disque plein";
+      },
+    ];
+    invokeMock.mockImplementation(async () => answers.shift()!());
+    setup(view([el("p", t("texte"))]));
+    const button = screen.getByRole("button", { name: "Exporter" });
+    await act(async () => fireEvent.click(button));
+    expect(invokeMock).toHaveBeenCalledWith("export_article", {
+      id: 9,
+      utcOffset: -new Date().getTimezoneOffset(),
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    await act(async () => fireEvent.click(button));
+    expect(screen.getByRole("status").textContent).toBe("Article exporté.");
+    await act(async () => fireEvent.click(button));
+    expect(screen.getByRole("alert").textContent).toBe("disque plein");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });

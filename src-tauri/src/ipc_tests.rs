@@ -510,6 +510,17 @@ fn une_annonce_reprise_ailleurs_se_deplie() {
 }
 
 #[test]
+fn l_export_refuse_avant_d_ouvrir_une_fenetre() {
+    let w = Window::open();
+    let filter = json!({ "scope": { "kind": "kept" }, "unreadOnly": false, "search": null,
+        "since": null, "exploitedOnly": false, "productsOnly": false });
+    let args = json!({ "filter": filter, "utcOffset": 60 });
+    assert_eq!(w.err("export_articles", args), "aucun article à exporter");
+    let args = json!({ "id": 1, "utcOffset": 60 });
+    assert_eq!(w.err("export_article", args), "cet article n'existe plus");
+}
+
+#[test]
 fn l_image_de_fond_est_gardee_verifiee_et_enlevee() {
     let w = Window::open();
     assert_eq!(w.ok("get_background", json!({})), Value::Null);

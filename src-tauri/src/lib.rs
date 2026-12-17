@@ -6,6 +6,7 @@ pub mod db;
 pub mod feeds;
 pub mod html;
 pub mod kinds;
+pub mod markdown;
 pub mod net;
 pub mod products;
 pub mod reader;
@@ -92,6 +93,8 @@ macro_rules! app_handler {
             commands::transfer::confirm_opml_import,
             commands::transfer::cancel_pending,
             commands::transfer::export_opml,
+            commands::export::export_articles,
+            commands::export::export_article,
             commands::transfer::export_backup,
             commands::transfer::pick_backup,
             commands::transfer::confirm_restore,

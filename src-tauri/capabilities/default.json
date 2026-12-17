@@ -49,6 +49,8 @@
     "allow-confirm-opml-import",
     "allow-cancel-pending",
     "allow-export-opml",
+    "allow-export-articles",
+    "allow-export-article",
     "allow-export-backup",
     "allow-pick-backup",
     "allow-confirm-restore",

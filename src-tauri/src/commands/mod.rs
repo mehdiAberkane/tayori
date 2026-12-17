@@ -6,6 +6,7 @@ pub mod alerts;
 pub mod appearance;
 pub mod articles;
 pub mod categories;
+pub mod export;
 pub mod products;
 pub mod reader;
 pub mod refresh;
@@ -42,5 +43,7 @@ pub(super) fn lock(db: &AppDb) -> Result<MutexGuard<'_, Database>, String> {
         .map_err(|_| "la base est indisponible : relancez l'application".to_owned())
 }
 
+#[cfg(test)]
+mod export_tests;
 #[cfg(test)]
 mod tests;

@@ -517,4 +517,51 @@ describe("ArticleFeed", () => {
     fireEvent.click(await screen.findByRole("button", { name: /3 sources/ }));
     expect((await screen.findByRole("alert")).textContent).toBe("base occupée");
   });
+
+  it("exporte les articles affichés, avec les mêmes filtres", async () => {
+    routes([art(1), art(2)]);
+    const before = invokeMock.getMockImplementation()!;
+    let answer: unknown = { articles: 2, truncated: false };
+    invokeMock.mockImplementation(async (cmd, args) => {
+      if (cmd !== "export_articles") return before(cmd, args);
+      if (typeof answer === "string") throw answer;
+      return answer;
+    });
+    setup({ scope: { kind: "kept" } });
+    await screen.findByText("Article 1");
+    fireEvent.click(screen.getByLabelText("Non lus seulement"));
+    const button = () => screen.getByRole<HTMLButtonElement>("button", { name: "Exporter" });
+    await waitFor(() => expect(button().disabled).toBe(false));
+    fireEvent.click(button());
+    expect((await screen.findByRole("status")).textContent).toBe("2 articles exportés.");
+    expect(invokeMock).toHaveBeenCalledWith("export_articles", {
+      filter: {
+        scope: { kind: "kept" },
+        unreadOnly: true,
+        search: null,
+        since: null,
+        exploitedOnly: false,
+        productsOnly: false,
+      },
+      utcOffset: -new Date().getTimezoneOffset(),
+    });
+    answer = { articles: 500, truncated: true };
+    fireEvent.click(button());
+    expect((await screen.findByText(/500 articles les plus récents/)).textContent).toBeTruthy();
+    // Fenêtre « Enregistrer » annulée : rien n'est annoncé.
+    answer = null;
+    fireEvent.click(button());
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(screen.queryByRole("status")).toBeNull();
+    answer = "écriture impossible";
+    fireEvent.click(button());
+    expect((await screen.findByRole("alert")).textContent).toBe("écriture impossible");
+  });
+
+  it("rien à exporter dans une liste vide", async () => {
+    routes([]);
+    setup();
+    await screen.findByText(/Aucun article pour l'instant/);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Exporter" }).disabled).toBe(true);
+  });
 });
