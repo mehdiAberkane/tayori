@@ -62,7 +62,20 @@ fn modified(body: &str, etag: Option<&str>) -> Result<Conditional, NetError> {
             etag: etag.map(str::to_owned),
             last_modified: None,
         },
+        moved_to: None,
     }))
+}
+
+/// La même réponse, arrivée par une redirection définitive.
+fn moved(reply: Result<Conditional, NetError>, to: Option<&str>) -> Result<Conditional, NetError> {
+    let moved_to = to.map(url);
+    reply.map(|r| match r {
+        Conditional::Modified(fetched) => Conditional::Modified(Fetched {
+            moved_to,
+            ..fetched
+        }),
+        Conditional::NotModified { .. } => Conditional::NotModified { moved_to },
+    })
 }
 
 /// Faux réseau : chaque adresse rejoue ses réponses dans l'ordre (la dernière
@@ -258,7 +271,10 @@ async fn un_flux_inchange_n_ecrit_aucun_article_et_garde_ses_validateurs() {
     let (db, ids) = db_with(&["https://a.fr/rss"]);
     let net = FakeFeeds::default().on(
         "https://a.fr/rss",
-        vec![modified(RSS, Some("\"v1\"")), Ok(Conditional::NotModified)],
+        vec![
+            modified(RSS, Some("\"v1\"")),
+            Ok(Conditional::NotModified { moved_to: None }),
+        ],
     );
     refresh_all(&net, &db, NOW).await.unwrap();
     let avant = db.lock().unwrap().list_articles(None, 100).unwrap();
@@ -1289,4 +1305,61 @@ fn les_avis_github_manquants_sont_signales() {
     let (db, _) = db_with(&[GITHUB_RUST]);
     import(&db, &["pkg:cargo/tar@7.5.2", "pkg:npm/autre@1.0.0"]);
     assert_eq!(lock(&db).watchlist().unwrap().missing_ecosystems, ["npm"]);
+}
+
+// --- Sources déplacées ----------------------------------------------------------
+
+fn moved_to(db: &Mutex<Database>, id: i64) -> Option<String> {
+    lock(db).get_source(id).unwrap().unwrap().moved_to
+}
+
+#[tokio::test]
+async fn la_nouvelle_adresse_est_notee_puis_oubliee_si_le_site_revient() {
+    let feed = "https://exemple.fr/feed";
+    let there = "https://ailleurs.fr/feed";
+    let (db, ids) = db_with(&[feed]);
+    let same = Ok(Conditional::NotModified { moved_to: None });
+    let net = FakeFeeds::default().on(
+        feed,
+        vec![
+            moved(modified(RSS, None), Some(there)),
+            // En échec, ce qu'on savait reste vrai.
+            Err(NetError::Timeout),
+            moved(same.clone(), None),
+            moved(same, Some(there)),
+            // Une page qui n'est pas un flux ne fait pas une nouvelle adresse.
+            moved(modified("<html>", None), Some("https://parking.fr/")),
+            moved(modified(RSS, None), Some(feed)),
+        ],
+    );
+    let mut seen = Vec::new();
+    for pass in 0..6 {
+        refresh_source(&net, &db, ids[0], NOW + pass).await;
+        seen.push(moved_to(&db, ids[0]));
+    }
+    let there = Some(there.to_owned());
+    assert_eq!(
+        seen,
+        [
+            there.clone(),
+            there.clone(),
+            None,
+            there.clone(),
+            there,
+            None
+        ]
+    );
+}
+
+#[tokio::test]
+async fn une_base_de_vulnerabilites_garde_son_adresse() {
+    let feed = crate::kinds::vulns::CERTFR_AVIS_URL;
+    let (db, ids) = db_with(&[feed]);
+    let net = FakeFeeds::default().on(
+        feed,
+        vec![moved(modified(RSS, None), Some("https://ailleurs.fr/"))],
+    );
+    let report = refresh_source(&net, &db, ids[0], NOW).await;
+    assert!(matches!(report.outcome, SourceOutcome::Updated { .. }));
+    assert_eq!(moved_to(&db, ids[0]), None);
 }

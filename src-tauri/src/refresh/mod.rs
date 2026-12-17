@@ -9,6 +9,7 @@
 //!   pendant une requête réseau ni pendant l'analyse de ce qui a été reçu.
 //! - L'analyse se fait sur un fil à part : un flux lourd ne retarde pas les autres.
 
+pub mod health;
 pub mod schedule;
 pub mod scheduler;
 
@@ -22,13 +23,16 @@ use url::Url;
 use crate::db::{Database, index_texts};
 use crate::feeds::MAX_FEED_BYTES;
 use crate::kinds::SourceKind;
-use crate::kinds::vulns::{KEV_URL, VulnFeed, exploited_cves};
+use crate::kinds::vulns::{KEV_URL, VulnFeed, exploited_cves, is_watched};
 use crate::net::{Conditional, FeedFetch, Fetched, NetError, Validators};
 
 /// Nombre de sources actualisées en même temps.
 pub const MAX_PARALLEL_SOURCES: usize = 4;
 /// Nouveaux articles enregistrés par source et par passage, sauf au premier.
 pub const MAX_NEW_PER_PASS: usize = 100;
+
+/// Longueur maximale gardée pour la nouvelle adresse d'une source.
+const MAX_MOVED_URL_BYTES: usize = 2048;
 
 /// Résultat de l'actualisation d'une source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -139,6 +143,16 @@ async fn refresh_inner<F: FeedFetch>(
         etag: state.etag,
         last_modified: state.last_modified,
     };
+    // Les bases de vulnérabilités sont reconnues à leur adresse : elle ne change pas.
+    let fixed = matches!(kind, SourceKind::Vuln(_)) || is_watched(&state.feed_url);
+    let note_move = |db: &Database, to: Option<Url>| {
+        let to = to
+            .filter(|_| !fixed)
+            .map(String::from)
+            .filter(|to| *to != state.feed_url && to.len() <= MAX_MOVED_URL_BYTES);
+        // Un confort : son échec ne fait pas échouer le passage.
+        let _ = db.set_moved_to(source_id, to.as_deref());
+    };
     let url = kind.request_url(&url, now);
     if let SourceKind::Vuln(VulnFeed::Nvd { .. }) = kind {
         wait_for_nvd().await;
@@ -148,9 +162,11 @@ async fn refresh_inner<F: FeedFetch>(
         .await;
 
     match response {
-        Ok(Conditional::NotModified) => {
+        Ok(Conditional::NotModified { moved_to }) => {
             // Aucun article écrit ; seule la date du passage est notée.
-            match lock(db).record_fetch_success(source_id, now, None) {
+            let db = lock(db);
+            note_move(&db, moved_to);
+            match db.record_fetch_success(source_id, now, None) {
                 Ok(()) => SourceOutcome::NotModified,
                 Err(e) => SourceOutcome::Failed {
                     error: e.to_string(),
@@ -162,6 +178,7 @@ async fn refresh_inner<F: FeedFetch>(
                 url,
                 body,
                 validators: v,
+                moved_to,
                 ..
             } = fetched;
             let parsed = tokio::task::spawn_blocking(move || {
@@ -198,6 +215,9 @@ async fn refresh_inner<F: FeedFetch>(
                     return fail(e.to_string(), None);
                 }
             };
+            // Seulement une fois le contenu reconnu : une page de connexion ou de
+            // parking ne fait pas une nouvelle adresse.
+            note_move(&guard, moved_to);
             // Des articles attendent : sans validateurs, le prochain passage
             // reçoit de nouveau le flux entier au lieu d'un « rien de neuf ».
             let validators = if report.postponed > 0 {
@@ -266,7 +286,7 @@ pub async fn refresh_exploited<F: FeedFetch>(fetcher: &F, db: &Mutex<Database>, 
         .fetch_conditional(&url, MAX_FEED_BYTES, &validators)
         .await;
     let updated = match response {
-        Ok(Conditional::NotModified) => true,
+        Ok(Conditional::NotModified { .. }) => true,
         Ok(Conditional::Modified(fetched)) => exploited_cves(&fetched.body).is_ok_and(|cves| {
             let v = &fetched.validators;
             lock(db)

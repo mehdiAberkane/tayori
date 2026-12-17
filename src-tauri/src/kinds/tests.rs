@@ -97,6 +97,7 @@ impl Fetch for FakeNet {
             content_type: None,
             body: body.as_bytes().to_vec(),
             validators: Default::default(),
+            moved_to: None,
         })
     }
 }

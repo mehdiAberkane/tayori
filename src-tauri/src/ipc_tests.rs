@@ -521,6 +521,30 @@ fn l_export_refuse_avant_d_ouvrir_une_fenetre() {
 }
 
 #[test]
+fn une_source_deplacee_se_voit_et_s_adopte() {
+    let w = Window::open();
+    let source = NewSource {
+        feed_url: "https://a.fr/feed".into(),
+        site_url: None,
+        title: "A".into(),
+        category_id: None,
+        link_selector: None,
+    };
+    let id = w.db().insert_source(&source, 1).unwrap();
+    w.db().set_moved_to(id, Some("https://b.fr/feed")).unwrap();
+    assert_eq!(
+        w.ok("list_sources", json!({}))[0]["movedTo"],
+        "https://b.fr/feed"
+    );
+    let health = w.ok("sources_health", json!({}));
+    assert_eq!(health[0]["sourceId"], id);
+    assert_eq!(health[0]["intervalMinutes"], 30);
+    let adopted = w.ok("adopt_source_address", json!({ "id": id }));
+    assert_eq!(adopted["feedUrl"], "https://b.fr/feed");
+    assert!(adopted["movedTo"].is_null());
+}
+
+#[test]
 fn l_image_de_fond_est_gardee_verifiee_et_enlevee() {
     let w = Window::open();
     assert_eq!(w.ok("get_background", json!({})), Value::Null);

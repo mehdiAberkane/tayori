@@ -141,6 +141,8 @@ pub struct Fetched {
     pub body: Vec<u8>,
     /// Validateurs renvoyés par le serveur, pour la prochaine requête conditionnelle.
     pub validators: Validators,
+    /// Adresse définitive, si le site a renvoyé ailleurs pour de bon (301, 308).
+    pub moved_to: Option<Url>,
 }
 
 /// Ce que le serveur a donné pour reconnaître une réponse inchangée.
@@ -156,7 +158,35 @@ pub enum Conditional {
     /// Le contenu a changé (ou le serveur ne gère pas les requêtes conditionnelles).
     Modified(Fetched),
     /// 304 : rien n'a changé depuis la dernière fois.
-    NotModified,
+    NotModified { moved_to: Option<Url> },
+}
+
+/// Suit les redirections définitives d'une requête.
+#[derive(Default)]
+struct Moves {
+    to: Option<Url>,
+    /// Une redirection provisoire a été suivie : la suite ne compte plus.
+    ended: bool,
+}
+
+impl Moves {
+    fn followed(&mut self, status: StatusCode, to: &Url) {
+        let permanent = matches!(
+            status,
+            StatusCode::MOVED_PERMANENTLY | StatusCode::PERMANENT_REDIRECT
+        );
+        if permanent && !self.ended {
+            self.to = Some(to.clone());
+        } else {
+            self.ended = true;
+        }
+    }
+}
+
+tokio::task_local! {
+    /// Redirections de la requête en cours. Le client est partagé, mais sa règle
+    /// de redirection s'exécute dans la tâche qui attend la réponse.
+    static MOVES: std::cell::RefCell<Moves>;
 }
 
 /// Ce dont la détection des flux a besoin : récupérer une adresse.
@@ -268,7 +298,12 @@ impl Fetcher {
                 return attempt.error(NetError::InsecureRedirect(to));
             }
             match check_url(attempt.url(), policy) {
-                Ok(()) => attempt.follow(),
+                Ok(()) => {
+                    let _ = MOVES.try_with(|m| {
+                        m.borrow_mut().followed(attempt.status(), attempt.url());
+                    });
+                    attempt.follow()
+                }
                 Err(e) => attempt.error(e),
             }
         });
@@ -337,10 +372,13 @@ async fn send(
     max_bytes: usize,
     conditional: bool,
 ) -> Result<Conditional, NetError> {
-    let mut response = request
-        .send()
-        .await
-        .map_err(|e| NetError::from_reqwest(&e))?;
+    let (response, moved_to) = MOVES
+        .scope(std::cell::RefCell::default(), async {
+            let response = request.send().await;
+            (response, MOVES.with(|m| m.borrow_mut().to.take()))
+        })
+        .await;
+    let mut response = response.map_err(|e| NetError::from_reqwest(&e))?;
 
     let status = response.status();
     let header = |name| {
@@ -351,7 +389,7 @@ async fn send(
             .map(str::to_owned)
     };
     if status == StatusCode::NOT_MODIFIED && conditional {
-        return Ok(Conditional::NotModified);
+        return Ok(Conditional::NotModified { moved_to });
     }
     if (status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE)
         && let Some(after) =
@@ -395,6 +433,7 @@ async fn send(
         content_type,
         body,
         validators,
+        moved_to,
     }))
 }
 
@@ -415,7 +454,7 @@ impl PostJson for Fetcher {
             .body(body.to_string());
         match send(request, max_bytes, false).await? {
             Conditional::Modified(fetched) => Ok(fetched.body),
-            Conditional::NotModified => Err(NetError::HttpStatus(304)),
+            Conditional::NotModified { .. } => Err(NetError::HttpStatus(304)),
         }
     }
 }
@@ -425,7 +464,7 @@ impl Fetch for Fetcher {
         match self.get(url, max_bytes, None).await? {
             Conditional::Modified(fetched) => Ok(fetched),
             // Sans validateurs, un 304 n'est pas une réponse attendue.
-            Conditional::NotModified => Err(NetError::HttpStatus(304)),
+            Conditional::NotModified { .. } => Err(NetError::HttpStatus(304)),
         }
     }
 }

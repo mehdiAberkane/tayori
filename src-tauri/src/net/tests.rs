@@ -282,6 +282,10 @@ fn redirect(to: &str) -> Vec<u8> {
     )
 }
 
+fn moved(status: &str, to: &str) -> Vec<u8> {
+    response(status, &[("Location", to), ("Content-Length", "0")], b"")
+}
+
 fn routes(path: &str, port: u16) -> Vec<u8> {
     match path {
         "/feed" => response(
@@ -315,6 +319,12 @@ fn routes(path: &str, port: u16) -> Vec<u8> {
             response("503 Service Unavailable", &[("Content-Length", "0")], b"")
         }
         "/vers-feed" => redirect(&format!("http://127.0.0.1:{port}/feed")),
+        "/parti" => moved("301 Moved Permanently", "/feed"),
+        "/parti-308" => moved("308 Permanent Redirect", "/parti"),
+        "/parti-puis-provisoire" => moved("301 Moved Permanently", "/provisoire"),
+        "/provisoire" => redirect("/parti"),
+        "/parti-nulle-part" => moved("301 Moved Permanently", "/absent"),
+        p if p.starts_with("/parti-inchange") => moved("301 Moved Permanently", "/etag"),
         "/vers-reseau-local" => redirect("http://192.168.1.1/feed"),
         "/vers-localhost" => redirect("http://localhost/feed"),
         "/vers-fichier" => redirect("file:///etc/passwd"),
@@ -452,7 +462,7 @@ async fn un_etag_connu_donne_une_reponse_inchangee() {
     };
     assert!(matches!(
         fetch_conditional("/etag", &v).await.unwrap(),
-        Conditional::NotModified
+        Conditional::NotModified { moved_to: None }
     ));
 }
 
@@ -665,4 +675,62 @@ async fn une_demande_en_json_suit_les_memes_regles() {
         fetcher.post_json(&at("/gros-cache"), &body, MO).await,
         Err(NetError::TooLarge { max_bytes: MO })
     );
+}
+
+// --- Adresses déplacées pour de bon -------------------------------------------
+
+#[tokio::test]
+async fn seule_une_redirection_definitive_donne_une_nouvelle_adresse() {
+    for (path, expected) in [
+        ("/feed", None),
+        ("/vers-feed", None),
+        ("/parti", Some("/feed")),
+        ("/parti-308", Some("/feed")),
+        // Après une redirection provisoire, la suite ne compte plus.
+        ("/parti-puis-provisoire", Some("/provisoire")),
+        ("/provisoire", None),
+    ] {
+        let fetched = fetch(path).await.unwrap();
+        assert_eq!(fetched.url.path(), "/feed");
+        let to = fetched.moved_to.as_ref().map(Url::path);
+        assert_eq!(to, expected, "{path}");
+    }
+    assert_eq!(
+        fetch("/parti-nulle-part").await.unwrap_err(),
+        NetError::HttpStatus(404)
+    );
+}
+
+#[tokio::test]
+async fn une_reponse_inchangee_dit_aussi_que_l_adresse_a_change() {
+    let port = serve(routes).await;
+    let fetcher = Fetcher::with_policy(TESTS).unwrap();
+    let validators = Validators {
+        etag: Some("\"v1\"".to_owned()),
+        last_modified: None,
+    };
+    let asked = url(&format!("http://127.0.0.1:{port}/parti-inchange"));
+    match fetcher.fetch_conditional(&asked, MO, &validators).await {
+        Ok(Conditional::NotModified { moved_to }) => {
+            assert_eq!(moved_to.unwrap().path(), "/etag");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn les_requetes_simultanees_ne_se_melangent_pas() {
+    let port = serve(routes).await;
+    let fetcher = Fetcher::with_policy(TESTS).unwrap();
+    let asked: Vec<Url> = (0..20)
+        .map(|i| if i % 2 == 0 { "/parti" } else { "/vers-feed" })
+        .map(|path| url(&format!("http://127.0.0.1:{port}{path}")))
+        .collect();
+    let all = futures_util::future::join_all(asked.iter().map(|u| fetcher.fetch(u, MO))).await;
+    for (asked, fetched) in asked.iter().zip(all) {
+        assert_eq!(
+            fetched.unwrap().moved_to.is_some(),
+            asked.path() == "/parti"
+        );
+    }
 }

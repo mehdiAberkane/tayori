@@ -43,6 +43,8 @@ fn main() {
         "confirm_opml_import",
         "cancel_pending",
         "export_opml",
+        "sources_health",
+        "adopt_source_address",
         "export_articles",
         "export_article",
         "export_backup",

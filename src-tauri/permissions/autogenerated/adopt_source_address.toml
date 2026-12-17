@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-adopt-source-address"
+description = "Enables the adopt_source_address command without any pre-configured scope."
+commands.allow = ["adopt_source_address"]
+
+[[permission]]
+identifier = "deny-adopt-source-address"
+description = "Denies the adopt_source_address command without any pre-configured scope."
+commands.deny = ["adopt_source_address"]

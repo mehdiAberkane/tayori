@@ -50,6 +50,8 @@ pub struct Source {
     pub link_selector: Option<String>,
     /// Les nouveaux articles de la source sont notifiés.
     pub notify: bool,
+    /// Adresse vers laquelle le site renvoie pour de bon, à adopter.
+    pub moved_to: Option<String>,
 }
 
 /// Adresse du flux et validateurs de la dernière réponse.
@@ -68,7 +70,7 @@ pub struct FetchState {
 
 const SOURCE_COLUMNS: &str =
     "id, feed_url, site_url, title, category_id, last_fetched_at, last_error, created_at,
-     refresh_interval_minutes, consecutive_failures, kind, link_selector, notify";
+     refresh_interval_minutes, consecutive_failures, kind, link_selector, notify, moved_to";
 
 fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
     let feed_url: String = row.get(1)?;
@@ -92,7 +94,22 @@ fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
         kind: if is_vuln { VULN.to_owned() } else { kind },
         link_selector,
         notify: row.get(12)?,
+        moved_to: row.get(13)?,
     })
+}
+
+/// Deux sources ne peuvent pas avoir la même adresse.
+pub(super) fn already_exists(e: rusqlite::Error) -> DbError {
+    match &e {
+        // Seule l'unicité de feed_url : une catégorie inconnue (clé étrangère)
+        // reste une erreur SQLite ordinaire.
+        rusqlite::Error::SqliteFailure(err, _)
+            if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+        {
+            DbError::SourceAlreadyExists
+        }
+        _ => e.into(),
+    }
 }
 
 impl Database {
@@ -115,16 +132,7 @@ impl Database {
                 source.link_selector,
                 is_watched(&source.feed_url)
             ])
-            .map_err(|e| match &e {
-                // Seule l'unicité de feed_url : une catégorie inconnue (clé
-                // étrangère) reste une erreur SQLite ordinaire.
-                rusqlite::Error::SqliteFailure(err, _)
-                    if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
-                {
-                    DbError::SourceAlreadyExists
-                }
-                _ => e.into(),
-            })?;
+            .map_err(already_exists)?;
         Ok(self.conn.last_insert_rowid())
     }
 

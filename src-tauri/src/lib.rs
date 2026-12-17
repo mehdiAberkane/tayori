@@ -93,6 +93,8 @@ macro_rules! app_handler {
             commands::transfer::confirm_opml_import,
             commands::transfer::cancel_pending,
             commands::transfer::export_opml,
+            commands::health::sources_health,
+            commands::health::adopt_source_address,
             commands::export::export_articles,
             commands::export::export_article,
             commands::transfer::export_backup,
