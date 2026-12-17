@@ -223,6 +223,17 @@ pub(super) const MIGRATIONS: &[&str] = &[
         seen_at   INTEGER NOT NULL
     );
     "#,
+    // Version 15 : doublons. `group_id` réunit les articles de plusieurs sources qui
+    // disent la même chose (vide : l'article est seul) ; les clés les reconnaissent.
+    r#"
+    ALTER TABLE articles ADD COLUMN url_key TEXT;
+    ALTER TABLE articles ADD COLUMN title_key TEXT;
+    ALTER TABLE articles ADD COLUMN group_id INTEGER;
+    CREATE INDEX idx_articles_url_key ON articles(url_key) WHERE url_key IS NOT NULL;
+    CREATE INDEX idx_articles_title_key ON articles(title_key) WHERE title_key IS NOT NULL;
+    CREATE INDEX idx_articles_group ON articles(group_id, sort_at DESC, id DESC)
+        WHERE group_id IS NOT NULL;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

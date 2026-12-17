@@ -27,6 +27,10 @@ export interface Article {
   exploited?: boolean;
   /** Produits surveillés touchés par cet avis. */
   products?: string[];
+  /** Groupe de doublons : la même annonce, vue par plusieurs sources. */
+  groupId?: number | null;
+  /** Nombre de sources qui en parlent (1 : celle de l'article). */
+  sources?: number;
   /** Mots-clés suivis trouvés dans l'article : il est mis en avant. */
   watched?: string[];
   /** Mot-clé masqué trouvé : l'article est replié. */
@@ -80,10 +84,16 @@ export function listArticles(
   });
 }
 
+/** Les autres articles du même groupe, du plus récent au plus ancien. */
+export function listArticleTwins(id: number): Promise<Article[]> {
+  return invoke<Article[]>("list_article_twins", { id });
+}
+
 export function unreadCounts(): Promise<UnreadCounts> {
   return invoke<UnreadCounts>("unread_counts");
 }
 
+/** Marque l'article lu, et avec lui ses doublons ; ou non lu, lui seul. */
 export function setArticleRead(id: number, read: boolean): Promise<boolean> {
   return invoke<boolean>("set_article_read", { id, read });
 }

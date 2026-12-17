@@ -478,6 +478,38 @@ fn l_apparence_se_regle_et_un_theme_invalide_redevient_celui_de_base() {
 }
 
 #[test]
+fn une_annonce_reprise_ailleurs_se_deplie() {
+    let w = Window::open();
+    for n in 1..=2 {
+        let source = NewSource {
+            feed_url: format!("https://s{n}.fr/feed"),
+            site_url: None,
+            title: format!("Source {n}"),
+            category_id: None,
+            link_selector: None,
+        };
+        let article = NewArticle {
+            url: Some(format!("https://exemple.fr/annonce?utm_source=s{n}")),
+            title: "Annonce".into(),
+            ..NewArticle::default()
+        };
+        let mut db = w.db();
+        let id = db.insert_source(&source, 1).unwrap();
+        db.insert_articles(id, &[article], 1).unwrap();
+    }
+    let page = w.ok(
+        "list_articles",
+        json!({ "scope": { "kind": "all" }, "unreadOnly": false, "before": null, "limit": 10,
+            "search": null, "since": null, "exploitedOnly": false, "productsOnly": false }),
+    );
+    assert_eq!(page.as_array().unwrap().len(), 1);
+    assert_eq!(page[0]["sources"], 2);
+    let twins = w.ok("list_article_twins", json!({ "id": page[0]["id"] }));
+    assert_eq!(twins.as_array().unwrap().len(), 1);
+    assert_eq!(twins[0]["groupId"], page[0]["groupId"]);
+}
+
+#[test]
 fn l_image_de_fond_est_gardee_verifiee_et_enlevee() {
     let w = Window::open();
     assert_eq!(w.ok("get_background", json!({})), Value::Null);

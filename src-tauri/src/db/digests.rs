@@ -78,7 +78,7 @@ impl Database {
         wanted: impl Fn(&str, Option<&str>) -> bool,
     ) -> DbResult<Vec<DigestArticle>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT s.title, a.title, a.summary, a.content
+            "SELECT s.title, a.title, a.summary, a.content, a.group_id
              FROM articles a
              JOIN sources s ON s.id = a.source_id
              WHERE a.is_read = 0 AND a.sort_at >= ?1 AND s.category_id IS ?2
@@ -86,12 +86,15 @@ impl Database {
         )?;
         let mut rows = stmt.query(params![since, category_id])?;
         let mut found = Vec::new();
+        // La même annonce n'est résumée qu'une fois.
+        let mut groups = std::collections::HashSet::new();
         while found.len() < limit
             && let Some(row) = rows.next()?
         {
             let title: String = row.get(1)?;
             let summary: Option<String> = row.get(2)?;
-            if wanted(&title, summary.as_deref()) {
+            let group: Option<i64> = row.get(4)?;
+            if wanted(&title, summary.as_deref()) && group.is_none_or(|g| groups.insert(g)) {
                 found.push(DigestArticle {
                     source: row.get(0)?,
                     title,

@@ -2,6 +2,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
 use super::article_filter::{ArticleFilter, ArticleQuery, ArticleScope, FilterSql};
+use super::groups::{self, Newcomer};
 use super::products::write_affected;
 use super::{Database, DbResult};
 use crate::kinds::vulns::{Advisory, Severity, cited_cves};
@@ -51,6 +52,10 @@ pub struct Article {
     pub exploited: bool,
     /// Produits surveillés touchés par cet avis.
     pub products: Vec<String>,
+    /// Groupe de doublons ; `None` si l'article est seul.
+    pub group_id: Option<i64>,
+    /// Nombre de sources qui en parlent (1 : celle de l'article).
+    pub sources: u32,
     /// Mots-clés suivis trouvés dans l'article (rempli par la commande).
     pub watched: Vec<String>,
     /// Mot-clé masqué trouvé : l'article est replié (rempli par la commande).
@@ -68,6 +73,7 @@ pub struct UnreadCount {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnreadCounts {
+    /// Un groupe de doublons ne compte qu'une fois, comme dans la liste.
     pub total: u64,
     pub by_source: Vec<UnreadCount>,
     /// Articles gardés « à lire plus tard ».
@@ -135,12 +141,13 @@ pub fn index_texts(articles: &[NewArticle]) -> Vec<String> {
         .collect()
 }
 
-const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept, sort_at,
+pub(super) const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept, sort_at,
      severity, cvss, epss,
      EXISTS (SELECT 1 FROM article_cves c JOIN exploited_cves e ON e.cve = c.cve
-             WHERE c.article_id = articles.id)";
+             WHERE c.article_id = articles.id),
+     group_id, max(1, (SELECT COUNT(*) FROM articles g WHERE g.group_id = articles.group_id))";
 
-fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
+pub(super) fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
     Ok(Article {
         id: row.get(0)?,
         source_id: row.get(1)?,
@@ -160,6 +167,8 @@ fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
         cvss: row.get(13)?,
         epss: row.get(14)?,
         exploited: row.get(15)?,
+        group_id: row.get(16)?,
+        sources: row.get(17)?,
         products: Vec::new(),
         watched: Vec::new(),
         muted_by: None,
@@ -177,17 +186,23 @@ pub(super) fn page_sql(query: &ArticleQuery) -> Option<(String, FilterSql)> {
         products_only: query.products_only,
     };
     let mut sql = FilterSql::new(&filter)?;
+    if query.unread_only {
+        sql.conditions.push("is_read = 0");
+    }
+    // Un seul article par groupe : le plus récent de ceux que le filtre garde.
+    // Dans la sous-requête, les noms sans préfixe désignent `newer`.
+    let newer: String = sql.conditions.iter().map(|c| format!(" AND {c}")).collect();
     let (before_sort, before_id) = query.before.unwrap_or((i64::MAX, i64::MAX));
     sql.conditions
         .push("(sort_at, id) < (:before_sort, :before_id)");
     sql.params.push((":before_sort", Box::new(before_sort)));
     sql.params.push((":before_id", Box::new(before_id)));
     sql.params.push((":limit", Box::new(query.limit)));
-    if query.unread_only {
-        sql.conditions.push("is_read = 0");
-    }
     let text = format!(
         "SELECT {ARTICLE_COLUMNS} FROM articles WHERE {}
+             AND NOT EXISTS (SELECT 1 FROM articles newer
+                 WHERE newer.group_id = articles.group_id
+                   AND (newer.sort_at, newer.id) > (articles.sort_at, articles.id){newer})
              ORDER BY sort_at DESC, id DESC LIMIT :limit",
         sql.conditions.join(" AND ")
     );
@@ -227,6 +242,11 @@ impl Database {
     ) -> DbResult<InsertReport> {
         let mut report = InsertReport::default();
         let tx = self.conn.savepoint()?;
+        // `None` : source de vulnérabilités, dont les avis ne se regroupent pas.
+        let source_title: Option<String> = tx
+            .prepare_cached("SELECT title FROM sources WHERE id = ?1 AND is_vuln = 0")?
+            .query_row([source_id], |row| row.get(0))
+            .optional()?;
         {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO articles
@@ -305,6 +325,19 @@ impl Database {
                     let summary = article.summary.as_deref().unwrap_or("");
                     let body = index_texts.get(position).map_or("", String::as_str);
                     fts.execute(params![id, article.title, summary, body])?;
+                    if let Some(source_title) = &source_title {
+                        groups::assign(
+                            &tx,
+                            &Newcomer {
+                                id,
+                                source_id,
+                                source_title,
+                                url: identity(article.url.as_deref()),
+                                title: &article.title,
+                                sort_at: sort_at(article.published_at, received_at),
+                            },
+                        )?;
+                    }
                     for cve in cited_cves(&[&article.title, summary, body]) {
                         cite.execute(params![id, cve])?;
                     }
@@ -364,8 +397,16 @@ impl Database {
             .conn
             .prepare_cached("SELECT COUNT(*) FROM articles WHERE is_kept = 1")?
             .query_row([], |row| row.get(0))?;
+        let twins: i64 = self
+            .conn
+            .prepare_cached(
+                "SELECT COUNT(*) - COUNT(DISTINCT group_id) FROM articles
+                 WHERE group_id IS NOT NULL AND is_read = 0",
+            )?
+            .query_row([], |row| row.get(0))?;
+        let all: u64 = by_source.iter().map(|c| c.count).sum();
         Ok(UnreadCounts {
-            total: by_source.iter().map(|c| c.count).sum(),
+            total: all - twins.unsigned_abs(),
             by_source,
             kept: kept.unsigned_abs(),
         })
@@ -436,11 +477,15 @@ impl Database {
         Ok(count.unsigned_abs())
     }
 
+    /// Marque un article lu, et avec lui ses doublons ; ou non lu, lui seul.
     pub fn set_read(&self, article_id: i64, read: bool) -> DbResult<bool> {
-        let n = self
-            .conn
-            .prepare_cached("UPDATE articles SET is_read = ?2 WHERE id = ?1")?
-            .execute(params![article_id, read])?;
+        let sql = if read {
+            "UPDATE articles SET is_read = 1 WHERE id = ?1
+                OR group_id = (SELECT group_id FROM articles WHERE id = ?1)"
+        } else {
+            "UPDATE articles SET is_read = 0 WHERE id = ?1"
+        };
+        let n = self.conn.prepare_cached(sql)?.execute([article_id])?;
         Ok(n > 0)
     }
 
