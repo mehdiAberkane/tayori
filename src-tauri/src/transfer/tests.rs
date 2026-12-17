@@ -772,3 +772,53 @@ fn l_apparence_est_reprise_meme_d_une_version_plus_recente() {
         .remove("appearance");
     assert_eq!(restored(&json).palette, "ocean");
 }
+
+#[test]
+fn les_regles_de_tri_sont_sauvegardees_avec_leur_source() {
+    use crate::alerts::rules::Rule;
+    let db = filled();
+    let source = db.list_sources().unwrap()[0].clone();
+    let rule = |word: &str| Rule {
+        word: Some(word.to_owned()),
+        keep: true,
+        ..Rule::default()
+    };
+    let of_source = Rule {
+        source_id: Some(source.id),
+        ..rule("a")
+    };
+    let of_category = Rule {
+        category_id: source.category_id,
+        ..rule("b")
+    };
+    for r in [&of_source, &of_category, &rule("c")] {
+        db.insert_rule(r).unwrap();
+    }
+    let mut backup = build_backup(&db, NOW).unwrap();
+    // Écartées : source inconnue (la règle viserait tout), puis sans action.
+    let mut lost = backup.rules[0].clone();
+    lost.feed_url = Some("https://inconnue.fr/feed".to_owned());
+    let mut idle = backup.rules[2].clone();
+    idle.rule.keep = false;
+    backup.rules.extend([lost, idle]);
+    let json = serde_json::to_vec(&backup).unwrap();
+
+    let mut target = db_empty();
+    // Les numéros diffèrent d'une base à l'autre.
+    target.insert_category("Autre", None).unwrap();
+    for _ in 0..2 {
+        apply_restore(&mut target, &parse_backup(&json).unwrap(), NOW).unwrap();
+        let rules = target.list_rules().unwrap();
+        assert_eq!(rules.len(), 3);
+        let feed = target.source_id_by_feed_url(&source.feed_url).unwrap();
+        assert_eq!(rules[0].source_id, feed);
+        let category = target.get_category(rules[1].category_id.unwrap()).unwrap();
+        let expected = db.get_category(source.category_id.unwrap()).unwrap();
+        assert_eq!(category.unwrap().name, expected.unwrap().name);
+    }
+
+    let old = String::from_utf8(json)
+        .unwrap()
+        .replace(r#""rules":"#, r#""ignored":"#);
+    assert!(parse_backup(old.as_bytes()).unwrap().rules.is_empty());
+}

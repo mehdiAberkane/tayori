@@ -201,7 +201,16 @@ async fn refresh_inner<F: FeedFetch>(
                 MAX_NEW_PER_PASS
             };
             let written = guard
-                .insert_indexed(source_id, &articles, &texts, now, max_new)
+                .prepare_rules(source_id)
+                .and_then(|rules| {
+                    let report =
+                        guard.insert_indexed(source_id, &articles, &texts, now, max_new)?;
+                    // Avant le plafond : un article gardé par une règle y échappe.
+                    if let Some(rules) = rules {
+                        guard.apply_rules(source_id, &rules)?;
+                    }
+                    Ok(report)
+                })
                 .and_then(|report| {
                     if report.inserted > 0 {
                         guard.trim_source(source_id, now)?;

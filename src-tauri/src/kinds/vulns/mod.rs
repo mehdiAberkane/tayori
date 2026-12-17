@@ -48,7 +48,8 @@ pub const ECOSYSTEMS: &[(&str, &str)] = &[
 const DAY_SECS: i64 = 86_400;
 const MAX_KEYWORD_CHARS: usize = 60;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// De la plus basse à la plus haute : l'ordre sert à les comparer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     Low,

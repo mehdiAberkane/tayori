@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::alerts::keywords::KeywordMode;
+use crate::alerts::rules::Rule;
 use crate::db::Database;
 
 /// Taille maximale d'un fichier de sauvegarde.
@@ -45,6 +46,16 @@ pub struct BackupKeyword {
     pub mode: KeywordMode,
     pub whole_word: bool,
     pub notify: bool,
+}
+
+/// Règle de tri. Les numéros de source et de catégorie ne valent que dans une
+/// base : `rule` n'en a pas, l'adresse et le nom les remplacent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupRule {
+    pub feed_url: Option<String>,
+    pub category: Option<String>,
+    pub rule: Rule,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +115,9 @@ pub struct Backup {
     /// Mots-clés suivis ou masqués (absents des sauvegardes plus anciennes).
     #[serde(default)]
     pub keywords: Vec<BackupKeyword>,
+    /// Règles de tri (idem).
+    #[serde(default)]
+    pub rules: Vec<BackupRule>,
     /// Produits surveillés et dépendances des projets (idem).
     #[serde(default)]
     pub products: Vec<String>,
@@ -186,9 +200,26 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
         id.and_then(|id| categories.iter().find(|c| c.id == id))
             .map(|c| c.name.clone())
     };
-    let sources = db
-        .list_sources()
+    let followed = db.list_sources().map_err(e)?;
+    let rules = db
+        .list_rules()
         .map_err(e)?
+        .into_iter()
+        .map(|rule| BackupRule {
+            feed_url: rule
+                .source_id
+                .and_then(|id| followed.iter().find(|s| s.id == id))
+                .map(|s| s.feed_url.clone()),
+            category: name_of(rule.category_id),
+            rule: Rule {
+                id: 0,
+                source_id: None,
+                category_id: None,
+                ..rule
+            },
+        })
+        .collect();
+    let sources = followed
         .into_iter()
         .map(|s| BackupSource {
             category: name_of(s.category_id),
@@ -248,6 +279,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
                 title: r.title,
             })
             .collect(),
+        rules,
         products: watchlist.products.into_iter().map(|p| p.label).collect(),
         projects,
         products_notify: watchlist.notify,

@@ -95,15 +95,17 @@ impl Database {
             .unwrap_or(0))
     }
 
-    /// Articles non lus enregistrés après `after_id`, avec leur source et si
+    /// Articles non lus enregistrés après `after_id`, ou qu'une règle demande
+    /// d'annoncer (un avis connu dont la sévérité vient d'arriver), avec leur source et si
     /// elle (ou sa catégorie) envoie des notifications. Au plus `limit`.
     pub fn new_items_after(&self, after_id: i64, limit: u32) -> DbResult<Vec<NewItem>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT a.title, a.summary, s.title, s.notify OR coalesce(c.notify, 0), a.id, a.source_id
+            "SELECT a.title, a.summary, s.title, s.notify OR coalesce(c.notify, 0), a.id, a.source_id,
+                    a.notify_pending
              FROM articles a
              JOIN sources s ON s.id = a.source_id
              LEFT JOIN categories c ON c.id = s.category_id
-             WHERE a.id > ?1 AND a.is_read = 0
+             WHERE (a.id > ?1 OR a.notify_pending = 1) AND a.is_read = 0
              ORDER BY a.sort_at DESC, a.id DESC
              LIMIT ?2",
         )?;
@@ -113,6 +115,7 @@ impl Database {
                 summary: row.get(1)?,
                 source_title: row.get(2)?,
                 source_notifies: row.get(3)?,
+                rule_notifies: row.get(6)?,
                 products: Vec::new(),
             };
             Ok((item, row.get(4)?, row.get(5)?))

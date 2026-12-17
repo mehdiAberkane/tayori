@@ -335,6 +335,26 @@ fn les_reglages_hors_limites_ne_sont_pas_enregistres() {
 }
 
 #[test]
+fn les_regles_de_tri_se_gerent() {
+    let w = Window::open();
+    let source = w.seed();
+    let rule = |word: &str, keep: bool| {
+        json!({ "rule": {
+            "sourceId": source, "categoryId": null, "word": word, "wholeWord": false,
+            "minSeverity": "high", "markRead": false, "keep": keep, "notify": false,
+        } })
+    };
+    let list = w.ok("add_rule", rule(" CVE ", true));
+    assert_eq!(list[0]["word"], "CVE");
+    assert_eq!(list[0]["minSeverity"], "high");
+    w.err("add_rule", rule("CVE", true));
+    w.err("add_rule", rule("CVE", false));
+    assert_eq!(w.ok("list_rules", json!({})), list);
+    let left = w.ok("delete_rule", json!({ "id": list[0]["id"] }));
+    assert_eq!(left, json!([]));
+}
+
+#[test]
 fn les_mots_cles_et_les_produits_se_gerent() {
     let w = Window::open();
     let word = |word: &str, mode: &str| json!({ "word": word, "mode": mode, "wholeWord": false, "notify": true });

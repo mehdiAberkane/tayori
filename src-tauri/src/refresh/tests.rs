@@ -1363,3 +1363,24 @@ async fn une_base_de_vulnerabilites_garde_son_adresse() {
     assert!(matches!(report.outcome, SourceOutcome::Updated { .. }));
     assert_eq!(moved_to(&db, ids[0]), None);
 }
+
+// --- Règles de tri ----------------------------------------------------------------
+
+#[tokio::test]
+async fn une_actualisation_applique_les_regles() {
+    use crate::alerts::rules::Rule;
+    let feed = "https://exemple.fr/feed";
+    let (db, ids) = db_with(&[feed]);
+    let rule = Rule {
+        source_id: Some(ids[0]),
+        mark_read: true,
+        keep: true,
+        ..Rule::default()
+    };
+    lock(&db).insert_rule(&rule).unwrap();
+    let net = FakeFeeds::default().on(feed, vec![modified(RSS, None)]);
+    refresh_source(&net, &db, ids[0], NOW).await;
+    let articles = lock(&db).list_articles(None, 10).unwrap();
+    assert!(!articles.is_empty());
+    assert!(articles.iter().all(|a| a.is_read && a.is_kept));
+}

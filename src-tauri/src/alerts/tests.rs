@@ -121,6 +121,7 @@ fn item(title: &str, source: &str, notifies: bool) -> NewItem {
         summary: None,
         source_title: source.to_owned(),
         source_notifies: notifies,
+        rule_notifies: false,
         products: Vec::new(),
     }
 }
