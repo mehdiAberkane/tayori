@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-background"
+description = "Enables the pick_background command without any pre-configured scope."
+commands.allow = ["pick_background"]
+
+[[permission]]
+identifier = "deny-pick-background"
+description = "Denies the pick_background command without any pre-configured scope."
+commands.deny = ["pick_background"]

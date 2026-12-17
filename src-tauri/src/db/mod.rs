@@ -25,7 +25,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-pub use appearance::{Appearance, ThemeMode};
+pub use appearance::{Appearance, FULL_STRENGTH, ThemeMode};
 pub use article_filter::{ArticleFilter, ArticleQuery, ArticleScope, fts_query};
 pub use articles::{Article, InsertReport, NewArticle, UnreadCount, UnreadCounts, index_texts};
 pub use categories::Category;

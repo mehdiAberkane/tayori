@@ -39,7 +39,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "list_articles") return [];
     if (cmd === "list_categories") return [];
     if (cmd === "set_online") return null;
-    if (cmd === "get_appearance") return { palette: "sakura", mode: "dark", compact: true };
+    if (cmd === "get_appearance") return { palette: "sakura", mode: "dark", compact: true, imageStrength: 100 };
     if (cmd === "get_agenda")
       return { enabled: false, fetchedAt: null, error: null, releases: [], reminders: [] };
     if (cmd === "get_digests")

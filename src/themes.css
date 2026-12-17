@@ -8,6 +8,9 @@
 /* Thème de base, en sombre. */
 :root,
 [data-palette] {
+  /* Opacité la plus forte d'une image de fond sans gêner la lecture (vérifiée
+     par `appearance.test.ts`). */
+  --image-max: 0.27;
   --bg: #0b0b0e;
   --sidebar: #111116;
   --panel: #17171d;
@@ -34,6 +37,7 @@
 /* Thème de base, en clair. */
 :root[data-theme="light"],
 [data-palette][data-theme="light"] {
+  --image-max: 0.36;
   --bg: #ffffff;
   --sidebar: #f5f5f8;
   --panel: #fafafc;
@@ -53,6 +57,7 @@
 
 /* Forêt : sous-bois calme, et feuillage de printemps en clair. */
 [data-palette="foret"] {
+  --image-max: 0.23;
   --bg: #0c1812;
   --sidebar: #0f1e17;
   --panel: #13251c;
@@ -71,6 +76,7 @@
   --bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='%2386b38a' fill-opacity='0.05'%3E%3Cpath d='M30 40c14-18 38-18 46 0-16 10-34 12-46 0z'/%3E%3Cpath d='M104 110c10-20 34-24 44-8-14 12-32 16-44 8z'/%3E%3Cpath d='M18 128c6-14 24-18 32-6-10 8-24 10-32 6z'/%3E%3C/g%3E%3C/svg%3E");
 }
 [data-palette="foret"][data-theme="light"] {
+  --image-max: 0.27;
   --bg: #eef3e6;
   --sidebar: #e3ebd8;
   --panel: #fbfaf3;
@@ -90,6 +96,7 @@
 
 /* Verre : panneaux translucides devant une aurore dessinée ici (la fenêtre, elle, reste opaque). */
 [data-palette="verre"] {
+  --image-max: 0.27;
   --bg: #0f1220;
   --sidebar: rgba(18, 22, 36, 0.45);
   --panel: rgba(24, 28, 44, 0.95);
@@ -105,6 +112,7 @@
   --bg-pattern: radial-gradient(circle at 12% 18%, rgba(90, 120, 255, 0.35), transparent 45%), radial-gradient(circle at 88% 26%, rgba(190, 90, 255, 0.28), transparent 45%), radial-gradient(circle at 50% 105%, rgba(40, 200, 220, 0.25), transparent 55%);
 }
 [data-palette="verre"][data-theme="light"] {
+  --image-max: 0.34;
   --bg: #e9edf7;
   --sidebar: rgba(255, 255, 255, 0.45);
   --panel: rgba(255, 255, 255, 0.97);
@@ -122,6 +130,7 @@
 
 /* Contraste élevé : noir et blanc purs, accent jaune, rien de translucide. */
 [data-palette="contraste"] {
+  --image-max: 0;
   --bg: #000000;
   --sidebar: #000000;
   --panel: #000000;
@@ -140,6 +149,7 @@
   --line: var(--border);
 }
 [data-palette="contraste"][data-theme="light"] {
+  --image-max: 0;
   --bg: #ffffff;
   --sidebar: #ffffff;
   --panel: #ffffff;
@@ -159,6 +169,7 @@
 
 /* Néon : sombre seulement. */
 [data-palette="neon"] {
+  --image-max: 0.33;
   --bg: #0d0221;
   --sidebar: #12042e;
   --panel: #1b0745;
@@ -179,6 +190,7 @@
 
 /* Manga : page en noir et blanc, un seul rouge vif. */
 [data-palette="manga"] {
+  --image-max: 0.3;
   --bg: #0b0b0b;
   --sidebar: #131313;
   --panel: #171717;
@@ -198,6 +210,7 @@
   --line: var(--border);
 }
 [data-palette="manga"][data-theme="light"] {
+  --image-max: 0.33;
   --bg: #f1ede2;
   --sidebar: #e8e2d2;
   --panel: #fbf8ef;
@@ -218,6 +231,7 @@
 /* Papier : clair seulement. Encre bleue sur papier crème, titres manuscrits (polices du système). */
 [data-palette="papier"],
 [data-palette="papier"][data-theme="light"] {
+  --image-max: 0.24;
   --bg: #f3ead3;
   --sidebar: #ebe0c4;
   --panel: #faf3e0;
@@ -239,6 +253,7 @@
 
 /* Terminal : sombre seulement. Phosphore vert, police à chasse fixe, angles droits. */
 [data-palette="terminal"] {
+  --image-max: 0.19;
   --bg: #050a05;
   --sidebar: #070f07;
   --panel: #0a140a;
@@ -259,6 +274,7 @@
 
 /* Sakura : rose pâle, et nuit de hanami en sombre. */
 [data-palette="sakura"] {
+  --image-max: 0.26;
   --bg: #1c0f1f;
   --sidebar: #231226;
   --panel: #291630;
@@ -277,6 +293,7 @@
   --bg-pattern: radial-gradient(circle at 93% 6%, rgb(255 191 94 / 0.18), transparent 9%), radial-gradient(circle at 84% 3%, rgb(255 191 94 / 0.12), transparent 7%);
 }
 [data-palette="sakura"][data-theme="light"] {
+  --image-max: 0.31;
   --bg: #fff5f7;
   --sidebar: #fde8ee;
   --panel: #fffafb;
@@ -296,6 +313,7 @@
 
 /* Océan : grands fonds, et lagon en clair. */
 [data-palette="ocean"] {
+  --image-max: 0.27;
   --bg: #04121f;
   --sidebar: #061b2e;
   --panel: #082237;
@@ -314,6 +332,7 @@
   --bg-pattern: linear-gradient(180deg, rgb(1 8 16 / 0.6), transparent 40%, rgb(8 60 100 / 0.35));
 }
 [data-palette="ocean"][data-theme="light"] {
+  --image-max: 0.28;
   --bg: #eaf8f6;
   --sidebar: #d5f0ee;
   --panel: #f6fcfb;

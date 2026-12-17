@@ -12,7 +12,9 @@ use crate::commands::settings::{validate_interval, validate_keep_read_days};
 use crate::commands::sources::{
     validate_feed_url, validate_link_selector, validate_site_url, validate_title,
 };
-use crate::db::{Appearance, Database, NewArticle, NewSource, Reminder, Settings, ThemeMode};
+use crate::db::{
+    Appearance, Database, FULL_STRENGTH, NewArticle, NewSource, Reminder, Settings, ThemeMode,
+};
 use crate::feeds::{MAX_CONTENT_BYTES, clean_text_max, truncate_bytes};
 use crate::products::{
     MAX_PACKAGES_PER_PROJECT, MAX_PRODUCTS, MAX_PROJECTS, Package, sbom, validate_product,
@@ -112,7 +114,12 @@ fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreRe
     }
 
     if let Some(a) = &backup.settings.appearance {
-        let appearance = Appearance::new(&a.palette, ThemeMode::parse(&a.mode), a.compact);
+        let appearance = Appearance::new(
+            &a.palette,
+            ThemeMode::parse(&a.mode),
+            a.compact,
+            a.image_strength.unwrap_or(FULL_STRENGTH),
+        );
         db.save_appearance(&appearance).map_err(e)?;
     }
 

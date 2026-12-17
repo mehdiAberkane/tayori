@@ -35,7 +35,7 @@ function system(dark: boolean) {
 describe("resolve", () => {
   it("suit le réglage, le système, puis les modes du thème", () => {
     const of = (palette: string, mode: Appearance["mode"], dark: boolean) =>
-      resolve({ palette, mode, compact: false }, dark);
+      resolve({ palette, mode, compact: false, imageStrength: 100 }, dark);
     expect(of("ocean", "system", true)).toEqual({ palette: "ocean", theme: "dark" });
     expect(of("ocean", "system", false).theme).toBe("light");
     expect(of("ocean", "light", true).theme).toBe("light");
@@ -47,12 +47,18 @@ describe("resolve", () => {
 
 describe("useAppearance", () => {
   let saved: Appearance;
+  let image: string | null;
+  let mica: boolean;
   beforeEach(() => {
     localStorage.clear();
-    saved = { palette: "sakura", mode: "system", compact: true };
+    image = null;
+    mica = false;
+    saved = { palette: "sakura", mode: "system", compact: true, imageStrength: 100 };
     invokeMock.mockImplementation(async (cmd, args) => {
       if (cmd === "set_appearance") saved = args as unknown as Appearance;
-      return cmd === "set_title_bar" ? undefined : saved;
+      if (cmd === "get_background") return image;
+      if (cmd === "set_glass") return mica && (args as { shown: boolean }).shown;
+      return cmd.endsWith("_appearance") ? saved : undefined;
     });
   });
   afterEach(() => {
@@ -78,11 +84,11 @@ describe("useAppearance", () => {
     // La barre de titre suit déjà le système : rien ne lui est imposé.
     expect(titleBars()).toEqual([{ theme: null }]);
 
-    await act(() => result.current.change({ palette: "neon", mode: "system", compact: false }));
+    await act(() => result.current.change({ palette: "neon", mode: "system", compact: false, imageStrength: 100 }));
     expect(root.dataset).toMatchObject({ palette: "neon", theme: "dark" });
     expect(titleBars().slice(-1)[0]).toEqual({ theme: "dark" });
 
-    saved = { palette: "manga", mode: "light", compact: false };
+    saved = { palette: "manga", mode: "light", compact: false, imageStrength: 100 };
     act(() => result.current.reload());
     await waitFor(() => expect(root.dataset.palette).toBe("manga"));
   });
@@ -91,7 +97,7 @@ describe("useAppearance", () => {
     system(true);
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ palette: "foret", mode: "light", compact: true }),
+      JSON.stringify({ palette: "foret", mode: "light", compact: true, imageStrength: 100 }),
     );
     invokeMock.mockRejectedValue("base occupée");
     const { result } = renderHook(() => useAppearance());
@@ -113,6 +119,47 @@ describe("useAppearance", () => {
     expect(root.dataset.palette).toBe("ocean");
     preview(null);
     expect(root.dataset).toMatchObject({ palette: "sakura", theme: "dark" });
+  });
+
+  it("affiche l'image de fond gardée, l'enlève, et annonce son intensité", async () => {
+    system(true);
+    image = "data:image/jpeg;base64,/9j/4AA=";
+    saved = { ...saved, imageStrength: 40 };
+    const { result } = renderHook(() => useAppearance());
+    await waitFor(() => expect(result.current.background).toBe(image));
+    expect(root.dataset.image).toBe("");
+    expect(root.style.getPropertyValue("--image-strength")).toBe("0.4");
+    await act(() => result.current.removeBackground());
+    expect(invokeMock).toHaveBeenCalledWith("set_background", { image: null });
+    expect(root.dataset.image).toBeUndefined();
+  });
+
+  it("« Verre » laisse voir le bureau quand le système sait le faire, et sans image", async () => {
+    system(true);
+    mica = true;
+    saved = { ...saved, palette: "verre" };
+    const glass = () =>
+      invokeMock.mock.calls.filter(([c]) => c === "set_glass").map(([, a]) => a);
+    const { result } = renderHook(() => useAppearance());
+    await waitFor(() => expect(root.dataset.glass).toBe(""));
+    await act(() => result.current.change({ ...saved, palette: "ocean" }));
+    expect(root.dataset.glass).toBeUndefined();
+    expect(glass()).toEqual([{ shown: true }, { shown: false }]);
+    cleanup();
+
+    mica = false;
+    saved = { ...saved, palette: "verre" };
+    renderHook(() => useAppearance());
+    await act(async () => {});
+    expect(root.dataset.glass).toBeUndefined();
+
+    cleanup();
+    invokeMock.mockClear();
+    localStorage.clear();
+    image = "data:image/jpeg;base64,/9j/4AA=";
+    renderHook(() => useAppearance());
+    await waitFor(() => expect(root.dataset.image).toBe(""));
+    expect(glass()).toEqual([]);
   });
 });
 
@@ -206,6 +253,48 @@ describe("thèmes", () => {
     check("bg", "danger-text", get("danger-text"));
     expect(weak).toEqual([]);
   });
+
+  // L'image peut être blanche ou noire à n'importe quel endroit.
+  it.each(looks.filter(([id]) => findPalette(id).image !== false))(
+    "%s en %s : les textes sont lisibles sur n'importe quelle image de fond",
+    (id, theme) => {
+      const vars = variables(id, theme);
+      const get = (name: string) => color(vars.get(name)!);
+      // Mêmes pourcentages que dans `index.css`.
+      const rules = readFileSync("src/index.css", "utf8");
+      const percent = (ink: string) =>
+        Number(new RegExp(`--ink-${ink}: color-mix\\(in srgb, var\\(--[a-z-]+\\) (\\d+)%`).exec(rules)![1]) / 100;
+      const faded = (c: Rgba, by: number): Rgba => [c[0], c[1], c[2], c[3] * by];
+      const inks = {
+        muted: "muted",
+        link: "accent-text",
+        danger: "danger-text",
+        warn: "warn-text",
+        ok: "ok-text",
+      };
+      const max = Number(vars.get("image-max"));
+      expect(max).toBeGreaterThan(0.1);
+      const weak: string[] = [];
+      for (const pixel of [0, 255]) {
+        const page = over([pixel, pixel, pixel, max], get("bg"));
+        for (const under of [page, over(faded(get("sidebar"), percent("side")), page)]) {
+          for (const back of [
+            under,
+            over(get("accent-soft"), under),
+            over(faded(get("text"), percent("hover")), under),
+            over(get("panel"), under),
+          ]) {
+            if (contrast(get("text"), back) < 4.5) weak.push("text");
+            for (const [ink, name] of Object.entries(inks)) {
+              const strong = over(faded(get("text"), percent(ink)), get(name));
+              if (contrast(strong, back) < 4.5) weak.push(`${ink} sur ${pixel}`);
+            }
+          }
+        }
+      }
+      expect(weak).toEqual([]);
+    },
+  );
 
   it("chaque thème de la feuille de style est proposé, et inversement", () => {
     const styled = new Set([...css.matchAll(/data-palette="([a-z]+)"/g)].map((m) => m[1]));

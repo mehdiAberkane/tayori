@@ -6,18 +6,20 @@ import {
   preview,
   themeOf,
   type Appearance,
+  type AppearanceControl,
   type Mode,
   type Theme,
 } from "../services/appearance";
 import { errorMessage } from "../services/sources";
 
 interface Props {
-  appearance: Appearance;
-  onChange: (next: Appearance) => Promise<void>;
+  control: Omit<AppearanceControl, "reload">;
 }
 
-/** Réglages de l'apparence : thème, clair ou sombre, liste compacte. */
-export function AppearancePanel({ appearance, onChange }: Props) {
+/** Réglages de l'apparence : thème, clair ou sombre, image de fond, liste compacte. */
+export function AppearancePanel({ control }: Props) {
+  const { appearance, background } = control;
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const current = findPalette(appearance.palette);
   const oneTheme = current.themes.length === 1;
@@ -28,9 +30,15 @@ export function AppearancePanel({ appearance, onChange }: Props) {
   // Quitter les réglages pendant un aperçu remet le thème choisi.
   useEffect(() => () => preview(null), []);
 
-  function save(next: Appearance) {
+  function run(action: Promise<void>) {
     setError(null);
-    onChange(next).catch((err) => setError(errorMessage(err)));
+    return action.catch((err) => setError(errorMessage(err)));
+  }
+  const save = (next: Appearance) => void run(control.change(next));
+
+  function changeImage(action: () => Promise<void>) {
+    setBusy(true);
+    void run(action()).finally(() => setBusy(false));
   }
 
   return (
@@ -101,6 +109,48 @@ export function AppearancePanel({ appearance, onChange }: Props) {
           « {current.label} » n'existe qu'en {current.themes[0] === "dark" ? "sombre" : "clair"}.
         </p>
       )}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        Image de fond
+        <span className="flex gap-2">
+          {background && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => changeImage(control.removeBackground)}
+              className="rounded border border-field bg-panel px-3 py-1 disabled:opacity-60"
+            >
+              Enlever l'image
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => changeImage(control.chooseBackground)}
+            className="rounded border border-field bg-panel px-3 py-1 disabled:opacity-60"
+          >
+            {background ? "Changer l'image…" : "Choisir une image…"}
+          </button>
+        </span>
+      </div>
+      {background && current.image !== false && (
+        <label className="flex items-center justify-between gap-4 text-sm">
+          Intensité de l'image
+          <input
+            type="range"
+            min={10}
+            max={100}
+            step={10}
+            value={appearance.imageStrength}
+            onChange={(e) => save({ ...appearance, imageStrength: Number(e.target.value) })}
+            className="w-40 accent-accent"
+          />
+        </label>
+      )}
+      <p className="text-xs text-muted">
+        {current.image === false
+          ? `« ${current.label} » n'affiche pas d'image, pour que les textes ressortent.`
+          : "L'image reste sur ce PC, réduite, et n'est pas dans la sauvegarde. Elle est toujours pâlie ou assombrie pour que les textes restent lisibles."}
+      </p>
       <label className="flex items-center justify-between gap-4 text-sm">
         Liste d'articles compacte, sans les résumés
         <input

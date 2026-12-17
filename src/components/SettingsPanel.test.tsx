@@ -35,8 +35,11 @@ function routes() {
 }
 
 const appearance = {
-  appearance: { palette: "base", mode: "system" as const, compact: false },
+  appearance: { palette: "base", mode: "system" as const, compact: false, imageStrength: 100 },
   change: vi.fn(async () => {}),
+  background: null,
+  chooseBackground: vi.fn(async () => {}),
+  removeBackground: vi.fn(async () => {}),
   reload: vi.fn(),
 };
 

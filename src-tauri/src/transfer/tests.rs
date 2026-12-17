@@ -742,13 +742,16 @@ fn les_rappels_de_l_agenda_sont_repris_sans_l_activer() {
 fn l_apparence_est_reprise_meme_d_une_version_plus_recente() {
     use crate::db::{Appearance, ThemeMode};
     let from = Database::open_in_memory().unwrap();
-    let sakura = Appearance::new("sakura", ThemeMode::Dark, true);
+    let sakura = Appearance::new("sakura", ThemeMode::Dark, true, 40);
     from.save_appearance(&sakura).unwrap();
+    from.save_background(Some("data:image/jpeg;base64,SECRET"))
+        .unwrap();
     let mut json = serde_json::to_value(build_backup(&from, 0).unwrap()).unwrap();
+    assert!(!json.to_string().contains("SECRET"), "l'image reste ici");
     let restored = |json: &serde_json::Value| {
         let backup = parse_backup(json.to_string().as_bytes()).unwrap();
         let mut to = Database::open_in_memory().unwrap();
-        to.save_appearance(&Appearance::new("ocean", ThemeMode::Light, false))
+        to.save_appearance(&Appearance::new("ocean", ThemeMode::Light, false, 70))
             .unwrap();
         apply_restore(&mut to, &backup, 0).unwrap();
         to.appearance().unwrap()
@@ -756,7 +759,11 @@ fn l_apparence_est_reprise_meme_d_une_version_plus_recente() {
     assert_eq!(restored(&json), sakura);
     json["settings"]["appearance"]["mode"] = "aurore".into();
     json["settings"]["appearance"]["palette"] = "<b>".into();
-    let unknown = Appearance::new("base", ThemeMode::System, true);
+    json["settings"]["appearance"]
+        .as_object_mut()
+        .unwrap()
+        .remove("imageStrength");
+    let unknown = Appearance::new("base", ThemeMode::System, true, 100);
     assert_eq!(restored(&json), unknown);
     // Une sauvegarde plus ancienne ne change pas l'apparence choisie ici.
     json["settings"]
