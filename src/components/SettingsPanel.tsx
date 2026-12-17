@@ -16,6 +16,7 @@ import { AppearancePanel } from "./AppearancePanel";
 import type { AppearanceControl } from "../services/appearance";
 import { AlertsPanel } from "./AlertsPanel";
 import { ProductsPanel } from "./ProductsPanel";
+import { RulesPanel } from "./RulesPanel";
 import { TransferPanel } from "./TransferPanel";
 import { UpdatePanel } from "./UpdatePanel";
 
@@ -183,6 +184,8 @@ export function SettingsPanel({ sources, onChanged, appearance }: Props) {
       <ProductsPanel onChanged={onChanged} />
 
       <AlertsPanel sources={sources} onChanged={onChanged} />
+
+      <RulesPanel sources={sources} />
 
       <TransferPanel
         onChanged={() => {

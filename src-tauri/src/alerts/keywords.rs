@@ -81,7 +81,7 @@ pub fn validate_word(raw: &str) -> Result<String, String> {
 }
 
 /// `needle` (déjà replié) apparaît-il dans `haystack` (déjà replié) ?
-fn contains(haystack: &str, needle: &str, whole_word: bool) -> bool {
+pub(super) fn contains(haystack: &str, needle: &str, whole_word: bool) -> bool {
     if needle.is_empty() {
         return false;
     }

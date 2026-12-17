@@ -17,6 +17,7 @@ mod migrations;
 mod products;
 mod releases;
 mod retention;
+mod rules;
 mod settings;
 mod sources;
 mod transfer;

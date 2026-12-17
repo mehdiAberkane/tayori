@@ -108,6 +108,7 @@ describe("SettingsPanel", () => {
       if (cmd === "get_settings") return { refreshIntervalMinutes: 30, keepReadDays: 30, loadImages: true, genericUserAgent: false };
       if (cmd === "get_watchlist") return { products: [], projects: [], notify: true, missingEcosystems: [] };
     if (cmd === "get_ai_settings") return { provider: "off", ollamaModel: "", hasClaudeKey: false };
+      if (cmd === "list_rules" || cmd === "list_categories") return [];
       throw "intervalle hors limites (5 minutes à 7 jours)";
     });
     render(<SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} />);

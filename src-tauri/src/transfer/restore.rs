@@ -7,7 +7,9 @@ use serde::Serialize;
 use super::backup::Backup;
 use crate::agenda::MAX_REMINDERS;
 use crate::alerts::keywords::{MAX_KEYWORDS, validate_word};
+use crate::alerts::rules::{MAX_RULES, Rule};
 use crate::commands::categories::{validate_category_name, validate_color};
+use crate::commands::rules;
 use crate::commands::settings::{validate_interval, validate_keep_read_days};
 use crate::commands::sources::{
     validate_feed_url, validate_link_selector, validate_site_url, validate_title,
@@ -197,6 +199,7 @@ fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreRe
         }
     }
 
+    restore_rules(db, backup)?;
     restore_products(db, backup, now)?;
     // L'agenda lui-même n'est pas activé : il fait des demandes à un site.
     for r in backup.reminders.iter().take(MAX_REMINDERS) {
@@ -245,6 +248,36 @@ fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreRe
         }
     }
     Ok(result)
+}
+
+/// Règles de tri : validées comme une saisie. Une règle dont la source ou la
+/// catégorie manque est écartée : sans elle, la règle viserait tous les articles.
+fn restore_rules(db: &Database, backup: &Backup) -> Result<(), String> {
+    let e = |e: crate::db::DbError| e.to_string();
+    let categories = db.list_categories().map_err(e)?;
+    for r in backup.rules.iter().take(MAX_RULES) {
+        let source_id = match &r.feed_url {
+            Some(url) => db.source_id_by_feed_url(url).map_err(e)?,
+            None => None,
+        };
+        let category_id = r.category.as_ref().and_then(|name| {
+            let name = name.to_lowercase();
+            let found = categories.iter().find(|c| c.name.to_lowercase() == name);
+            found.map(|c| c.id)
+        });
+        let missing = (r.feed_url.is_some() && source_id.is_none())
+            || (r.category.is_some() && category_id.is_none());
+        let rule = Rule {
+            source_id,
+            category_id,
+            ..r.rule.clone()
+        };
+        if !missing && rule.clone().validated().is_ok() {
+            // Refusée seulement si le nombre de règles est atteint.
+            let _ = rules::save(db, rule);
+        }
+    }
+    Ok(())
 }
 
 /// Produits et projets : validés comme une saisie ; ceux déjà là sont gardés.

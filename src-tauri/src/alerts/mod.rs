@@ -6,6 +6,7 @@
 
 pub mod keywords;
 pub mod notify;
+pub mod rules;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -27,7 +28,10 @@ pub struct Watcher {
 impl Watcher {
     /// À appeler au début d'un passage.
     pub fn start(&self, db: &Mutex<Database>) {
-        if let Ok(id) = lock(db).last_article_id() {
+        let db = lock(db);
+        // Arrivés par une actualisation demandée : l'utilisateur est devant.
+        let _ = db.clear_rule_notices();
+        if let Ok(id) = db.last_article_id() {
             self.last_seen.store(id, Ordering::SeqCst);
         }
     }
@@ -38,11 +42,13 @@ impl Watcher {
         let after = self.last_seen.load(Ordering::SeqCst);
         let (items, keywords, last) = {
             let db = lock(db);
-            (
+            let found = (
                 db.new_items_after(after, MAX_ITEMS_PER_PASS).ok()?,
                 db.list_keywords().ok()?,
                 db.last_article_id().ok()?,
-            )
+            );
+            let _ = db.clear_rule_notices();
+            found
         };
         self.last_seen.store(last, Ordering::SeqCst);
         plan(&items, &Matcher::new(&keywords))

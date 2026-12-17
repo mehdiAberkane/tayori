@@ -357,6 +357,12 @@
           "markdownDescription": "Enables the add_product command without any pre-configured scope."
         },
         {
+          "description": "Enables the add_rule command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-rule",
+          "markdownDescription": "Enables the add_rule command without any pre-configured scope."
+        },
+        {
           "description": "Enables the add_source command without any pre-configured scope.",
           "type": "string",
           "const": "allow-add-source",
@@ -445,6 +451,12 @@
           "type": "string",
           "const": "allow-delete-project",
           "markdownDescription": "Enables the delete_project command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_rule command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-rule",
+          "markdownDescription": "Enables the delete_rule command without any pre-configured scope."
         },
         {
           "description": "Enables the delete_source command without any pre-configured scope.",
@@ -583,6 +595,12 @@
           "type": "string",
           "const": "allow-list-ollama-models",
           "markdownDescription": "Enables the list_ollama_models command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_rules command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-rules",
+          "markdownDescription": "Enables the list_rules command without any pre-configured scope."
         },
         {
           "description": "Enables the list_sources command without any pre-configured scope.",
@@ -825,6 +843,12 @@
           "markdownDescription": "Denies the add_product command without any pre-configured scope."
         },
         {
+          "description": "Denies the add_rule command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-rule",
+          "markdownDescription": "Denies the add_rule command without any pre-configured scope."
+        },
+        {
           "description": "Denies the add_source command without any pre-configured scope.",
           "type": "string",
           "const": "deny-add-source",
@@ -913,6 +937,12 @@
           "type": "string",
           "const": "deny-delete-project",
           "markdownDescription": "Denies the delete_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_rule command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-rule",
+          "markdownDescription": "Denies the delete_rule command without any pre-configured scope."
         },
         {
           "description": "Denies the delete_source command without any pre-configured scope.",
@@ -1051,6 +1081,12 @@
           "type": "string",
           "const": "deny-list-ollama-models",
           "markdownDescription": "Denies the list_ollama_models command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_rules command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-rules",
+          "markdownDescription": "Denies the list_rules command without any pre-configured scope."
         },
         {
           "description": "Denies the list_sources command without any pre-configured scope.",

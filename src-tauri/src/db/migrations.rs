@@ -247,6 +247,23 @@ pub(super) const MIGRATIONS: &[&str] = &[
           AND (last_article_at IS NULL OR last_article_at < new.sort_at);
     END;
     "#,
+    // Version 17 : règles de tri. Une règle disparaît avec sa source ou sa
+    // catégorie : sans cette condition, elle viserait tous les articles.
+    r#"
+    CREATE TABLE rules (
+        id           INTEGER PRIMARY KEY,
+        source_id    INTEGER REFERENCES sources(id) ON DELETE CASCADE,
+        category_id  INTEGER REFERENCES categories(id) ON DELETE CASCADE,
+        word         TEXT,
+        whole_word   INTEGER NOT NULL CHECK (whole_word IN (0, 1)),
+        min_severity TEXT CHECK (min_severity IN ('low', 'medium', 'high', 'critical')),
+        mark_read    INTEGER NOT NULL CHECK (mark_read IN (0, 1)),
+        keep         INTEGER NOT NULL CHECK (keep IN (0, 1)),
+        notify       INTEGER NOT NULL CHECK (notify IN (0, 1))
+    );
+    ALTER TABLE articles ADD COLUMN notify_pending INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX idx_articles_notify ON articles(id) WHERE notify_pending = 1;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

@@ -2,8 +2,8 @@
 //! quel que soit le nombre d'articles.
 //!
 //! Un nouvel article est annoncé si sa source (ou sa catégorie) envoie des
-//! notifications, s'il contient un mot-clé suivi qui en demande, ou s'il touche
-//! un produit surveillé ; jamais s'il contient un mot-clé masqué. Rien n'est
+//! notifications, s'il contient un mot-clé suivi qui en demande, si une règle le
+//! demande, ou s'il touche un produit surveillé ; jamais s'il contient un mot-clé masqué. Rien n'est
 //! annoncé tant que l'utilisateur n'a rien choisi.
 //!
 //! Le texte vient des flux : il est réduit à une ligne de texte brut (sans
@@ -26,6 +26,8 @@ pub struct NewItem {
     pub source_title: String,
     /// La source, ou sa catégorie, envoie des notifications.
     pub source_notifies: bool,
+    /// Une règle de tri demande de l'annoncer.
+    pub rule_notifies: bool,
     /// Produits surveillés touchés, si leurs notifications sont voulues.
     pub products: Vec<String>,
 }
@@ -78,7 +80,10 @@ pub fn plan(items: &[NewItem], matcher: &Matcher) -> Option<Notice> {
         .filter_map(|item| {
             let marks = matcher.marks(&item.title, item.summary.as_deref());
             if marks.muted_by.is_some()
-                || !(item.source_notifies || marks.notify || !item.products.is_empty())
+                || !(item.source_notifies
+                    || item.rule_notifies
+                    || marks.notify
+                    || !item.products.is_empty())
             {
                 return None;
             }
