@@ -3,11 +3,14 @@
 //! touche ni à l'actualisation ni à la base.
 //!
 //! - `Feed` : flux RSS, Atom ou JSON Feed (y compris celui d'une chaîne
-//!   YouTube, dont l'adresse est construite par `youtube`).
+//!   YouTube, d'un compte Mastodon ou Bluesky, ou d'un dépôt, dont l'adresse est
+//!   trouvée par `youtube`, `social` et `forge`).
 //! - `Page` : page web suivie avec un sélecteur CSS (`page`).
 //! - `Vuln` : base de vulnérabilités, reconnue à son adresse (`vulns`).
 
+pub mod forge;
 pub mod page;
+pub mod social;
 pub mod vulns;
 pub mod youtube;
 

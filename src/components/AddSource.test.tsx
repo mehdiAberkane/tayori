@@ -133,6 +133,13 @@ describe("AddSource", () => {
     );
   });
 
+  it("dit quels comptes et dépôts s'ajoutent par leur adresse", () => {
+    render(<AddSource onAdded={vi.fn()} />);
+    for (const name of ["YouTube", "Mastodon", "Bluesky", "GitLab, Codeberg, Forgejo ou Gitea"]) {
+      expect(screen.getByText(new RegExp(name))).toBeTruthy();
+    }
+  });
+
   describe("page web suivie", () => {
     const page = {
       pageUrl: "https://exemple.fr/actus",

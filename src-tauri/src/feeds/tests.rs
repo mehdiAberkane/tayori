@@ -413,3 +413,62 @@ async fn un_flux_declare_en_http_est_d_abord_essaye_en_https() {
             .contains(&"http://exemple.fr/flux.rss".to_owned())
     );
 }
+
+// --- Textes absents ou vides ------------------------------------------------------
+
+/// GitLab écrit des textes vides, que la norme Atom n'interdit pas.
+const GITLAB: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+<title>projet tags</title><subtitle/><id>urn:x</id><updated>2026-11-26T13:44:02Z</updated>
+<entry>
+  <id>urn:x:1</id><link href="https://git.exemple.fr/a/b/-/tags/V1"/>
+  <title>V1 &amp; suite</title><summary></summary><content type="html">
+  </content><updated>2026-11-26T13:44:02Z</updated>
+  <author><name>Nom</name><email></email></author>
+</entry>
+<entry>
+  <id>urn:x:2</id><title></title><summary type="html">&lt;b&gt;Deux&lt;/b&gt;</summary>
+  <updated>2026-11-25T13:44:02Z</updated>
+</entry>
+</feed>"#;
+
+#[test]
+fn un_texte_vide_ne_fait_pas_refuser_tout_le_flux() {
+    let base = url("https://git.exemple.fr/a/b/-/tags?format=atom");
+    let articles = parse_articles(GITLAB.as_bytes(), &base).unwrap();
+    assert_eq!(articles.len(), 2);
+    assert_eq!(articles[0].title, "V1 & suite");
+    assert_eq!((&articles[0].summary, &articles[0].content), (&None, &None));
+    assert_eq!(
+        articles[0].url.as_deref(),
+        Some("https://git.exemple.fr/a/b/-/tags/V1")
+    );
+    assert_eq!(articles[1].title, "Deux");
+    assert_eq!(articles[1].content.as_deref(), Some("<b>Deux</b>"));
+    assert_eq!(
+        parse_preview(GITLAB.as_bytes(), &base).unwrap().title,
+        "projet tags"
+    );
+    // Coupé au milieu : toujours illisible.
+    let cut = &GITLAB.as_bytes()[..GITLAB.len() - 20];
+    assert!(parse_articles(cut, &base).is_err());
+}
+
+#[test]
+fn un_message_sans_titre_prend_le_debut_de_son_texte() {
+    let title = |text: &str| {
+        let feed = format!(
+            "<rss version=\"2.0\"><channel><title>t</title><item><guid>1</guid>\
+             <description><![CDATA[{text}]]></description></item></channel></rss>"
+        );
+        let articles = parse_articles(feed.as_bytes(), &url("https://a.fr/")).unwrap();
+        articles[0].title.clone()
+    };
+    assert_eq!(title("<p>Court</p>"), "Court");
+    assert_eq!(title("<img src=x>"), "");
+    let long = title(&"déjà vu ".repeat(40));
+    assert!(long.ends_with("déjà…") || long.ends_with("vu…"), "{long}");
+    assert!(long.chars().count() <= MAX_EXCERPT_CHARS + 1);
+    let glued = title(&"é".repeat(400));
+    assert_eq!(glued.chars().count(), MAX_EXCERPT_CHARS + 1);
+}

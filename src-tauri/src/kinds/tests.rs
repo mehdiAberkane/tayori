@@ -6,6 +6,7 @@ use url::Url;
 use super::page::{self, MAX_PAGE_LINKS, MAX_SELECTOR_CHARS, PREVIEW_LINKS, PageError};
 use super::youtube::{self, Lookup};
 use super::*;
+use super::{forge, social};
 use crate::feeds::{DiscoverError, discover};
 use crate::net::{AddressPolicy, Fetch, Fetched, NetError};
 
@@ -566,4 +567,178 @@ async fn l_apercu_d_une_page_en_http_essaie_https_d_abord() {
         .unwrap();
     assert_eq!(preview.page_url, "https://exemple.fr/actus");
     assert_eq!(preview.links[0].url, "https://exemple.fr/a/1");
+}
+
+// --- Comptes Mastodon et Bluesky ---------------------------------------------------
+
+#[test]
+fn un_pseudo_mastodon_ou_bluesky_mene_a_son_profil() {
+    let profile = |input: &str| social::profile_url(input).map(String::from);
+    for (input, expected) in [
+        (
+            " @Nom_1@mastodon.exemple ",
+            "https://mastodon.exemple/@Nom_1",
+        ),
+        (
+            "@Alice.bsky.social",
+            "https://bsky.app/profile/alice.bsky.social",
+        ),
+    ] {
+        assert_eq!(profile(input).as_deref(), Some(expected));
+    }
+    for input in [
+        "@MaChaine",
+        "@exemple.fr",
+        "nom@exemple.fr",
+        "@nom@localhost",
+        "@nom@exemple.fr/chemin",
+        "@nom@exemple.fr:8080",
+        "@a@b@exemple.fr",
+        "@@exemple.fr",
+        "@.bsky.social.exemple.fr",
+        "https://mastodon.exemple/@nom",
+        "",
+    ] {
+        assert_eq!(profile(input), None, "{input}");
+    }
+}
+
+/// Flux Mastodon enregistré (forme réduite) : les messages n'ont pas de titre.
+const MASTODON: &str = r#"<rss version="2.0"><channel>
+  <title>Nom</title><link>https://mastodon.exemple/@nom</link>
+  <item><guid isPermaLink="true">https://mastodon.exemple/@nom/1</guid>
+    <link>https://mastodon.exemple/@nom/1</link>
+    <pubDate>Thu, 10 Dec 2026 13:56:30 +0000</pubDate>
+    <description>&lt;p&gt;Une nouvelle version.&lt;/p&gt;&lt;p&gt;Elle corrige une faille.&lt;/p&gt;</description>
+  </item>
+</channel></rss>"#;
+
+#[tokio::test]
+async fn un_compte_mastodon_s_ajoute_par_son_pseudo() {
+    let net = FakeNet::default()
+        .with(
+            "https://mastodon.exemple/@nom",
+            r#"<link href="/@nom.rss" rel="alternate" type="application/rss+xml">"#,
+        )
+        .with("https://mastodon.exemple/@nom.rss", MASTODON);
+    let previews = discover(&net, "@nom@mastodon.exemple", POLICY)
+        .await
+        .unwrap();
+    assert_eq!(previews.len(), 1);
+    assert_eq!(previews[0].feed_url, "https://mastodon.exemple/@nom.rss");
+    assert_eq!(
+        previews[0].items[0].title,
+        "Une nouvelle version. Elle corrige une faille."
+    );
+}
+
+#[tokio::test]
+async fn un_pseudo_vers_une_adresse_interne_est_refuse() {
+    let net = FakeNet::default();
+    let result = discover(&net, "@nom@192.168.1.10", POLICY).await;
+    assert!(matches!(result, Err(DiscoverError::Net(_))), "{result:?}");
+    assert!(net.asked().is_empty());
+}
+
+// --- Dépôts ------------------------------------------------------------------------
+
+fn forge_feeds(page: &str, declared: &[&str]) -> Vec<String> {
+    let declared: Vec<Url> = declared.iter().map(|d| url(d)).collect();
+    forge::feed_urls(&url(page), &declared)
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+fn un_depot_gitlab_propose_versions_etiquettes_et_commits() {
+    let activity = "https://git.exemple.fr/outils/groupe/projet.atom";
+    let repo = "https://git.exemple.fr/outils/groupe/projet";
+    for page in [repo.to_owned(), format!("{repo}/?ref=x#lisez-moi")] {
+        assert_eq!(
+            forge_feeds(&page, &[activity]),
+            [
+                format!("{repo}/-/releases.atom"),
+                format!("{repo}/-/tags?format=atom"),
+                format!("{repo}/-/commits/HEAD?format=atom"),
+                activity.to_owned(),
+            ]
+        );
+    }
+    // La page des versions déclare déjà le bon flux.
+    let releases = format!("{repo}/-/releases.atom");
+    assert!(forge_feeds(&format!("{repo}/-/releases"), &[&releases]).is_empty());
+}
+
+#[test]
+fn une_page_forgejo_propose_le_flux_qui_lui_correspond() {
+    let repo = "https://codeberg.org/compte/depot";
+    let declared = [&*format!("{repo}.atom"), &*format!("{repo}.rss")].map(str::to_owned);
+    let declared = [declared[0].as_str(), declared[1].as_str()];
+    let rss = format!("{repo}.rss");
+    for (page, expected) in [
+        ("", vec!["/releases.rss", "/tags.rss"]),
+        ("/releases", vec!["/releases.rss"]),
+        ("/releases/tag/v1", vec!["/releases.rss"]),
+        ("/tags", vec!["/tags.rss"]),
+        ("/commits/branch/v1/main", vec!["/rss/branch/v1/main"]),
+        ("/src/branch/main/a.txt", vec!["/rss/branch/main/a.txt"]),
+        ("/issues", vec![]),
+    ] {
+        let mut expected: Vec<String> = expected.iter().map(|e| format!("{repo}{e}")).collect();
+        expected.push(rss.clone());
+        assert_eq!(forge_feeds(&format!("{repo}{page}"), &declared), expected);
+    }
+    // Page remplacée par une vérification anti-robots : l'adresse suffit.
+    assert_eq!(
+        forge_feeds(&format!("{repo}/commits/branch/main"), &[]),
+        [format!("{repo}/rss/branch/main")]
+    );
+}
+
+#[test]
+fn ce_qui_n_est_pas_un_depot_est_laisse_tel_quel() {
+    for (page, declared) in [
+        (
+            "https://exemple.fr/blog",
+            vec!["https://exemple.fr/blog.atom"],
+        ),
+        (
+            "https://exemple.fr/a/b",
+            vec!["https://ailleurs.fr/a/b.atom"],
+        ),
+        (
+            "https://exemple.fr/a/bcd",
+            vec!["https://exemple.fr/a/b.atom"],
+        ),
+        ("https://exemple.fr/a/b", vec!["https://exemple.fr/feed/"]),
+        ("https://exemple.fr/a/b", vec![]),
+        ("https://exemple.fr/", vec![]),
+    ] {
+        assert!(forge_feeds(page, &declared).is_empty(), "{page}");
+    }
+}
+
+fn rss_with(title: &str, link: &str) -> String {
+    format!(
+        "<rss version=\"2.0\"><channel><title>{title}</title><link>{link}</link>\
+         <item><guid>1</guid><title>v1</title></item></channel></rss>"
+    )
+}
+
+#[tokio::test]
+async fn un_depot_qui_repond_par_ses_commits_propose_aussi_ses_versions() {
+    let repo = "https://codeberg.org/compte/depot";
+    let net = FakeNet::default()
+        .with(repo, &rss_with("Commits", &format!("{repo}/branch/main")))
+        .with(&format!("{repo}/releases.rss"), &rss_with("Versions", repo));
+    let previews = discover(&net, repo, POLICY).await.unwrap();
+    let titles: Vec<_> = previews.iter().map(|p| p.title.as_str()).collect();
+    assert_eq!(titles, ["Versions", "Commits"]);
+
+    // Le flux d'un blog ne déclenche aucune autre requête.
+    let blog = "https://exemple.fr/blog/feed";
+    let net = FakeNet::default().with(blog, &rss_with("Blog", "https://exemple.fr/blog"));
+    assert_eq!(discover(&net, blog, POLICY).await.unwrap().len(), 1);
+    assert_eq!(net.asked(), [blog]);
 }
