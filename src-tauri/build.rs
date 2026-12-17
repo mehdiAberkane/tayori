@@ -19,6 +19,7 @@ fn main() {
         "refresh_all_sources",
         "refresh_source",
         "list_articles",
+        "list_article_twins",
         "unread_counts",
         "set_article_read",
         "mark_all_read",

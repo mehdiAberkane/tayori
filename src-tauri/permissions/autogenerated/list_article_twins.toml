@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-article-twins"
+description = "Enables the list_article_twins command without any pre-configured scope."
+commands.allow = ["list_article_twins"]
+
+[[permission]]
+identifier = "deny-list-article-twins"
+description = "Denies the list_article_twins command without any pre-configured scope."
+commands.deny = ["list_article_twins"]

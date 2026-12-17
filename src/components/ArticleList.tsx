@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Article } from "../services/articles";
 import { formatRelative } from "../utils/format";
 import { VulnBadges } from "./VulnBadges";
@@ -16,6 +16,10 @@ const LOAD_AHEAD = 30;
 
 interface Props {
   articles: Article[];
+  /** Doublons dépliés sous l'article qui les représente. */
+  twins?: ReadonlyMap<number, Article[]>;
+  /** Déplie ou replie les autres sources d'un article (touche d). */
+  onToggleTwins?: (article: Article) => void;
   sourceNames: Map<number, string>;
   hasMore: boolean;
   onLoadMore: () => void;
@@ -46,10 +50,13 @@ function isTyping(target: EventTarget | null): boolean {
  * Liste virtualisée des articles. Tout ce qui vient du flux est affiché comme
  * du texte (React échappe les chaînes) : jamais de HTML interprété.
  * Clavier : j / k pour se déplacer, Entrée pour lire, v pour l'article
- * d'origine, m pour lu / non lu, s pour garder « à lire plus tard ».
+ * d'origine, m pour lu / non lu, s pour garder « à lire plus tard », d pour
+ * déplier les autres sources qui en parlent.
  */
 export function ArticleList({
-  articles,
+  articles: groups,
+  twins,
+  onToggleTwins,
   sourceNames,
   hasMore,
   onLoadMore,
@@ -62,6 +69,15 @@ export function ArticleList({
   compact = false,
 }: Props) {
   const rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
+  /** Les lignes : chaque article, suivi de ses doublons s'ils sont dépliés. */
+  const articles = useMemo(
+    () => (twins?.size ? groups.flatMap((a) => [a, ...(twins.get(a.id) ?? [])]) : groups),
+    [groups, twins],
+  );
+  const nested = useMemo(
+    () => new Set([...(twins?.values() ?? [])].flatMap((list) => list.map((a) => a.id))),
+    [twins],
+  );
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(FALLBACK_VIEWPORT);
@@ -130,6 +146,11 @@ export function ArticleList({
           event.preventDefault();
           if (article) onToggleKept?.(article);
           break;
+        case "d":
+          event.preventDefault();
+          if (article && !nested.has(article.id) && (article.sources ?? 1) > 1)
+            onToggleTwins?.(article);
+          break;
         case "v":
           event.preventDefault();
           if (article) onOpenOriginal?.(article);
@@ -159,6 +180,24 @@ export function ArticleList({
           const source = sourceNames.get(article.sourceId);
           const watched = article.watched ?? [];
           const muted = Boolean(article.mutedBy);
+          const isTwin = nested.has(article.id);
+          const others =
+            !isTwin && (article.sources ?? 1) > 1 ? (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-expanded={twins?.has(article.id) ?? false}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelected(index);
+                  onToggleTwins?.(article);
+                }}
+                className="shrink-0 rounded-full bg-hover px-2 text-xs text-fg hover:underline"
+              >
+                {article.sources} sources en parlent{" "}
+                <span aria-hidden>{twins?.has(article.id) ? "▾" : "▸"}</span>
+              </button>
+            ) : null;
           return (
             <div
               key={article.id}
@@ -174,7 +213,8 @@ export function ArticleList({
               style={{ top: index * rowHeight, height: rowHeight }}
               data-watched={watched.length > 0 || undefined}
               data-muted={muted || undefined}
-              className={`absolute inset-x-0 cursor-pointer overflow-hidden border-b border-l-4 border-b-line px-4 py-2 ${
+              data-twin={isTwin || undefined}
+              className={`absolute inset-x-0 cursor-pointer overflow-hidden border-b border-l-4 border-b-line py-2 pr-4 ${isTwin ? "pl-10" : "pl-4"} ${
                 watched.length > 0 && !muted ? "border-l-warn" : "border-l-transparent"
               } ${
                 isSelected ? "bg-soft" : "hover:bg-hover"
@@ -182,9 +222,12 @@ export function ArticleList({
             >
               {muted ? (
                 // Article replié par un mot-clé masqué : il s'ouvre normalement.
-                <p className="truncate text-xs italic text-muted">
-                  Masqué (« {article.mutedBy} »){source ? ` · ${source}` : ""}
-                </p>
+                <div className="flex items-baseline gap-2">
+                  <p className="truncate text-xs italic text-muted">
+                    Masqué (« {article.mutedBy} »){source ? ` · ${source}` : ""}
+                  </p>
+                  {others}
+                </div>
               ) : (
                 <>
                   <div className="flex items-baseline gap-2">
@@ -212,10 +255,16 @@ export function ArticleList({
                     </span>
                   </div>
                   {/* Compacte, la ligne n'a la place que d'un des deux. */}
-                  {showSource && source && !(compact && watched.length > 0) && (
-                    <p className="truncate text-xs text-link">{source}</p>
-                  )}
-                  {watched.length > 0 && (
+                  {((showSource || isTwin) && source && !(compact && watched.length > 0)) ||
+                  others ? (
+                    <div className="flex items-baseline gap-2">
+                      {(showSource || isTwin) && (
+                        <p className="truncate text-xs text-link">{source}</p>
+                      )}
+                      {others}
+                    </div>
+                  ) : null}
+                  {watched.length > 0 && !(compact && others) && (
                     <p className="truncate text-xs text-warn">
                       {watched.map((k) => `« ${k} »`).join(" ")}
                     </p>
@@ -224,7 +273,7 @@ export function ArticleList({
                     <p
                       className={`text-xs text-muted ${
                         // Avec la source et un mot-clé, il reste une ligne.
-                        watched.length > 0 && showSource ? "truncate" : "line-clamp-2"
+                        watched.length > 0 && (showSource || others) ? "truncate" : "line-clamp-2"
                       }`}
                     >
                       {article.summary}

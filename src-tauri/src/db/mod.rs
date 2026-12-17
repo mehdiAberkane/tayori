@@ -11,6 +11,7 @@ mod article_filter;
 mod articles;
 mod categories;
 mod digests;
+mod groups;
 mod migrations;
 mod products;
 mod releases;
@@ -141,6 +142,7 @@ impl Database {
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
         let mut db = Self { conn };
         db.index_old_cves()?;
+        db.group_old_articles()?;
         Ok(db)
     }
 

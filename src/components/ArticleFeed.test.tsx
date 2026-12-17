@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { ArticleFeed, SEARCH_DEBOUNCE_MS } from "./ArticleFeed";
@@ -52,6 +52,19 @@ function routes(articles: Article[]) {
     throw new Error(`commande inattendue : ${cmd}`);
   });
 }
+
+/** L'article 1, repris par deux autres sources (11 et 12), et l'article 2, seul. */
+function group() {
+  const of = (id: number): Article => ({ ...art(id), groupId: 5, sources: 3 });
+  routes([of(1), art(2)]);
+  const others = invokeMock.getMockImplementation()!;
+  invokeMock.mockImplementation(async (cmd, args) =>
+    cmd === "list_article_twins" ? [of(11), of(12)] : others(cmd, args),
+  );
+}
+
+const rows = () => within(screen.getByRole("listbox")).getAllByRole("option");
+const shown = () => rows().map((o) => o.id);
 
 function setup(props: Partial<Parameters<typeof ArticleFeed>[0]> = {}) {
   const onReadChanged = vi.fn();
@@ -460,5 +473,48 @@ describe("ArticleFeed", () => {
         }),
       ).toBeTruthy();
     });
+  });
+
+  it("déplie et replie les autres sources d'une même annonce", async () => {
+    group();
+    setup();
+    const badge = await screen.findByRole("button", { name: /3 sources en parlent/ });
+    expect(screen.getAllByRole("button", { name: /sources en parlent/ })).toHaveLength(1);
+    fireEvent.click(badge);
+    await waitFor(() => 
+      expect(shown()).toEqual(["article-1", "article-11", "article-12", "article-2"]),
+    );
+    expect(invokeMock).toHaveBeenCalledWith("list_article_twins", { id: 1 });
+    expect(invokeMock).not.toHaveBeenCalledWith("read_article", expect.anything());
+    expect(badge.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(window, { key: "d" });
+    await waitFor(() => expect(shown()).toEqual(["article-1", "article-2"]));
+  });
+
+  it("lire un article lit ses doublons, le remettre non lu ne touche que lui", async () => {
+    group();
+    setup();
+    await screen.findByText("Article 1");
+    fireEvent.keyDown(window, { key: "d" });
+    await screen.findByText("Article 11");
+    fireEvent.keyDown(window, { key: "j" });
+    fireEvent.keyDown(window, { key: "m" });
+    const read = () => rows().map((o) => o.dataset.read);
+    await waitFor(() => expect(read()).toEqual(["true", "true", "true", "false"]));
+    expect(invokeMock).toHaveBeenCalledWith("set_article_read", { id: 11, read: true });
+    fireEvent.keyDown(window, { key: "m" });
+    await waitFor(() => expect(read()).toEqual(["true", "false", "true", "false"]));
+  });
+
+  it("dit pourquoi les autres sources ne s'affichent pas", async () => {
+    group();
+    const before = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd, args) => {
+      if (cmd === "list_article_twins") throw "base occupée";
+      return before(cmd, args);
+    });
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: /3 sources/ }));
+    expect((await screen.findByRole("alert")).textContent).toBe("base occupée");
   });
 });

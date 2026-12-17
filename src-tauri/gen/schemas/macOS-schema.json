@@ -537,6 +537,12 @@
           "markdownDescription": "Enables the install_update command without any pre-configured scope."
         },
         {
+          "description": "Enables the list_article_twins command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-article-twins",
+          "markdownDescription": "Enables the list_article_twins command without any pre-configured scope."
+        },
+        {
           "description": "Enables the list_articles command without any pre-configured scope.",
           "type": "string",
           "const": "allow-list-articles",
@@ -973,6 +979,12 @@
           "type": "string",
           "const": "deny-install-update",
           "markdownDescription": "Denies the install_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_article_twins command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-article-twins",
+          "markdownDescription": "Denies the list_article_twins command without any pre-configured scope."
         },
         {
           "description": "Denies the list_articles command without any pre-configured scope.",

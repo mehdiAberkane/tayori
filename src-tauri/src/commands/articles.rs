@@ -5,7 +5,7 @@ use tauri::{AppHandle, Runtime, State};
 
 use super::{AppDb, lock, now};
 use crate::alerts::keywords::Matcher;
-use crate::db::{Article, ArticleFilter, ArticleQuery, ArticleScope, UnreadCounts};
+use crate::db::{Article, ArticleFilter, ArticleQuery, ArticleScope, Database, UnreadCounts};
 
 /// Taille maximale d'une page d'articles.
 pub const MAX_PAGE_SIZE: u32 = 500;
@@ -74,7 +74,20 @@ pub fn list_articles(
         limit: limit.clamp(1, MAX_PAGE_SIZE),
     };
     let db = lock(&db)?;
-    let mut articles = db.list_articles_page(&query).map_err(|e| e.to_string())?;
+    let articles = db.list_articles_page(&query).map_err(|e| e.to_string())?;
+    with_keywords(&db, articles)
+}
+
+/// Les autres articles du même groupe (la même annonce, vue par d'autres sources).
+#[tauri::command(async)]
+pub fn list_article_twins(db: State<'_, AppDb>, id: i64) -> Result<Vec<Article>, String> {
+    let db = lock(&db)?;
+    let twins = db.article_twins(id).map_err(|e| e.to_string())?;
+    with_keywords(&db, twins)
+}
+
+/// Signale les mots-clés suivis et masqués.
+fn with_keywords(db: &Database, mut articles: Vec<Article>) -> Result<Vec<Article>, String> {
     let matcher = Matcher::new(&db.list_keywords().map_err(|e| e.to_string())?);
     if !matcher.is_empty() {
         for article in &mut articles {

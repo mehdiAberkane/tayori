@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   listArticles,
+  listArticleTwins,
   markAllRead,
   openArticle,
   setArticleRead,
@@ -62,6 +63,8 @@ export function ArticleFeed({
   const productsOnly = productsChoice && tracksVulns;
   const searchBox = useRef<HTMLInputElement>(null);
   const [articles, setArticles] = useState<Article[]>([]);
+  /** Groupes dépliés : les doublons, par article qui les représente. */
+  const [twins, setTwins] = useState<ReadonlyMap<number, Article[]>>(new Map());
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +137,7 @@ export function ArticleFeed({
       .then((page) => {
         if (gen !== generation.current) return;
         setArticles(page);
+        setTwins(new Map());
         setHasMore(page.length === PAGE_SIZE);
       })
       .catch((err) => {
@@ -194,10 +198,33 @@ export function ArticleFeed({
       });
   }, [filter, articles]);
 
-  function setRead(id: number, isRead: boolean) {
-    setArticles((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, isRead } : a)),
+  /** Change des articles affichés, doublons dépliés compris. */
+  function updateShown(change: (a: Article) => Article) {
+    setArticles((prev) => prev.map(change));
+    setTwins((prev) => new Map([...prev].map(([id, list]) => [id, list.map(change)])));
+  }
+
+  /** Comme côté Rust : lire un article lit aussi ses doublons. */
+  function setRead(article: Article, isRead: boolean) {
+    const { id, groupId } = article;
+    updateShown((a) =>
+      a.id === id || (isRead && groupId != null && a.groupId === groupId) ? { ...a, isRead } : a,
     );
+  }
+
+  /** Déplie ou replie les autres sources d'un article. */
+  async function toggleTwins(article: Article) {
+    if (twins.has(article.id)) {
+      setTwins((prev) => new Map([...prev].filter(([id]) => id !== article.id)));
+      return;
+    }
+    const gen = generation.current;
+    try {
+      const list = await listArticleTwins(article.id);
+      if (gen === generation.current) setTwins((prev) => new Map(prev).set(article.id, list));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   }
 
   /** Lit l'article dans le panneau de droite (il devient lu). */
@@ -205,7 +232,7 @@ export function ArticleFeed({
     try {
       setView(await readArticle(article.id));
       if (!article.isRead) {
-        setRead(article.id, true);
+        setRead(article, true);
         onReadChanged();
       }
     } catch (err) {
@@ -218,7 +245,7 @@ export function ArticleFeed({
     try {
       await openArticle(article.id);
       if (!article.isRead) {
-        setRead(article.id, true);
+        setRead(article, true);
         onReadChanged();
       }
     } catch (err) {
@@ -229,7 +256,7 @@ export function ArticleFeed({
   async function toggleRead(article: Article) {
     try {
       await setArticleRead(article.id, !article.isRead);
-      setRead(article.id, !article.isRead);
+      setRead(article, !article.isRead);
       onReadChanged();
     } catch (err) {
       setError(errorMessage(err));
@@ -239,11 +266,7 @@ export function ArticleFeed({
   async function toggleKept(article: Article) {
     try {
       await setArticleKept(article.id, !article.isKept);
-      setArticles((prev) =>
-        prev.map((a) =>
-          a.id === article.id ? { ...a, isKept: !article.isKept } : a,
-        ),
-      );
+      updateShown((a) => (a.id === article.id ? { ...a, isKept: !article.isKept } : a));
       setView((v) =>
         v && v.article.id === article.id
           ? { ...v, article: { ...v.article, isKept: !article.isKept } }
@@ -259,7 +282,9 @@ export function ArticleFeed({
     try {
       // Les mêmes articles que ceux affichés : recherche, période et failles comprises.
       await markAllRead(filter);
+      // Un doublon d'un autre périmètre n'a pas été marqué : il reste tel quel.
       setArticles((prev) => prev.map((a) => ({ ...a, isRead: true })));
+      setTwins(new Map());
       onReadChanged();
     } catch (err) {
       setError(errorMessage(err));
@@ -397,6 +422,8 @@ export function ArticleFeed({
           ) : (
             <ArticleList
               articles={articles}
+              twins={twins}
+              onToggleTwins={toggleTwins}
               sourceNames={sourceNames}
               hasMore={hasMore}
               onLoadMore={loadMore}
@@ -412,7 +439,7 @@ export function ArticleFeed({
         </div>
         <p className="border-t border-line px-4 py-1 text-[11px] text-muted">
           j / k : se déplacer · Entrée : lire · v : article d'origine · m : lu /
-          non lu · s : à lire plus tard · / : chercher
+          non lu · s : à lire plus tard · d : autres sources · / : chercher
         </p>
       </section>
       {view && (

@@ -68,6 +68,7 @@ macro_rules! app_handler {
             commands::refresh::refresh_all_sources,
             commands::refresh::refresh_source,
             commands::articles::list_articles,
+            commands::articles::list_article_twins,
             commands::articles::unread_counts,
             commands::articles::set_article_read,
             commands::articles::mark_all_read,
