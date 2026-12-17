@@ -192,4 +192,19 @@ describe("Sidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: /À lire plus tard/ }));
     expect(onSelect).toHaveBeenCalledWith({ kind: "kept" });
   });
+
+  it("compte les sources à corriger à côté de « Santé des sources »", () => {
+    const onOpenPage = vi.fn();
+    setup({
+      onOpenPage,
+      sources: [
+        { ...src(1, "Alpha", 10), consecutiveFailures: 3 },
+        { ...src(2, "Beta", 10), movedTo: "https://ailleurs.fr/" },
+        { ...src(3, "Gamma", 20), consecutiveFailures: 2 },
+      ],
+    });
+    expect(screen.getByLabelText("2 à corriger")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Santé des sources/ }));
+    expect(onOpenPage).toHaveBeenCalledWith("health");
+  });
 });

@@ -1516,3 +1516,24 @@ fn une_restauration_interrompue_n_ecrit_rien() {
     let result = crate::transfer::apply_restore(&mut to, &backup, 0).unwrap();
     assert_eq!(result.articles_restored, 2);
 }
+
+#[test]
+fn la_version_16_reprend_la_derniere_publication_des_sources() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    migrations::migrate(&mut conn, &MIGRATIONS[..15]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO sources (id, feed_url, title, created_at)
+         VALUES (1, 'https://a.fr/', 'a', 1), (2, 'https://b.fr/', 'b', 1);
+         INSERT INTO articles (source_id, dedup_key, title, received_at, sort_at)
+         VALUES (1, 'x', 'x', 50, 40), (1, 'y', 'y', 50, 30);",
+    )
+    .unwrap();
+    migrations::migrate(&mut conn, MIGRATIONS).unwrap();
+    let last: Vec<Option<i64>> = Database { conn }
+        .publications(35)
+        .unwrap()
+        .iter()
+        .map(|p| p.last_article_at)
+        .collect();
+    assert_eq!(last, [Some(40), None]);
+}

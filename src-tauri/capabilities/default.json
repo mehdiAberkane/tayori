@@ -49,6 +49,8 @@
     "allow-confirm-opml-import",
     "allow-cancel-pending",
     "allow-export-opml",
+    "allow-sources-health",
+    "allow-adopt-source-address",
     "allow-export-articles",
     "allow-export-article",
     "allow-export-backup",

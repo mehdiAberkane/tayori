@@ -11,15 +11,17 @@ import {
   unreadByCategory,
   type Category,
 } from "../services/categories";
+import { needsAttention } from "../services/health";
 import { errorMessage, type Source } from "../services/sources";
 import { RowActionsButton, RowActionsPanel } from "./RowActions";
 import { SOURCE_DRAG_TYPE, SourceList } from "./SourceList";
 
-export type SidebarPage = "digest" | "agenda";
+export type SidebarPage = "digest" | "agenda" | "health";
 
 const PAGES: [SidebarPage, string][] = [
   ["digest", "Résumé du jour"],
   ["agenda", "Agenda"],
+  ["health", "Santé des sources"],
 ];
 
 interface Props {
@@ -100,6 +102,8 @@ export function Sidebar({
     (s) =>
       s.categoryId === null || !categories.some((c) => c.id === s.categoryId),
   );
+
+  const troubled = sources.filter(needsAttention).length;
 
   async function run(action: () => Promise<unknown>, after?: () => void) {
     setError(null);
@@ -401,11 +405,16 @@ export function Sidebar({
           type="button"
           onClick={() => onOpenPage(id)}
           aria-current={page === id ? "true" : undefined}
-          className={`w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover ${
+          className={`flex w-full items-baseline justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover ${
             page === id ? "bg-soft" : ""
           }`}
         >
-          {label}
+          <span>{label}</span>
+          {id === "health" && troubled > 0 && (
+            <span className="shrink-0 text-xs text-warn" aria-label={`${troubled} à corriger`}>
+              {troubled}
+            </span>
+          )}
         </button>
       ))}
 

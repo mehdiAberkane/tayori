@@ -20,6 +20,8 @@ export interface Source {
   linkSelector: string | null;
   /** Les nouveaux articles de la source sont notifiés. */
   notify?: boolean;
+  /** Adresse vers laquelle le site renvoie pour de bon, à adopter. */
+  movedTo?: string | null;
 }
 
 export interface PreviewItem {

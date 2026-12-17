@@ -3,6 +3,7 @@ import { AddSource } from "./components/AddSource";
 import { AgendaView } from "./components/AgendaView";
 import { ArticleFeed } from "./components/ArticleFeed";
 import { DigestView } from "./components/DigestView";
+import { HealthView } from "./components/HealthView";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar, type SidebarPage } from "./components/Sidebar";
 import { UpdatePanel } from "./components/UpdatePanel";
@@ -258,7 +259,7 @@ export default function App() {
               kept={counts.kept}
               selection={showAdd || view !== "feed" ? null : selected}
               onSelect={open}
-              page={!showAdd && (view === "digest" || view === "agenda") ? view : null}
+              page={!showAdd && view !== "feed" && view !== "settings" ? view : null}
               onOpenPage={setView}
               onChanged={() => {
                 refresh();
@@ -318,6 +319,17 @@ export default function App() {
         ) : view === "agenda" ? (
           <div className="h-full overflow-y-auto">
             <AgendaView />
+          </div>
+        ) : view === "health" ? (
+          <div className="h-full overflow-y-auto">
+            <HealthView
+              sources={sources}
+              onOpenSource={(id) => open({ kind: "source", id })}
+              onChanged={() => {
+                refresh();
+                setReloadKey((k) => k + 1);
+              }}
+            />
           </div>
         ) : view === "digest" ? (
           <div className="h-full overflow-y-auto">

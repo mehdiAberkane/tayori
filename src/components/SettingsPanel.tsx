@@ -3,6 +3,7 @@ import {
   getDatabaseSize,
   getSettings,
   INTERVAL_CHOICES,
+  intervalLabel,
   KEEP_READ_CHOICES,
   setSourceInterval,
   updateSettings,
@@ -22,10 +23,6 @@ interface Props {
   sources: Source[];
   onChanged: () => void;
   appearance: AppearanceControl;
-}
-
-function label(minutes: number): string {
-  return INTERVAL_CHOICES.find((c) => c.minutes === minutes)?.label ?? `${minutes} minutes`;
 }
 
 /** Réglages : actualisation, conservation des articles lus, import / export et sauvegarde. */
@@ -88,7 +85,7 @@ export function SettingsPanel({ sources, onChanged, appearance }: Props) {
             >
               {INTERVAL_CHOICES.some((c) => c.minutes === settings.refreshIntervalMinutes) ? null : (
                 <option value={settings.refreshIntervalMinutes}>
-                  {label(settings.refreshIntervalMinutes)}
+                  {intervalLabel(settings.refreshIntervalMinutes)}
                 </option>
               )}
               {INTERVAL_CHOICES.map((c) => (

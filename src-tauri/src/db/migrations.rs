@@ -234,6 +234,19 @@ pub(super) const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_articles_group ON articles(group_id, sort_at DESC, id DESC)
         WHERE group_id IS NOT NULL;
     "#,
+    // Version 16 : santé des sources. `moved_to` : adresse vers laquelle le site
+    // renvoie pour de bon ; `last_article_at` survit au nettoyage des articles.
+    r#"
+    ALTER TABLE sources ADD COLUMN moved_to TEXT;
+    ALTER TABLE sources ADD COLUMN last_article_at INTEGER;
+    UPDATE sources SET last_article_at =
+        (SELECT max(sort_at) FROM articles WHERE source_id = sources.id);
+    CREATE TRIGGER articles_last_at AFTER INSERT ON articles BEGIN
+        UPDATE sources SET last_article_at = new.sort_at
+        WHERE id = new.source_id
+          AND (last_article_at IS NULL OR last_article_at < new.sort_at);
+    END;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

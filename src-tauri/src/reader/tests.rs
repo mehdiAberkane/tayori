@@ -292,6 +292,7 @@ impl Fetch for FakeImages {
             content_type: Some("image/png".into()),
             body: self.body.clone(),
             validators: Default::default(),
+            moved_to: None,
         })
     }
 }
@@ -381,6 +382,7 @@ impl Fetch for SlowImages {
             content_type: None,
             body: self.body.clone(),
             validators: Default::default(),
+            moved_to: None,
         })
     }
 }

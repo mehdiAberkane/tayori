@@ -369,6 +369,12 @@
           "markdownDescription": "Enables the add_vuln_source command without any pre-configured scope."
         },
         {
+          "description": "Enables the adopt_source_address command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-adopt-source-address",
+          "markdownDescription": "Enables the adopt_source_address command without any pre-configured scope."
+        },
+        {
           "description": "Enables the cancel_digest command without any pre-configured scope.",
           "type": "string",
           "const": "allow-cancel-digest",
@@ -771,6 +777,12 @@
           "markdownDescription": "Enables the set_title_bar command without any pre-configured scope."
         },
         {
+          "description": "Enables the sources_health command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sources-health",
+          "markdownDescription": "Enables the sources_health command without any pre-configured scope."
+        },
+        {
           "description": "Enables the start_digest command without any pre-configured scope.",
           "type": "string",
           "const": "allow-start-digest",
@@ -823,6 +835,12 @@
           "type": "string",
           "const": "deny-add-vuln-source",
           "markdownDescription": "Denies the add_vuln_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the adopt_source_address command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-adopt-source-address",
+          "markdownDescription": "Denies the adopt_source_address command without any pre-configured scope."
         },
         {
           "description": "Denies the cancel_digest command without any pre-configured scope.",
@@ -1225,6 +1243,12 @@
           "type": "string",
           "const": "deny-set-title-bar",
           "markdownDescription": "Denies the set_title_bar command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sources_health command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sources-health",
+          "markdownDescription": "Denies the sources_health command without any pre-configured scope."
         },
         {
           "description": "Denies the start_digest command without any pre-configured scope.",

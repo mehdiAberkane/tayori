@@ -30,6 +30,11 @@ export const INTERVAL_CHOICES = [
   { minutes: 1440, label: "1 jour" },
 ] as const;
 
+/** « 3 heures », « 45 minutes ». */
+export function intervalLabel(minutes: number): string {
+  return INTERVAL_CHOICES.find((c) => c.minutes === minutes)?.label ?? `${minutes} minutes`;
+}
+
 export const KEEP_READ_CHOICES = [
   { days: 7, label: "7 jours" },
   { days: 30, label: "30 jours" },
