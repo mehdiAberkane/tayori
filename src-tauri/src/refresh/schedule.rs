@@ -58,20 +58,22 @@ pub fn next_due(state: &ScheduleState, default_minutes: u32) -> i64 {
     due.max(state.retry_after_until.unwrap_or(i64::MIN))
 }
 
-/// Sources à actualiser maintenant. Au lancement, toutes les sources en bonne
+/// Sources à actualiser maintenant : celles qui sont dues. Avec `force`
+/// (« Actualiser » de la zone de notification), toutes les sources en bonne
 /// santé le sont ; celles en erreur gardent leur recul, et un `Retry-After`
-/// est toujours respecté.
+/// est toujours respecté. Au lancement, seules les sources dues partent
+/// (TAY-61) : relancer Tayori ne refait pas toutes les demandes.
 pub fn due_sources(
     states: &[ScheduleState],
     now: i64,
     default_minutes: u32,
-    at_launch: bool,
+    force: bool,
 ) -> Vec<i64> {
     states
         .iter()
         .filter(|s| {
             let waiting = s.retry_after_until.is_some_and(|until| until > now);
-            if at_launch && s.consecutive_failures == 0 {
+            if force && s.consecutive_failures == 0 {
                 !waiting
             } else {
                 next_due(s, default_minutes) <= now

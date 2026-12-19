@@ -13,6 +13,7 @@ pub mod health;
 pub mod schedule;
 pub mod scheduler;
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -330,7 +331,37 @@ pub async fn refresh_exploited<F: FeedFetch>(fetcher: &F, db: &Mutex<Database>, 
     let _ = lock(db).set_exploited_checked(checked_at);
 }
 
-/// Actualise les sources données, `MAX_PARALLEL_SOURCES` à la fois.
+/// Sources groupées par site, dans l'ordre donné : une seule requête à la fois
+/// vers un même site, sinon 30 chaînes YouTube partent ensemble et le site
+/// répond « trop de requêtes » (TAY-61).
+fn by_host(db: &Mutex<Database>, source_ids: Vec<i64>) -> Vec<Vec<i64>> {
+    let hosts: HashMap<i64, String> = lock(db)
+        .list_sources()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|s| {
+            let host = Url::parse(&s.feed_url).ok()?.host_str()?.to_owned();
+            Some((s.id, host))
+        })
+        .collect();
+    let mut groups: Vec<Vec<i64>> = Vec::new();
+    let mut group_of: HashMap<&str, usize> = HashMap::new();
+    for id in source_ids {
+        match hosts.get(&id).map(String::as_str) {
+            Some(host) if group_of.contains_key(host) => groups[group_of[host]].push(id),
+            host => {
+                if let Some(host) = host {
+                    group_of.insert(host, groups.len());
+                }
+                groups.push(vec![id]);
+            }
+        }
+    }
+    groups
+}
+
+/// Actualise les sources données : `MAX_PARALLEL_SOURCES` sites à la fois, les
+/// sources d'un même site l'une après l'autre.
 pub async fn refresh_sources<F: FeedFetch>(
     fetcher: &F,
     db: &Mutex<Database>,
@@ -338,15 +369,20 @@ pub async fn refresh_sources<F: FeedFetch>(
     now: i64,
 ) -> RefreshReport {
     refresh_exploited(fetcher, db, now).await;
-    let reports: Vec<SourceReport> = stream::iter(source_ids)
-        .map(|id| refresh_source(fetcher, db, id, now))
+    let reports: Vec<Vec<SourceReport>> = stream::iter(by_host(db, source_ids))
+        .map(|group| async move {
+            let mut reports = Vec::with_capacity(group.len());
+            for id in group {
+                reports.push(refresh_source(fetcher, db, id, now).await);
+            }
+            reports
+        })
         .buffer_unordered(MAX_PARALLEL_SOURCES)
         .collect()
         .await;
-    RefreshReport::from_sources(reports)
+    RefreshReport::from_sources(reports.into_iter().flatten().collect())
 }
 
-/// Actualise toutes les sources.
 /// Actualisation demandée à la main, de toutes les sources (`None`) ou d'une
 /// seule : l'attente des sources en HTTP, qui a pu être injectée, est oubliée.
 pub fn allow_manual_refresh(db: &Mutex<Database>, source_id: Option<i64>) {
@@ -354,6 +390,7 @@ pub fn allow_manual_refresh(db: &Mutex<Database>, source_id: Option<i64>) {
     let _ = lock(db).forget_insecure_waits(source_id);
 }
 
+/// Actualise toutes les sources.
 pub async fn refresh_all<F: FeedFetch>(
     fetcher: &F,
     db: &Mutex<Database>,

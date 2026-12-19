@@ -147,8 +147,17 @@ impl Database {
         // Toute écriture est refusée par SQLite lui-même.
         conn.pragma_update(None, "query_only", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Self::tune(&conn)?;
         products::register(&conn)?;
         Ok(Self { conn })
+    }
+
+    /// Cache de 16 Mo (2 Mo par défaut) et tables temporaires (tris, `IN`) en
+    /// mémoire, plutôt que sur le disque (TAY-61).
+    fn tune(conn: &Connection) -> DbResult<()> {
+        conn.pragma_update(None, "cache_size", -16_000)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
+        Ok(())
     }
 
     /// Base en mémoire, pour les tests.
@@ -160,6 +169,7 @@ impl Database {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Self::tune(&conn)?;
         products::register(&conn)?;
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
         let mut db = Self { conn };

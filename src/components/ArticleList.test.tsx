@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArticleList, COMPACT_ROW_HEIGHT, ROW_HEIGHT } from "./ArticleList";
 import type { Article } from "../services/articles";
@@ -45,6 +46,50 @@ function setup(articles: Article[], props: Partial<Parameters<typeof ArticleList
 
 describe("ArticleList", () => {
   afterEach(cleanup);
+
+  it("inscrit l'écouteur clavier une fois, et les touches voient le dernier rendu", () => {
+    const add = vi.spyOn(window, "addEventListener");
+    const handlers = { onLoadMore: vi.fn(), onOpen: vi.fn(), onToggleRead: vi.fn() };
+    const props = { sourceNames: names, hasMore: false, showSource: true, ...handlers };
+    const { rerender } = render(<ArticleList articles={many(3)} {...props} />);
+    rerender(<ArticleList articles={many(5)} {...props} />);
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    rerender(<ArticleList articles={many(5)} {...props} />);
+    const keydown = add.mock.calls.filter(([type]) => type === "keydown");
+    expect(keydown).toHaveLength(1);
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(handlers.onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 2 }));
+    add.mockRestore();
+  });
+
+  it("ne refait pas la liste tant que la première ligne ne change pas", () => {
+    const onRender = vi.fn();
+    render(
+      <Profiler id="liste" onRender={onRender}>
+        <ArticleList
+          articles={many(10_000)}
+          sourceNames={names}
+          hasMore={false}
+          showSource
+          onLoadMore={vi.fn()}
+          onOpen={vi.fn()}
+          onToggleRead={vi.fn()}
+        />
+      </Profiler>,
+    );
+    const list = screen.getByRole("listbox");
+    const scroll = (top: number) => {
+      list.scrollTop = top;
+      fireEvent.scroll(list);
+    };
+    const renders = onRender.mock.calls.length;
+    scroll(ROW_HEIGHT / 3);
+    scroll(ROW_HEIGHT - 1);
+    expect(onRender.mock.calls.length).toBe(renders);
+    scroll(ROW_HEIGHT * 40);
+    expect(onRender.mock.calls.length).toBeGreaterThan(renders);
+    expect(screen.getAllByRole("option")[0].textContent).not.toContain("Article 1 ");
+  });
 
   it("avec 10 000 articles, seules quelques lignes sont dans la page", () => {
     setup(many(10_000));

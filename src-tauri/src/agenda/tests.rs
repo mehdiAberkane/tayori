@@ -303,9 +303,31 @@ async fn coupe_pendant_la_demande_rien_n_est_garde() {
 async fn activer_l_agenda_reveille_la_boucle() {
     let agenda = Agenda::default();
     agenda.restart();
-    tokio::time::timeout(Duration::from_secs(5), agenda.next())
+    tokio::time::timeout(Duration::from_secs(5), agenda.next(true))
         .await
         .unwrap();
+}
+
+/// Coupé, l'agenda ne se réveille plus toutes les minutes : seulement quand on
+/// l'active (TAY-61).
+#[tokio::test]
+async fn coupe_l_agenda_attend_d_etre_active() {
+    let agenda = std::sync::Arc::new(Agenda::default());
+    let waiting = tokio::spawn({
+        let agenda = std::sync::Arc::clone(&agenda);
+        async move { agenda.next(false).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!waiting.is_finished());
+    agenda.restart();
+    tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!is_enabled(&Mutex::new(
+        Database::open_in_memory().unwrap()
+    )));
+    assert!(is_enabled(&enabled()));
 }
 
 // --- Rappels ------------------------------------------------------------------
