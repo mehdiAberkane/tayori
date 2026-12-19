@@ -1620,3 +1620,57 @@ fn l_attente_des_seuls_flux_en_http_peut_etre_oubliee() {
     db.forget_insecure_waits(None).unwrap();
     assert_eq!(waiting(&db), [false, true, false]);
 }
+
+// --- Coût d'une page de catégorie (TAY-53) --------------------------------------
+
+/// Instructions exécutées par SQLite pour lire la page `query`.
+fn page_steps(db: &Database, query: &ArticleQuery) -> (usize, i32) {
+    let (text, sql) = super::articles::page_sql(query).unwrap();
+    let mut stmt = db.conn.prepare(&text).unwrap();
+    let rows = stmt
+        .query_map(sql.params().as_slice(), |_| Ok(()))
+        .unwrap()
+        .count();
+    (rows, stmt.get_status(rusqlite::StatementStatus::VmStep))
+}
+
+/// Une page de catégorie coûte de l'ordre de la page fois le nombre de ses
+/// sources, pas de la catégorie entière : SQLite lit chaque source dans l'ordre
+/// de son index et s'arrête dès que la page ne peut plus changer. Mesuré sur
+/// 30 sources : 0,9 ms à 250 articles par source, 1,2 ms à 2 000.
+#[test]
+fn une_page_de_categorie_ne_lit_pas_toute_la_categorie() {
+    let steps = |per_source: usize| {
+        let mut db = Database::open_in_memory().unwrap();
+        let cat = db.insert_category("C", None).unwrap();
+        let other = db.insert_category("D", None).unwrap();
+        for s in 0..20 {
+            let id = db
+                .insert_source(&source(&format!("https://s{s}.fr/feed")), NOW)
+                .unwrap();
+            db.set_source_category(id, Some(if s % 2 == 0 { cat } else { other }))
+                .unwrap();
+            remplir(&mut db, id, per_source);
+        }
+        let first = ArticleQuery {
+            scope: ArticleScope::Category(Some(cat)),
+            limit: 50,
+            ..ArticleQuery::default()
+        };
+        let next = ArticleQuery {
+            before: Some((NOW - 100_000 + 40, 0)),
+            unread_only: true,
+            ..first.clone()
+        };
+        [first, next].map(|q| {
+            let (rows, steps) = page_steps(&db, &q);
+            assert_eq!(rows, 50);
+            steps
+        })
+    };
+    let (small, big) = (steps(100), steps(1_000));
+    for (small, big) in small.into_iter().zip(big) {
+        // Dix fois plus d'articles : presque autant d'instructions.
+        assert!(f64::from(big) < f64::from(small) * 1.5, "{small} → {big}");
+    }
+}
