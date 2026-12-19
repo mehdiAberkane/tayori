@@ -310,6 +310,21 @@ fn routes(path: &str, port: u16) -> Vec<u8> {
         p if p.starts_with("/etag#") && p.contains("if-none-match=\"v1\"") => {
             response("304 Not Modified", &[("ETag", "\"v1\"")], b"")
         }
+        "/etag-long" => {
+            let (etag, date) = (
+                "x".repeat(MAX_VALIDATOR_BYTES + 1),
+                "y".repeat(MAX_VALIDATOR_BYTES),
+            );
+            response(
+                "200 OK",
+                &[
+                    ("ETag", &etag),
+                    ("Last-Modified", &date),
+                    ("Content-Length", "6"),
+                ],
+                b"<rss/>",
+            )
+        }
         "/trop-de-requetes" => response(
             "429 Too Many Requests",
             &[("Retry-After", "120"), ("Content-Length", "0")],
@@ -451,6 +466,23 @@ async fn les_validateurs_du_serveur_sont_rendus() {
     assert_eq!(
         r.validators.last_modified.as_deref(),
         Some("Mon, 01 Dec 2026 08:00:00 GMT")
+    );
+}
+
+/// Un validateur trop long n'est pas gardé : il irait en base (TAY-50).
+#[tokio::test]
+async fn un_validateur_trop_long_est_ignore() {
+    let Conditional::Modified(r) = fetch_conditional("/etag-long", &Validators::default())
+        .await
+        .unwrap()
+    else {
+        panic!("contenu attendu");
+    };
+    assert_eq!(r.validators.etag, None);
+    assert_eq!(
+        r.validators.last_modified.map(|d| d.len()),
+        Some(MAX_VALIDATOR_BYTES),
+        "à la limite, il est gardé"
     );
 }
 

@@ -71,7 +71,7 @@ fn github_affected(p: &GithubPackage) -> Vec<Affected> {
     let ecosystem = package.ecosystem.as_deref().filter(|e| !e.is_empty());
     ecosystem
         .filter(|_| !name.is_empty())
-        .map(|e| Affected::package(e, name, range))
+        .and_then(|e| Affected::package(e, name, range))
         .into_iter()
         .chain(Affected::product(name))
         .collect()

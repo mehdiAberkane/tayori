@@ -157,3 +157,26 @@ fn deux_sbom_du_meme_nom_ne_s_ecrasent_pas_mais_un_reimport_remplace() {
     assert_eq!(seen, [(1, 9), (2, 1)]);
     assert!(save_sbom(&mut db, &first, bom(), Some(99), 1).is_err());
 }
+
+/// Ce qu'une source de vulnérabilités fait écrire en base a une borne (TAY-50) :
+/// un nom trop long est ignoré plutôt que coupé, pour ne ressembler à aucun autre.
+#[test]
+fn un_produit_touche_au_nom_trop_long_est_ignore() {
+    let long = "a".repeat(MAX_PACKAGE_NAME_CHARS);
+    assert_eq!(Affected::product(&long).unwrap().name, long);
+    assert_eq!(Affected::product(&format!("{long}b")), None);
+
+    let package = Affected::package("npm", &long, &"<".repeat(500)).unwrap();
+    assert_eq!(package.name, long);
+    assert_eq!(package.range.chars().count(), 200);
+    assert_eq!(Affected::package("npm", &format!("{long}b"), ""), None);
+    assert_eq!(Affected::package(&"x".repeat(41), "lodash", ""), None);
+    assert_eq!(
+        Affected::package("NPM", "Lodash", "< 4.17.21"),
+        Some(Affected {
+            ecosystem: "npm".into(),
+            name: "lodash".into(),
+            range: "< 4.17.21".into(),
+        })
+    );
+}
