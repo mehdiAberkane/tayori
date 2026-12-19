@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 pub const MAX_CVES_PER_ARTICLE: usize = 50;
 
 /// `raw` est exactement un identifiant CVE ; rendu en majuscules.
-pub(super) fn cve_id(raw: &str) -> Option<String> {
+pub fn cve_id(raw: &str) -> Option<String> {
     let id = raw.trim().to_ascii_uppercase();
     (find_cve(&id) == Some((0, id.len()))).then_some(id)
 }

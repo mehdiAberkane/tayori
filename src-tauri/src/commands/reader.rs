@@ -58,6 +58,8 @@ pub struct ArticleView {
     /// Modèle prêt à résumer l'article, s'il y en a un.
     pub summarizer: Option<AiProvider>,
     pub full_text: FullText,
+    /// CVE citées par l'article, pour ouvrir leur fiche (TAY-67).
+    pub cves: Vec<String>,
 }
 
 fn base_url(url: Option<&str>) -> Option<Url> {
@@ -111,6 +113,7 @@ impl Stored {
             load_images: db.settings().map_err(e)?.load_images,
             summarizer: db.ai_settings().map_err(e)?.ready(),
             full_text: db.full_text(id).map_err(e)?,
+            cves: db.article_cve_list(id).map_err(e)?,
         };
         Ok(Self { raw, view })
     }

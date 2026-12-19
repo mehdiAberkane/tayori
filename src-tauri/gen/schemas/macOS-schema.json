@@ -423,6 +423,12 @@
           "markdownDescription": "Enables the create_category command without any pre-configured scope."
         },
         {
+          "description": "Enables the cve_sheet command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cve-sheet",
+          "markdownDescription": "Enables the cve_sheet command without any pre-configured scope."
+        },
+        {
           "description": "Enables the delete_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-delete-category",
@@ -943,6 +949,12 @@
           "type": "string",
           "const": "deny-create-category",
           "markdownDescription": "Denies the create_category command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cve_sheet command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cve-sheet",
+          "markdownDescription": "Denies the cve_sheet command without any pre-configured scope."
         },
         {
           "description": "Denies the delete_category command without any pre-configured scope.",

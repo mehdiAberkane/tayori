@@ -218,10 +218,19 @@ interface Props {
   onToggleKept?: () => void;
   /** L'article vient d'être chargé en entier. */
   onFullArticle?: (view: ArticleView) => void;
+  /** Ouvre la fiche d'une CVE citée (TAY-67). */
+  onOpenCve?: (cve: string) => void;
 }
 
 /** Panneau de lecture : titre, source, date, contenu nettoyé. */
-export function Reader({ view, sourceName, onClose, onToggleKept, onFullArticle }: Props) {
+export function Reader({
+  view,
+  sourceName,
+  onClose,
+  onToggleKept,
+  onFullArticle,
+  onOpenCve,
+}: Props) {
   const { article } = view;
   const [error, setError] = useState<string | null>(null);
   /** Article dont les images ont été demandées : la demande ne vaut que pour lui. */
@@ -282,6 +291,21 @@ export function Reader({ view, sourceName, onClose, onToggleKept, onFullArticle 
           !!article.products?.length) && (
           <p className="flex flex-wrap gap-2 py-1">
             <VulnBadges article={article} detailed />
+          </p>
+        )}
+        {onOpenCve && view.cves && view.cves.length > 0 && (
+          <p className="flex flex-wrap items-baseline gap-1.5 py-1 text-xs">
+            <span className="text-muted">Failles citées :</span>
+            {view.cves.map((cve) => (
+              <button
+                key={cve}
+                type="button"
+                onClick={() => onOpenCve(cve)}
+                className="rounded bg-hover px-1.5 py-0.5 font-mono text-[11px] text-link hover:underline"
+              >
+                {cve}
+              </button>
+            ))}
           </p>
         )}
         {onToggleKept && (

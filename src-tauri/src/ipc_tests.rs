@@ -927,3 +927,108 @@ fn une_recherche_enregistree_garde_ses_filtres_et_compte_ses_non_lus() {
         .collect();
     assert_eq!(names, [json!("Tout")]);
 }
+
+#[test]
+fn la_fiche_d_une_cve_reunit_ses_articles_scores_et_produits() {
+    use crate::kinds::vulns::{Advisory, Severity};
+    use crate::products::Affected;
+    let w = Window::open();
+    {
+        let mut db = w.db();
+        let blog = db
+            .insert_source(
+                &NewSource {
+                    feed_url: "https://blog.fr/feed".into(),
+                    site_url: None,
+                    title: "Blog".into(),
+                    category_id: None,
+                    link_selector: None,
+                },
+                0,
+            )
+            .unwrap();
+        let post =
+            |n: i64, title: &str, advisory: Option<Advisory>, affected: Vec<Affected>| NewArticle {
+                guid: Some(n.to_string()),
+                title: title.into(),
+                published_at: Some(n),
+                advisory,
+                affected,
+                ..NewArticle::default()
+            };
+        db.insert_articles(
+            blog,
+            &[
+                post(1, "Log4Shell : CVE-2021-44228", None, vec![]),
+                post(
+                    2,
+                    "Avis CVE-2021-44228",
+                    Some(Advisory {
+                        severity: Some(Severity::Critical),
+                        cvss: Some(10.0),
+                        epss: Some(0.97),
+                    }),
+                    vec![Affected {
+                        ecosystem: "maven".into(),
+                        name: "log4j-core".into(),
+                        range: "< 2.15.0".into(),
+                    }],
+                ),
+                post(
+                    3,
+                    "Autre faille CVE-2024-3094",
+                    Some(Advisory {
+                        severity: Some(Severity::Low),
+                        cvss: Some(2.0),
+                        epss: None,
+                    }),
+                    vec![],
+                ),
+            ],
+            10,
+        )
+        .unwrap();
+        db.replace_exploited(&["CVE-2021-44228".to_owned()], None, None)
+            .unwrap();
+    }
+    let view = w.ok("read_article", json!({ "id": 1 }));
+    assert_eq!(view["cves"], json!(["CVE-2021-44228"]));
+
+    let sheet = w.ok("cve_sheet", json!({ "cve": " cve-2021-44228 " }));
+    assert_eq!(sheet["cve"], "CVE-2021-44228");
+    assert_eq!(sheet["exploited"], true);
+    let titles: Vec<_> = sheet["articles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].clone())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            json!("Log4Shell : CVE-2021-44228"),
+            json!("Avis CVE-2021-44228")
+        ],
+        "du plus ancien au plus récent"
+    );
+    assert_eq!(
+        (&sheet["severity"], &sheet["cvss"], &sheet["epss"]),
+        (&json!("critical"), &json!(10.0), &json!(0.97))
+    );
+    assert_eq!(
+        sheet["products"],
+        json!([{ "ecosystem": "maven", "name": "log4j-core", "range": "< 2.15.0" }])
+    );
+
+    let other = w.ok("cve_sheet", json!({ "cve": "CVE-2024-3094" }));
+    assert_eq!(
+        (&other["exploited"], &other["severity"]),
+        (&json!(false), &json!("low"))
+    );
+    let unknown = w.ok("cve_sheet", json!({ "cve": "CVE-2020-0001" }));
+    assert_eq!(unknown["articles"], json!([]));
+    assert_eq!(unknown["cvss"], Value::Null);
+    for bad in ["", "CVE-2021", "CVE-2021-44228 OR 1=1", "x CVE-2021-44228"] {
+        w.err("cve_sheet", json!({ "cve": bad }));
+    }
+}

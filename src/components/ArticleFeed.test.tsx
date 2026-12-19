@@ -126,6 +126,35 @@ describe("ArticleFeed", () => {
     expect(screen.queryByRole("article", { name: "Lecteur" })).toBeNull();
   });
 
+  it("ouvre la fiche d'une CVE citée puis revient à l'article", async () => {
+    routes([art(7)]);
+    const others = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd, args) => {
+      if (cmd === "read_article") {
+        return { ...((await others(cmd, args)) as object), cves: ["CVE-2021-44228"] };
+      }
+      if (cmd === "cve_sheet") {
+        return {
+          cve: "CVE-2021-44228",
+          exploited: true,
+          articles: [art(7)],
+          severity: null,
+          cvss: null,
+          epss: null,
+          products: [],
+        };
+      }
+      return others(cmd, args);
+    });
+    setup();
+    fireEvent.click(await screen.findByText("Article 7"));
+    fireEvent.click(await screen.findByRole("button", { name: "CVE-2021-44228" }));
+    expect(await screen.findByRole("article", { name: "Fiche CVE-2021-44228" })).toBeTruthy();
+    expect(screen.queryByRole("article", { name: "Lecteur" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "← Retour à l'article" }));
+    expect(screen.getByRole("article", { name: "Lecteur" })).toBeTruthy();
+  });
+
   it("v ouvre l'article d'origine dans le navigateur du système", async () => {
     routes([art(4)]);
     const onReadChanged = setup();

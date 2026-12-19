@@ -6,6 +6,7 @@ pub mod alerts;
 pub mod appearance;
 pub mod articles;
 pub mod categories;
+pub mod cves;
 pub mod export;
 pub mod full_text;
 pub mod health;
