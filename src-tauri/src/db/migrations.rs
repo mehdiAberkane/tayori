@@ -356,6 +356,11 @@ pub(super) const MIGRATIONS: &[&str] = &[
         DELETE FROM saved_searches WHERE scope_kind = 'category' AND scope_id = old.id;
     END;
     "#,
+    // Version 28 : suivi d'un avis qui touche un produit surveillé ; sans
+    // valeur, il est à traiter (TAY-68).
+    r#"
+    ALTER TABLE articles ADD COLUMN triage TEXT CHECK (triage IN ('fixed', 'not_affected'));
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

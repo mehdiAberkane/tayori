@@ -1186,6 +1186,7 @@ fn tout_marquer_comme_lu_ne_touche_que_les_resultats_de_la_recherche() {
     let filter = |search| ArticleFilter {
         exploited_only: false,
         products_only: false,
+        pending_only: false,
         scope: ArticleScope::All,
         search: Some(search),
         since: None,
@@ -1212,6 +1213,7 @@ fn tout_marquer_comme_lu_ne_touche_que_les_resultats_de_la_recherche() {
     let source_a = ArticleFilter {
         exploited_only: false,
         products_only: false,
+        pending_only: false,
         scope: ArticleScope::Source(a),
         search: Some("  "),
         since: None,
@@ -1241,6 +1243,7 @@ fn tout_marquer_comme_lu_respecte_la_periode() {
     let last_day = ArticleFilter {
         exploited_only: false,
         products_only: false,
+        pending_only: false,
         scope: ArticleScope::All,
         search: None,
         since: Some(NOW - 86400),
@@ -2207,4 +2210,87 @@ fn les_recherches_enregistrees_sont_bornees() {
     assert_eq!(all[0].scope, ArticleScope::Category(None));
     assert_eq!(all[3].scope, ArticleScope::Kept);
     assert!(all[3].products_only);
+}
+
+// --- Suivi des avis qui touchent mes produits (TAY-68) ---------------------------
+
+#[test]
+fn le_filtre_a_traiter_ne_garde_que_les_avis_de_mes_produits_sans_suivi() {
+    use super::Triage;
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db
+        .insert_source(&source("https://avis.fr/feed"), NOW)
+        .unwrap();
+    db.conn
+        .execute("UPDATE sources SET is_vuln = 1", [])
+        .unwrap();
+    let avis = |n: i64, title: &str| NewArticle {
+        guid: Some(n.to_string()),
+        title: title.into(),
+        published_at: Some(NOW - n),
+        ..NewArticle::default()
+    };
+    db.insert_articles(
+        id,
+        &[
+            avis(1, "Faille dans OpenSSL"),
+            avis(2, "OpenSSL encore"),
+            avis(3, "Faille dans nginx"),
+        ],
+        NOW,
+    )
+    .unwrap();
+    db.add_product("OpenSSL").unwrap();
+    let titles = |db: &Database, pending_only: bool| -> Vec<String> {
+        db.list_articles_page(&ArticleQuery {
+            products_only: !pending_only,
+            pending_only,
+            limit: 10,
+            ..ArticleQuery::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|a| a.title)
+        .collect()
+    };
+    assert_eq!(titles(&db, true), ["Faille dans OpenSSL", "OpenSSL encore"]);
+    let first = db
+        .list_articles_page(&ArticleQuery {
+            limit: 10,
+            ..ArticleQuery::default()
+        })
+        .unwrap()
+        .into_iter()
+        .find(|a| a.title == "Faille dans OpenSSL")
+        .unwrap();
+    assert_eq!(first.triage, None);
+
+    assert!(db.set_triage(first.id, Some(Triage::Fixed)).unwrap());
+    assert_eq!(titles(&db, true), ["OpenSSL encore"]);
+    // Le suivi ne retire rien de « mes produits ».
+    assert_eq!(titles(&db, false).len(), 2);
+    let article = db.get_article(first.id).unwrap().unwrap();
+    assert_eq!(article.triage, Some(Triage::Fixed));
+
+    // « Tout marquer comme lu » suit le même filtre.
+    let filter = ArticleFilter {
+        pending_only: true,
+        ..ArticleFilter::scope(ArticleScope::All)
+    };
+    assert_eq!(db.mark_all_read(&filter, NOW).unwrap(), 1);
+
+    assert!(db.set_triage(first.id, Some(Triage::NotAffected)).unwrap());
+    assert_eq!(
+        db.get_article(first.id).unwrap().unwrap().triage,
+        Some(Triage::NotAffected)
+    );
+    assert!(db.set_triage(first.id, None).unwrap());
+    assert_eq!(titles(&db, true).len(), 2, "de nouveau à traiter");
+    assert!(!db.set_triage(9999, Some(Triage::Fixed)).unwrap());
+    // La base refuse toute autre valeur.
+    assert!(
+        db.conn
+            .execute("UPDATE articles SET triage = 'x'", [])
+            .is_err()
+    );
 }

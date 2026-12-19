@@ -5,7 +5,9 @@ use tauri::{AppHandle, Runtime, State};
 
 use super::{AppDb, lock, now, read};
 use crate::alerts::keywords::Matcher;
-use crate::db::{Article, ArticleFilter, ArticleQuery, ArticleScope, Database, UnreadCounts};
+use crate::db::{
+    Article, ArticleFilter, ArticleQuery, ArticleScope, Database, Triage, UnreadCounts,
+};
 
 /// Taille maximale d'une page d'articles.
 pub const MAX_PAGE_SIZE: u32 = 500;
@@ -73,6 +75,7 @@ pub fn list_articles(
     since: Option<i64>,
     exploited_only: bool,
     products_only: bool,
+    pending_only: Option<bool>,
 ) -> Result<Vec<Article>, String> {
     let query = ArticleQuery {
         scope: scope.into(),
@@ -81,6 +84,7 @@ pub fn list_articles(
         since,
         exploited_only,
         products_only,
+        pending_only: pending_only.unwrap_or(false),
         before: before.map(|c| (c.sort_at, c.id)),
         limit: limit.clamp(1, MAX_PAGE_SIZE),
     };
@@ -125,6 +129,16 @@ pub fn validate_search(search: Option<String>) -> Result<Option<String>, String>
     }
 }
 
+/// Note où en est un avis qui touche un produit surveillé (TAY-68).
+#[tauri::command(async)]
+pub fn set_article_triage(
+    db: State<'_, AppDb>,
+    id: i64,
+    triage: Option<Triage>,
+) -> Result<bool, String> {
+    lock(&db)?.set_triage(id, triage).map_err(|e| e.to_string())
+}
+
 /// Garde un article « à lire plus tard », ou le retire.
 #[tauri::command(async)]
 pub fn set_article_kept(db: State<'_, AppDb>, id: i64, kept: bool) -> Result<bool, String> {
@@ -152,6 +166,10 @@ pub fn set_article_read<R: Runtime>(
 
 /// Marque comme lus les articles d'une source, ou de toutes, déjà reçus.
 #[tauri::command(async)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "un argument par filtre envoyé par la fenêtre"
+)]
 pub fn mark_all_read<R: Runtime>(
     app: AppHandle<R>,
     db: State<'_, AppDb>,
@@ -160,6 +178,7 @@ pub fn mark_all_read<R: Runtime>(
     since: Option<i64>,
     exploited_only: bool,
     products_only: bool,
+    pending_only: Option<bool>,
 ) -> Result<u64, String> {
     // Les mêmes articles que ceux affichés : périmètre, recherche et période.
     let search = validate_search(search)?;
@@ -169,6 +188,7 @@ pub fn mark_all_read<R: Runtime>(
         since,
         exploited_only,
         products_only,
+        pending_only: pending_only.unwrap_or(false),
     };
     let n = lock(&db)?
         .mark_all_read(&filter, now())

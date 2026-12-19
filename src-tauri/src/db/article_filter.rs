@@ -27,6 +27,8 @@ pub struct ArticleQuery {
     pub exploited_only: bool,
     /// Seulement les articles qui touchent un produit surveillé.
     pub products_only: bool,
+    /// Seulement ceux-là, et encore à traiter (TAY-68).
+    pub pending_only: bool,
     /// Articles strictement après ce curseur `(sort_at, id)` dans l'ordre de la liste.
     pub before: Option<(i64, i64)>,
     pub limit: u32,
@@ -45,6 +47,8 @@ pub struct ArticleFilter<'a> {
     pub exploited_only: bool,
     /// Seulement les articles qui touchent un produit surveillé.
     pub products_only: bool,
+    /// Seulement ceux-là, et encore à traiter (TAY-68).
+    pub pending_only: bool,
 }
 
 impl ArticleFilter<'_> {
@@ -56,6 +60,7 @@ impl ArticleFilter<'_> {
             since: None,
             exploited_only: false,
             products_only: false,
+            pending_only: false,
         }
     }
 }
@@ -96,8 +101,11 @@ impl FilterSql {
                         WHERE cve IN (SELECT cve FROM exploited_cves))",
             );
         }
-        if filter.products_only {
+        if filter.products_only || filter.pending_only {
             sql.conditions.push(MATCHES_PRODUCT);
+        }
+        if filter.pending_only {
+            sql.conditions.push("triage IS NULL");
         }
         if let Some(search) = filter.search.filter(|s| !s.trim().is_empty()) {
             let fts = fts_query(search)?;

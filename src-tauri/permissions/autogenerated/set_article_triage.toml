@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-article-triage"
+description = "Enables the set_article_triage command without any pre-configured scope."
+commands.allow = ["set_article_triage"]
+
+[[permission]]
+identifier = "deny-set-article-triage"
+description = "Denies the set_article_triage command without any pre-configured scope."
+commands.deny = ["set_article_triage"]

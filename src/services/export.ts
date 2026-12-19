@@ -26,6 +26,7 @@ export function exportArticles(filter: ArticleFilter): Promise<ExportReport | nu
       since: filter.since ?? null,
       exploitedOnly: filter.exploitedOnly ?? false,
       productsOnly: filter.productsOnly ?? false,
+      pendingOnly: filter.pendingOnly ?? false,
     },
     utcOffset: utcOffset(),
   });

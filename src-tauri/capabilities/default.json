@@ -47,6 +47,7 @@
     "allow-load-article-image",
     "allow-open-article-link",
     "allow-set-article-kept",
+    "allow-set-article-triage",
     "allow-cve-sheet",
     "allow-saved-searches",
     "allow-save-search",

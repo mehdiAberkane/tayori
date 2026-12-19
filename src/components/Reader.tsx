@@ -18,6 +18,14 @@ import { formatRelative } from "../utils/format";
 import { ArticleSummary } from "./ArticleSummary";
 import { FullArticle } from "./FullArticle";
 import { VulnBadges } from "./VulnBadges";
+import { TRIAGE_LABELS, type Triage } from "../services/articles";
+
+/** Les trois états d'un avis, dans l'ordre des boutons. */
+const TRIAGES: [Triage | null, string][] = [
+  [null, "À traiter"],
+  ["fixed", TRIAGE_LABELS.fixed],
+  ["not_affected", TRIAGE_LABELS.not_affected],
+];
 
 /**
  * Balises que la fenêtre accepte de construire : la même liste blanche que
@@ -220,6 +228,8 @@ interface Props {
   onFullArticle?: (view: ArticleView) => void;
   /** Ouvre la fiche d'une CVE citée (TAY-67). */
   onOpenCve?: (cve: string) => void;
+  /** Note où en est un avis qui touche un produit surveillé (TAY-68). */
+  onTriage?: (triage: Triage | null) => void;
 }
 
 /** Panneau de lecture : titre, source, date, contenu nettoyé. */
@@ -230,6 +240,7 @@ export function Reader({
   onToggleKept,
   onFullArticle,
   onOpenCve,
+  onTriage,
 }: Props) {
   const { article } = view;
   const [error, setError] = useState<string | null>(null);
@@ -291,6 +302,26 @@ export function Reader({
           !!article.products?.length) && (
           <p className="flex flex-wrap gap-2 py-1">
             <VulnBadges article={article} detailed />
+          </p>
+        )}
+        {onTriage && !!article.products?.length && (
+          <p
+            className="flex flex-wrap items-baseline gap-1.5 py-1 text-xs"
+            role="group"
+            aria-label="Suivi de l'avis"
+          >
+            <span className="text-muted">Suivi :</span>
+            {TRIAGES.map(([value, label]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={(article.triage ?? null) === value}
+                onClick={() => onTriage(value)}
+                className="rounded px-1.5 py-0.5 hover:bg-hover aria-pressed:bg-accent aria-pressed:text-on-accent"
+              >
+                {label}
+              </button>
+            ))}
           </p>
         )}
         {onOpenCve && view.cves && view.cves.length > 0 && (

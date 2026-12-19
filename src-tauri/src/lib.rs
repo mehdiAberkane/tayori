@@ -92,6 +92,7 @@ macro_rules! app_handler {
             commands::reader::load_article_image,
             commands::reader::open_article_link,
             commands::articles::set_article_kept,
+            commands::articles::set_article_triage,
             commands::cves::cve_sheet,
             commands::searches::saved_searches,
             commands::searches::save_search,

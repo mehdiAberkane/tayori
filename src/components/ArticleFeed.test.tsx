@@ -48,7 +48,7 @@ function routes(articles: Article[]) {
       return { article: { ...a, isRead: true }, content: [], loadImages: true, summarizer: null };
     }
     if (cmd === "mark_all_read") return articles.length;
-    if (cmd === "set_article_kept") return true;
+    if (cmd === "set_article_kept" || cmd === "set_article_triage") return true;
     throw new Error(`commande inattendue : ${cmd}`);
   });
 }
@@ -109,6 +109,7 @@ describe("ArticleFeed", () => {
       since: null,
       exploitedOnly: false,
       productsOnly: false,
+      pendingOnly: false,
     });
   });
 
@@ -199,6 +200,7 @@ describe("ArticleFeed", () => {
       since: null,
       exploitedOnly: false,
       productsOnly: false,
+      pendingOnly: false,
     });
     expect(screen.queryAllByLabelText("non lu")).toHaveLength(0);
   });
@@ -322,6 +324,31 @@ describe("ArticleFeed", () => {
       expect(invokeMock).toHaveBeenCalledWith(
         "list_articles",
         expect.objectContaining({ productsOnly: true, exploitedOnly: false }),
+      );
+    });
+
+    it("parmi mes produits, garde ce qui reste à traiter et note le suivi", async () => {
+      routes([{ ...art(5), products: ["OpenSSL"] }]);
+      setup({ sources: [kev] });
+      expect(screen.queryByLabelText("À traiter seulement")).toBeNull();
+      fireEvent.click(screen.getByLabelText("Mes produits seulement"));
+      fireEvent.click(await screen.findByLabelText("À traiter seulement"));
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith(
+          "list_articles",
+          expect.objectContaining({ productsOnly: true, pendingOnly: true }),
+        ),
+      );
+      fireEvent.click(await screen.findByText("Article 5"));
+      const group = await screen.findByRole("group", { name: "Suivi de l'avis" });
+      fireEvent.click(within(group).getByRole("button", { name: "Corrigé" }));
+      await waitFor(() =>
+        expect(invokeMock).toHaveBeenCalledWith("set_article_triage", { id: 5, triage: "fixed" }),
+      );
+      await waitFor(() =>
+        expect(
+          within(group).getByRole("button", { name: "Corrigé" }).getAttribute("aria-pressed"),
+        ).toBe("true"),
       );
     });
 
@@ -626,6 +653,7 @@ describe("ArticleFeed", () => {
         since: null,
         exploitedOnly: false,
         productsOnly: false,
+        pendingOnly: false,
       },
       utcOffset: -new Date().getTimezoneOffset(),
     });

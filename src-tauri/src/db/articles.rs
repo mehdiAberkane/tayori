@@ -62,6 +62,8 @@ pub struct Article {
     pub watched: Vec<String>,
     /// Mot-clé masqué trouvé : l'article est replié (rempli par la commande).
     pub muted_by: Option<String>,
+    /// Suivi de l'avis s'il touche un produit surveillé ; `None` : à traiter.
+    pub triage: Option<super::Triage>,
 }
 
 /// Nombre de non lus d'une source.
@@ -148,7 +150,7 @@ pub(super) const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summa
      EXISTS (SELECT 1 FROM article_cves c JOIN exploited_cves e ON e.cve = c.cve
              WHERE c.article_id = articles.id),
      group_id, max(1, (SELECT COUNT(*) FROM articles g WHERE g.group_id = articles.group_id)),
-     url_key";
+     url_key, triage";
 
 pub(super) fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
     Ok(Article {
@@ -176,6 +178,9 @@ pub(super) fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
         products: Vec::new(),
         watched: Vec::new(),
         muted_by: None,
+        triage: row
+            .get::<_, Option<String>>(19)?
+            .and_then(|s| super::Triage::parse(&s)),
     })
 }
 
@@ -188,6 +193,7 @@ pub(super) fn page_sql(query: &ArticleQuery) -> Option<(String, FilterSql)> {
         since: query.since,
         exploited_only: query.exploited_only,
         products_only: query.products_only,
+        pending_only: query.pending_only,
     };
     let mut sql = FilterSql::new(&filter)?;
     if query.unread_only {

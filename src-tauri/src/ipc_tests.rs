@@ -1032,3 +1032,40 @@ fn la_fiche_d_une_cve_reunit_ses_articles_scores_et_produits() {
         w.err("cve_sheet", json!({ "cve": bad }));
     }
 }
+
+#[test]
+fn le_suivi_d_un_avis_passe_par_la_fenetre() {
+    let w = Window::open();
+    w.seed();
+    assert_eq!(
+        w.ok("set_article_triage", json!({ "id": 1, "triage": "fixed" })),
+        true
+    );
+    assert_eq!(
+        w.ok("read_article", json!({ "id": 1 }))["article"]["triage"],
+        "fixed"
+    );
+    assert_eq!(
+        w.ok(
+            "set_article_triage",
+            json!({ "id": 1, "triage": "not_affected" })
+        ),
+        true
+    );
+    assert_eq!(
+        w.ok("set_article_triage", json!({ "id": 1, "triage": null })),
+        true
+    );
+    assert_eq!(
+        w.ok("read_article", json!({ "id": 1 }))["article"]["triage"],
+        Value::Null
+    );
+    w.err("set_article_triage", json!({ "id": 1, "triage": "ignore" }));
+    let list = w.ok(
+        "list_articles",
+        json!({ "scope": { "kind": "all" }, "unreadOnly": false, "before": null, "limit": 10,
+                "search": null, "since": null, "exploitedOnly": false, "productsOnly": false,
+                "pendingOnly": true }),
+    );
+    assert_eq!(list, json!([]), "aucun produit surveillé : rien à traiter");
+}

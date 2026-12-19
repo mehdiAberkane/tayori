@@ -37,6 +37,8 @@ export interface Article {
   watched?: string[];
   /** Mot-clé masqué trouvé : l'article est replié. */
   mutedBy?: string | null;
+  /** Suivi d'un avis qui touche un produit surveillé ; `null` : à traiter. */
+  triage?: Triage | null;
 }
 
 export interface UnreadCounts {
@@ -64,6 +66,21 @@ export interface ArticleFilter {
   exploitedOnly?: boolean;
   /** Seulement les articles qui touchent un produit surveillé. */
   productsOnly?: boolean;
+  /** Seulement ceux-là, et encore à traiter. */
+  pendingOnly?: boolean;
+}
+
+/** Où en est un avis qui touche un produit surveillé (TAY-68). */
+export type Triage = "fixed" | "not_affected";
+
+export const TRIAGE_LABELS: Record<Triage, string> = {
+  fixed: "Corrigé",
+  not_affected: "Non concerné",
+};
+
+/** Note où en est un avis ; `null` : de nouveau à traiter. */
+export function setArticleTriage(id: number, triage: Triage | null): Promise<boolean> {
+  return invoke<boolean>("set_article_triage", { id, triage });
 }
 
 export const PAGE_SIZE = 200;
@@ -83,6 +100,7 @@ export function listArticles(
     since: filter.since ?? null,
     exploitedOnly: filter.exploitedOnly ?? false,
     productsOnly: filter.productsOnly ?? false,
+    pendingOnly: filter.pendingOnly ?? false,
   });
 }
 
@@ -116,6 +134,7 @@ export function markAllRead(filter: ArticleFilter): Promise<number> {
     since: filter.since ?? null,
     exploitedOnly: filter.exploitedOnly ?? false,
     productsOnly: filter.productsOnly ?? false,
+    pendingOnly: filter.pendingOnly ?? false,
   });
 }
 
