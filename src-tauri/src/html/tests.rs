@@ -2,9 +2,37 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-/// Marge large : les tests tournent sans optimisation, sur des machines lentes.
-/// Un coût quadratique dépasserait cette limite de très loin.
-const SOON: Duration = Duration::from_secs(8);
+// Les pages hostiles se mesurent par la croissance du temps, pas par une
+// durée fixe que la machine, chargée ou non, ne garantit pas (TAY-71) : dix
+// fois plus d'octets doivent prendre au plus `MAX_GROWTH` fois plus de temps.
+// Un coût linéaire donne environ 10, un coût quadratique environ 100.
+const MAX_GROWTH: f64 = 30.0;
+/// En dessous, une durée ne se mesure pas bien : elle compte pour cette valeur.
+const FLOOR: Duration = Duration::from_millis(2);
+/// Passages de chaque mesure : seul le plus rapide compte, un passage ralenti
+/// par le reste de la machine n'a pas d'effet.
+const RUNS: usize = 3;
+
+fn fastest(read: impl Fn()) -> Duration {
+    (0..RUNS)
+        .map(|_| {
+            let start = Instant::now();
+            read();
+            start.elapsed()
+        })
+        .min()
+        .unwrap()
+        .max(FLOOR)
+}
+
+/// Rapport des durées de lecture d'une page de `size` octets et d'une page dix
+/// fois plus petite.
+fn growth(size: usize, make: impl Fn(usize) -> String, read: impl Fn(&str)) -> f64 {
+    let (small, big) = (make(size / 10), make(size));
+    let small = fastest(|| read(&small));
+    let big = fastest(|| read(&big));
+    big.as_secs_f64() / small.as_secs_f64()
+}
 
 fn text(raw: &str) -> String {
     visible_text(raw, 1000)
@@ -101,8 +129,13 @@ fn la_longueur_est_bornee() {
 }
 
 #[test]
-fn dix_megaoctets_hostiles_sont_lus_vite() {
-    let size = crate::feeds::MAX_FEED_BYTES;
+fn le_temps_de_lecture_d_une_page_hostile_croit_comme_sa_taille() {
+    // Le quart d'un flux maximal : assez pour voir la croissance, et le test
+    // reste court sans optimisation.
+    let size = crate::feeds::MAX_FEED_BYTES / 4;
+    let read = |raw: &str| {
+        visible_text(raw, 500);
+    };
     for unit in [
         "<div>",
         "<b>",
@@ -117,18 +150,38 @@ fn dix_megaoctets_hostiles_sont_lus_vite() {
         "<ul><li>",
         " ",
     ] {
-        let raw = format!("<p>{}", unit.repeat(size / unit.len()));
-        let start = Instant::now();
-        visible_text(&raw, 500);
-        assert!(start.elapsed() < SOON, "{unit} : {:?}", start.elapsed());
+        let page = |n: usize| format!("<p>{}", unit.repeat(n / unit.len()));
+        let growth = growth(size, page, read);
+        assert!(growth < MAX_GROWTH, "{unit} : ×{growth:.1}");
     }
-    let mut attrs = String::from("<a");
-    for i in 0..size / 12 {
-        attrs.push_str(&format!(" a{i}=''"));
-    }
-    let start = Instant::now();
-    visible_text(&attrs, 500);
-    assert!(start.elapsed() < SOON, "attributs : {:?}", start.elapsed());
+    let attrs = |n: usize| {
+        let mut attrs = String::from("<a");
+        for i in 0..n / 12 {
+            attrs.push_str(&format!(" a{i}=''"));
+        }
+        attrs
+    };
+    let growth = growth(size, attrs, read);
+    assert!(growth < MAX_GROWTH, "attributs : ×{growth:.1}");
+}
+
+/// La mesure voit bien un coût quadratique : sinon le test précédent ne
+/// prouverait rien.
+#[test]
+fn la_mesure_de_croissance_voit_un_cout_quadratique() {
+    let quadratic = |raw: &str| {
+        let bytes = raw.as_bytes();
+        let mut sum = 0u64;
+        for i in 0..bytes.len() {
+            for b in &bytes[i..] {
+                sum = sum.wrapping_add(u64::from(*b));
+            }
+        }
+        std::hint::black_box(sum);
+    };
+    let page = |n: usize| "<div>".repeat(n / 5);
+    let growth = growth(10_000, page, quadratic);
+    assert!(growth > MAX_GROWTH, "×{growth:.1}");
 }
 
 // --- Arbre --------------------------------------------------------------------
@@ -156,12 +209,14 @@ fn un_arbre_trop_profond_est_coupe() {
         "<p>début</p>{}",
         "<div>".repeat(crate::feeds::MAX_PAGE_BYTES / 5)
     );
-    let start = Instant::now();
+    // La lecture s'arrête au premier morceau trop profond : le reste de la page
+    // n'est pas lu, c'est ce qui borne la durée.
     for doc in [parse_document(&raw), parse_fragment(&raw)] {
         assert!(depth(&doc) <= MAX_TREE_DEPTH + CHUNK_BYTES / 3);
         assert!(doc.root_element().text().any(|t| t == "début"));
+        let divs = doc.tree.nodes().filter(|n| n.value().is_element()).count();
+        assert!(divs < MAX_TREE_DEPTH + CHUNK_BYTES, "{divs} éléments lus");
     }
-    assert!(start.elapsed() < SOON, "{:?}", start.elapsed());
 }
 
 #[test]
@@ -170,10 +225,18 @@ fn une_analyse_trop_longue_est_coupee() {
     for i in 0..300_000 {
         raw.push_str(&format!(" a{i}=''"));
     }
-    let start = Instant::now();
-    let doc = parse_document(&raw);
-    assert!(start.elapsed() < SOON, "{:?}", start.elapsed());
+    // Avec une durée accordée courte, la balise n'est lue qu'en partie : sans
+    // limite, ses attributs occuperaient l'analyseur pendant des heures.
+    let sink = HtmlTreeSink::new(Html::new_document());
+    let doc = feed(
+        driver::parse_document(sink, Default::default()),
+        &raw,
+        Duration::from_millis(100),
+    );
     assert!(doc.root_element().text().any(|t| t == "début"));
+    let a = doc.select(&scraper::Selector::parse("a").unwrap()).next();
+    let read = a.map_or(0, |a| a.value().attrs().count());
+    assert!(read < 300_000, "{read} attributs lus");
 
     // Sans temps accordé, seul le premier morceau est lu.
     let sink = HtmlTreeSink::new(Html::new_document());
