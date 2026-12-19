@@ -16,6 +16,11 @@ import { ArticleList } from "./ArticleList";
 import { Reader } from "./Reader";
 import { isVulnSource } from "../services/vulns";
 import { readArticle, type ArticleView } from "../services/reader";
+import {
+  MAX_SAVED_NAME_CHARS,
+  saveSearch,
+  type SearchPreset,
+} from "../services/searches";
 
 /** Délai d'anti-rebond de la recherche. */
 export const SEARCH_DEBOUNCE_MS = 250;
@@ -36,6 +41,10 @@ interface Props {
   compact?: boolean;
   /** Appelé quand des articles changent d'état lu / non lu. */
   onReadChanged: () => void;
+  /** Recherche enregistrée à remettre dans le fil (TAY-66). */
+  preset?: SearchPreset | null;
+  /** Une recherche vient d'être enregistrée. */
+  onSearchSaved?: () => void;
 }
 
 /** Le fil de lecture : charge les articles page par page et gère lu / non lu. */
@@ -47,6 +56,8 @@ export function ArticleFeed({
   arrivalsKey = 0,
   compact = false,
   onReadChanged,
+  preset = null,
+  onSearchSaved,
 }: Props) {
   const [unreadOnly, setUnreadOnly] = useState(false);
   /** Saisie de recherche, et sa valeur après l'anti-rebond. */
@@ -106,6 +117,46 @@ export function ArticleFeed({
     }),
     [scopeKey, unreadOnly, search, periodDays, exploitedOnly, productsOnly],
   );
+
+  /** Nom en cours de saisie pour enregistrer la recherche ; `null` : fermé. */
+  const [naming, setNaming] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  // Une recherche enregistrée ouverte remplace la recherche et les filtres.
+  const presetNonce = preset?.nonce;
+  useEffect(() => {
+    if (!preset) return;
+    setSearchInput(preset.search);
+    setSearch(preset.search);
+    setExploitedOnly(preset.exploitedOnly);
+    setProductsOnly(preset.productsOnly);
+    setPeriodDays(0);
+    setNaming(null);
+    setSaved(null);
+    // Seul un nouveau `nonce` réapplique la recherche.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presetNonce]);
+
+  const searching = search.trim() !== "" || exploitedOnly || productsOnly;
+
+  async function saveCurrent(event: React.FormEvent) {
+    event.preventDefault();
+    if (naming === null) return;
+    try {
+      const s = await saveSearch(
+        naming,
+        filter.scope,
+        search,
+        exploitedOnly,
+        productsOnly,
+      );
+      setNaming(null);
+      setSaved(`Recherche « ${s.name} » enregistrée.`);
+      onSearchSaved?.();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   // Anti-rebond : la recherche part quand la frappe s'arrête.
   useEffect(() => {
@@ -411,7 +462,56 @@ export function ArticleFeed({
           >
             Exporter
           </button>
+          {searching && naming === null && (
+            <button
+              type="button"
+              onClick={() => {
+                setSaved(null);
+                setNaming(search.trim());
+              }}
+              className="shrink-0 rounded px-2 py-1 text-xs text-link hover:bg-hover"
+            >
+              Enregistrer la recherche
+            </button>
+          )}
         </div>
+        {naming !== null && (
+          <form
+            onSubmit={saveCurrent}
+            className="flex items-center gap-2 border-b border-line px-4 py-2 text-xs"
+          >
+            <input
+              autoFocus
+              aria-label="Nom de la recherche"
+              value={naming}
+              maxLength={MAX_SAVED_NAME_CHARS}
+              onChange={(e) => setNaming(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setNaming(null);
+              }}
+              className="min-w-40 flex-1 rounded border border-field bg-panel px-2 py-1 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={naming.trim() === ""}
+              className="rounded bg-accent px-2 py-1 text-page disabled:opacity-50"
+            >
+              Enregistrer
+            </button>
+            <button
+              type="button"
+              onClick={() => setNaming(null)}
+              className="rounded px-2 py-1 text-muted"
+            >
+              Annuler
+            </button>
+          </form>
+        )}
+        {saved && (
+          <p role="status" className="border-b border-line px-4 py-1.5 text-xs text-ok">
+            {saved}
+          </p>
+        )}
         {arrivals > 0 && (
           <button
             type="button"

@@ -861,3 +861,69 @@ fn aucune_commande_ne_touche_la_base_depuis_le_fil_de_la_fenetre() {
     assert!(seen > 80, "{seen} commandes trouvées");
     assert!(sync_with_db.is_empty(), "{sync_with_db:#?}");
 }
+
+#[test]
+fn une_recherche_enregistree_garde_ses_filtres_et_compte_ses_non_lus() {
+    let w = Window::open();
+    let source = w.seed();
+    let save = |name: &str, search: &str, scope: Value| {
+        json!({ "name": name, "search": search, "scope": scope,
+                "exploitedOnly": false, "productsOnly": false })
+    };
+    let saved = w.ok(
+        "save_search",
+        save("  Rust ", "rust", json!({ "kind": "source", "id": source })),
+    );
+    assert_eq!(saved["name"], "Rust", "nom sans espaces autour");
+    assert_eq!(saved["scope"], json!({ "kind": "source", "id": source }));
+    assert_eq!(saved["unread"], 1);
+    w.ok(
+        "save_search",
+        save("Tout", "tauri", json!({ "kind": "all" })),
+    );
+
+    // Refus : sans nom, sans rien à chercher, nom ou recherche trop longs.
+    w.err("save_search", save(" ", "rust", json!({ "kind": "all" })));
+    w.err("save_search", save("Vide", "  ", json!({ "kind": "all" })));
+    w.err(
+        "save_search",
+        save(&"n".repeat(81), "rust", json!({ "kind": "all" })),
+    );
+    w.err(
+        "save_search",
+        save("Longue", &"x".repeat(201), json!({ "kind": "all" })),
+    );
+
+    w.ok("set_article_read", json!({ "id": 1, "read": true }));
+    let list = w.ok("saved_searches", json!({}));
+    let unread: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["unread"])
+        .collect();
+    assert_eq!(unread, [&json!(0), &json!(1)]);
+
+    assert_eq!(
+        w.ok("delete_saved_search", json!({ "id": saved["id"] })),
+        true
+    );
+    assert_eq!(
+        w.ok("delete_saved_search", json!({ "id": saved["id"] })),
+        false
+    );
+    // Supprimer la source emporte les recherches qui la parcourent.
+    w.ok(
+        "save_search",
+        save("Rust", "rust", json!({ "kind": "source", "id": source })),
+    );
+    w.ok("delete_source", json!({ "id": source }));
+    let names: Vec<_> = w
+        .ok("saved_searches", json!({}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("Tout")]);
+}

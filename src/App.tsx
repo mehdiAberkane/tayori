@@ -7,6 +7,13 @@ import { HealthView } from "./components/HealthView";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar, type SidebarPage } from "./components/Sidebar";
 import { UpdatePanel } from "./components/UpdatePanel";
+import { SavedSearches } from "./components/SavedSearches";
+import {
+  deleteSavedSearch,
+  savedSearches,
+  type SavedSearch,
+  type SearchPreset,
+} from "./services/searches";
 import { useAppearance } from "./services/appearance";
 import { onRefreshEvent, setOnline } from "./services/settings";
 import { formatRelative } from "./utils/format";
@@ -51,6 +58,10 @@ export default function App() {
   /** Change quand un passage en arrière-plan a apporté des articles. */
   const [arrivalsKey, setArrivalsKey] = useState(0);
 
+  /** Recherches enregistrées, et celle à remettre dans le fil (TAY-66). */
+  const [searches, setSearches] = useState<SavedSearch[]>([]);
+  const [preset, setPreset] = useState<SearchPreset | null>(null);
+
   const countsAsked = useRef(0);
   const loadCounts = useCallback(() => {
     // Les réponses peuvent arriver dans le désordre : seule la dernière compte.
@@ -62,7 +73,30 @@ export default function App() {
       .catch(() => {
         // Les compteurs sont un confort : la liste reste utilisable sans eux.
       });
+    // Leurs non-lus changent avec les autres compteurs.
+    savedSearches()
+      .then((list) => {
+        if (asked === countsAsked.current) setSearches(list);
+      })
+      .catch(() => {});
   }, []);
+
+  function openSearch(s: SavedSearch) {
+    setSelected(s.scope);
+    setView("feed");
+    setPreset({
+      search: s.search,
+      exploitedOnly: s.exploitedOnly,
+      productsOnly: s.productsOnly,
+      nonce: Date.now(),
+    });
+  }
+
+  function forgetSearch(s: SavedSearch) {
+    deleteSavedSearch(s.id)
+      .then(loadCounts)
+      .catch((err) => setError(errorMessage(err)));
+  }
 
   const refresh = useCallback(() => {
     listSources()
@@ -267,6 +301,13 @@ export default function App() {
               }}
             />
           )}
+          {!error && (
+            <SavedSearches
+              searches={searches}
+              onOpen={openSearch}
+              onDelete={forgetSearch}
+            />
+          )}
         </nav>
         <div className="border-t border-line p-2">
           <UpdatePanel auto />
@@ -348,6 +389,8 @@ export default function App() {
             arrivalsKey={arrivalsKey}
             compact={appearance.appearance.compact}
             onReadChanged={loadCounts}
+            preset={preset}
+            onSearchSaved={loadCounts}
           />
         )}
       </main>

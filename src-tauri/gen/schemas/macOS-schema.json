@@ -459,6 +459,12 @@
           "markdownDescription": "Enables the delete_rule command without any pre-configured scope."
         },
         {
+          "description": "Enables the delete_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-saved-search",
+          "markdownDescription": "Enables the delete_saved_search command without any pre-configured scope."
+        },
+        {
           "description": "Enables the delete_source command without any pre-configured scope.",
           "type": "string",
           "const": "allow-delete-source",
@@ -703,6 +709,18 @@
           "type": "string",
           "const": "allow-rename-source",
           "markdownDescription": "Enables the rename_source command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-search",
+          "markdownDescription": "Enables the save_search command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the saved_searches command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-saved-searches",
+          "markdownDescription": "Enables the saved_searches command without any pre-configured scope."
         },
         {
           "description": "Enables the set_agenda_enabled command without any pre-configured scope.",
@@ -963,6 +981,12 @@
           "markdownDescription": "Denies the delete_rule command without any pre-configured scope."
         },
         {
+          "description": "Denies the delete_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-saved-search",
+          "markdownDescription": "Denies the delete_saved_search command without any pre-configured scope."
+        },
+        {
           "description": "Denies the delete_source command without any pre-configured scope.",
           "type": "string",
           "const": "deny-delete-source",
@@ -1207,6 +1231,18 @@
           "type": "string",
           "const": "deny-rename-source",
           "markdownDescription": "Denies the rename_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-search",
+          "markdownDescription": "Denies the save_search command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the saved_searches command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-saved-searches",
+          "markdownDescription": "Denies the saved_searches command without any pre-configured scope."
         },
         {
           "description": "Denies the set_agenda_enabled command without any pre-configured scope.",

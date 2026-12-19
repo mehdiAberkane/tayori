@@ -336,6 +336,26 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE articles ADD COLUMN read_at INTEGER;
     INSERT INTO settings (key, value) VALUES ('read_stats_since', CAST(unixepoch() AS TEXT));
     "#,
+    // Version 27 : recherches enregistrées, au plus 50, effacées avec la source
+    // ou la catégorie qu'elles parcourent (TAY-66). Hors de la sauvegarde.
+    r#"
+    CREATE TABLE saved_searches (
+        id             INTEGER PRIMARY KEY,
+        name           TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+        search         TEXT    NOT NULL CHECK (length(search) <= 200),
+        scope_kind     TEXT    NOT NULL CHECK (scope_kind IN ('all', 'source', 'category', 'kept')),
+        scope_id       INTEGER,
+        exploited_only INTEGER NOT NULL CHECK (exploited_only IN (0, 1)),
+        products_only  INTEGER NOT NULL CHECK (products_only IN (0, 1)),
+        created_at     INTEGER NOT NULL
+    );
+    CREATE TRIGGER saved_searches_source AFTER DELETE ON sources BEGIN
+        DELETE FROM saved_searches WHERE scope_kind = 'source' AND scope_id = old.id;
+    END;
+    CREATE TRIGGER saved_searches_category AFTER DELETE ON categories BEGIN
+        DELETE FROM saved_searches WHERE scope_kind = 'category' AND scope_id = old.id;
+    END;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

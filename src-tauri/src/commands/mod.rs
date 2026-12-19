@@ -13,6 +13,7 @@ pub mod products;
 pub mod reader;
 pub mod refresh;
 pub mod rules;
+pub mod searches;
 pub mod settings;
 pub mod sources;
 pub mod transfer;

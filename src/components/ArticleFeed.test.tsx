@@ -174,6 +174,53 @@ describe("ArticleFeed", () => {
     expect(screen.queryAllByLabelText("non lu")).toHaveLength(0);
   });
 
+  it("enregistre la recherche affichée sous un nom", async () => {
+    routes([art(1)]);
+    const others = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd, args) =>
+      cmd === "save_search"
+        ? { id: 1, unread: 0, ...(args as object), name: "Failles" }
+        : others(cmd, args),
+    );
+    const onSearchSaved = vi.fn();
+    setup({ scope: { kind: "source", id: 1 }, onSearchSaved });
+    await screen.findByText("Article 1");
+    expect(screen.queryByRole("button", { name: "Enregistrer la recherche" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Rechercher dans les articles"), {
+      target: { value: "CVE" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Enregistrer la recherche" }));
+    const name = screen.getByLabelText("Nom de la recherche") as HTMLInputElement;
+    expect(name.value).toBe("CVE");
+    fireEvent.change(name, { target: { value: "Failles" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await screen.findByText("Recherche « Failles » enregistrée.");
+    expect(invokeMock).toHaveBeenCalledWith("save_search", {
+      name: "Failles",
+      scope: { kind: "source", id: 1 },
+      search: "CVE",
+      exploitedOnly: false,
+      productsOnly: false,
+    });
+    expect(onSearchSaved).toHaveBeenCalled();
+  });
+
+  it("une recherche enregistrée ouverte remplace la recherche", async () => {
+    routes([art(1)]);
+    setup({
+      preset: { search: "rust", exploitedOnly: false, productsOnly: false, nonce: 1 },
+    });
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "list_articles",
+        expect.objectContaining({ search: "rust" }),
+      ),
+    );
+    expect((screen.getByLabelText("Rechercher dans les articles") as HTMLInputElement).value).toBe(
+      "rust",
+    );
+  });
+
   it("avec une recherche et une période, seuls les résultats sont marqués", async () => {
     routes([art(1), art(2)]);
     setup();
