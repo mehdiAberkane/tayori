@@ -15,6 +15,7 @@ pub async fn refresh_all_sources<R: Runtime>(
 ) -> Result<RefreshReport, String> {
     let fetcher = net.0.clone();
     let _pass = scheduler.0.lock_pass().await;
+    refresh::allow_manual_refresh(&db.0, None);
     let report = refresh::refresh_all(&fetcher, &db.0, now()).await;
     crate::tray::update_unread(&app);
     report
@@ -32,6 +33,7 @@ pub async fn refresh_source<R: Runtime>(
     let fetcher = net.0.clone();
     let _pass = scheduler.0.lock_pass().await;
     refresh::refresh_exploited(&fetcher, &db.0, now()).await;
+    refresh::allow_manual_refresh(&db.0, Some(id));
     let report = refresh::refresh_source(&fetcher, &db.0, id, now()).await;
     crate::tray::update_unread(&app);
     Ok(report)
