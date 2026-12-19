@@ -116,9 +116,14 @@ impl FilterSql {
 /// Nombre maximal de mots pris en compte dans une recherche.
 const MAX_SEARCH_TERMS: usize = 16;
 
+/// Longueur sous laquelle un mot est cherché entier et non comme début de mot :
+/// « a* » rapporterait presque toute la base (TAY-56).
+const MIN_PREFIX_CHARS: usize = 3;
+
 /// Transforme une saisie libre en requête FTS5 sûre : seuls les mots (lettres
 /// et chiffres) sont gardés, chacun entre guillemets et cherché comme début de
-/// mot ; tous doivent être présents. Les caractères de syntaxe FTS saisis
+/// mot s'il a au moins `MIN_PREFIX_CHARS` caractères, entier sinon ; tous
+/// doivent être présents. Les caractères de syntaxe FTS saisis
 /// (`"`, `*`, `:`, `^`, `(`, `-`, NEAR, AND, OR…) ne sont donc jamais
 /// interprétés. `None` s'il ne reste aucun mot.
 pub fn fts_query(input: &str) -> Option<String> {
@@ -126,7 +131,13 @@ pub fn fts_query(input: &str) -> Option<String> {
         .split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
         .take(MAX_SEARCH_TERMS)
-        .map(|t| format!("\"{t}\"*"))
+        .map(|t| {
+            if t.chars().count() < MIN_PREFIX_CHARS {
+                format!("\"{t}\"")
+            } else {
+                format!("\"{t}\"*")
+            }
+        })
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))
 }
