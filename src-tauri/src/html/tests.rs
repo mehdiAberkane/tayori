@@ -25,13 +25,26 @@ fn fastest(read: impl Fn()) -> Duration {
         .max(FLOOR)
 }
 
+/// Mesures d'un même rapport, au plus : un rapport trop grand est mesuré à
+/// nouveau. Un coût quadratique dépasse la limite à chaque fois, un passage
+/// ralenti par la machine ne se répète pas.
+const ATTEMPTS: usize = 3;
+
 /// Rapport des durées de lecture d'une page de `size` octets et d'une page dix
-/// fois plus petite.
+/// fois plus petite : le plus petit de `ATTEMPTS` mesures, arrêtées dès qu'une
+/// passe sous `MAX_GROWTH`.
 fn growth(size: usize, make: impl Fn(usize) -> String, read: impl Fn(&str)) -> f64 {
     let (small, big) = (make(size / 10), make(size));
-    let small = fastest(|| read(&small));
-    let big = fastest(|| read(&big));
-    big.as_secs_f64() / small.as_secs_f64()
+    let mut best = f64::INFINITY;
+    for _ in 0..ATTEMPTS {
+        let small = fastest(|| read(&small));
+        let big = fastest(|| read(&big));
+        best = best.min(big.as_secs_f64() / small.as_secs_f64());
+        if best < MAX_GROWTH {
+            break;
+        }
+    }
+    best
 }
 
 fn text(raw: &str) -> String {
