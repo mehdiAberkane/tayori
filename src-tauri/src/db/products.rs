@@ -20,10 +20,17 @@ const KEY_NOTIFY: &str = "products_notify";
 const MAX_LABELS: usize = 5;
 
 /// Articles qui touchent un produit surveillé (condition sur `articles`).
-pub(super) const MATCHES_PRODUCT: &str = "(id IN (
-        SELECT p.article_id FROM watched_products w
-        JOIN affected_products p ON p.ecosystem = w.ecosystem AND p.name = w.name
-        WHERE version_affected(p.range, w.version))
+/// Évaluée pour chaque ligne parcourue seulement, par la clé de
+/// `affected_products` : sans quoi toute la jointure des produits surveillés
+/// était refaite à chaque page (TAY-60). Les noms sans préfixe (`id`,
+/// `source_id`, `title`) désignent l'article : `affected_products` n'a pas ces
+/// colonnes, et la condition sert aussi sur l'alias `older`.
+pub(super) const MATCHES_PRODUCT: &str = "(EXISTS (
+        SELECT 1 FROM affected_products p
+        WHERE p.article_id = id
+          AND EXISTS (SELECT 1 FROM watched_products w
+                      WHERE w.ecosystem = p.ecosystem AND w.name = p.name
+                        AND version_affected(p.range, w.version)))
      OR (source_id IN (SELECT id FROM sources WHERE is_vuln = 1)
          AND title_cites(title, (SELECT group_concat(name, char(10)) FROM watched_products
                                  WHERE ecosystem = ''))))";
