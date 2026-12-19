@@ -60,6 +60,8 @@ pub struct ArticleView {
     pub full_text: FullText,
     /// CVE citées par l'article, pour ouvrir leur fiche (TAY-67).
     pub cves: Vec<String>,
+    /// Passages surlignés et notes (TAY-69).
+    pub highlights: Vec<crate::db::Highlight>,
 }
 
 fn base_url(url: Option<&str>) -> Option<Url> {
@@ -114,6 +116,7 @@ impl Stored {
             summarizer: db.ai_settings().map_err(e)?.ready(),
             full_text: db.full_text(id).map_err(e)?,
             cves: db.article_cve_list(id).map_err(e)?,
+            highlights: db.article_highlights(id).map_err(e)?,
         };
         Ok(Self { raw, view })
     }

@@ -6,7 +6,7 @@ use jiff::Timestamp;
 
 use super::{article_link, escape, paragraph, render};
 use crate::alerts::keywords::fold;
-use crate::db::{Article, Category, Source};
+use crate::db::{Article, Category, Highlight, Source};
 use crate::kinds::vulns::Severity;
 use crate::reader::Sanitized;
 
@@ -51,7 +51,7 @@ impl Clock {
     }
 
     /// « 17 décembre 2026 », ou rien si la date n'a pas de sens.
-    fn long(self, at: i64) -> Option<String> {
+    pub(super) fn long(self, at: i64) -> Option<String> {
         let date = self.date(at)?;
         let month = MONTHS.get(usize::try_from(date.month()).ok()?.checked_sub(1)?)?;
         let day = match date.day() {
@@ -158,6 +158,7 @@ pub fn article_markdown(
     article: &Article,
     source: Option<&str>,
     content: &Sanitized,
+    highlights: &[Highlight],
     clock: Clock,
 ) -> String {
     let mut parts = vec![format!("# {}", title_of(article))];
@@ -179,6 +180,7 @@ pub fn article_markdown(
     } else {
         parts.push(body);
     }
+    parts.extend(super::highlights::article_highlights(highlights));
     finish(&parts)
 }
 

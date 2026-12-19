@@ -345,6 +345,12 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the add_highlight command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-highlight",
+          "markdownDescription": "Enables the add_highlight command without any pre-configured scope."
+        },
+        {
           "description": "Enables the add_keyword command without any pre-configured scope.",
           "type": "string",
           "const": "allow-add-keyword",
@@ -441,6 +447,12 @@
           "markdownDescription": "Enables the delete_claude_key command without any pre-configured scope."
         },
         {
+          "description": "Enables the delete_highlight command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-highlight",
+          "markdownDescription": "Enables the delete_highlight command without any pre-configured scope."
+        },
+        {
           "description": "Enables the delete_keyword command without any pre-configured scope.",
           "type": "string",
           "const": "allow-delete-keyword",
@@ -499,6 +511,12 @@
           "type": "string",
           "const": "allow-export-backup",
           "markdownDescription": "Enables the export_backup command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the export_highlights command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-export-highlights",
+          "markdownDescription": "Enables the export_highlights command without any pre-configured scope."
         },
         {
           "description": "Enables the export_opml command without any pre-configured scope.",
@@ -595,6 +613,12 @@
           "type": "string",
           "const": "allow-list-categories",
           "markdownDescription": "Enables the list_categories command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_highlights command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-highlights",
+          "markdownDescription": "Enables the list_highlights command without any pre-configured scope."
         },
         {
           "description": "Enables the list_keywords command without any pre-configured scope.",
@@ -795,6 +819,12 @@
           "markdownDescription": "Enables the set_glass command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_highlight_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-highlight-note",
+          "markdownDescription": "Enables the set_highlight_note command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_online command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-online",
@@ -877,6 +907,12 @@
           "type": "string",
           "const": "allow-update-settings",
           "markdownDescription": "Enables the update_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_highlight command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-highlight",
+          "markdownDescription": "Denies the add_highlight command without any pre-configured scope."
         },
         {
           "description": "Denies the add_keyword command without any pre-configured scope.",
@@ -975,6 +1011,12 @@
           "markdownDescription": "Denies the delete_claude_key command without any pre-configured scope."
         },
         {
+          "description": "Denies the delete_highlight command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-highlight",
+          "markdownDescription": "Denies the delete_highlight command without any pre-configured scope."
+        },
+        {
           "description": "Denies the delete_keyword command without any pre-configured scope.",
           "type": "string",
           "const": "deny-delete-keyword",
@@ -1033,6 +1075,12 @@
           "type": "string",
           "const": "deny-export-backup",
           "markdownDescription": "Denies the export_backup command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the export_highlights command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-export-highlights",
+          "markdownDescription": "Denies the export_highlights command without any pre-configured scope."
         },
         {
           "description": "Denies the export_opml command without any pre-configured scope.",
@@ -1129,6 +1177,12 @@
           "type": "string",
           "const": "deny-list-categories",
           "markdownDescription": "Denies the list_categories command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_highlights command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-highlights",
+          "markdownDescription": "Denies the list_highlights command without any pre-configured scope."
         },
         {
           "description": "Denies the list_keywords command without any pre-configured scope.",
@@ -1327,6 +1381,12 @@
           "type": "string",
           "const": "deny-set-glass",
           "markdownDescription": "Denies the set_glass command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_highlight_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-highlight-note",
+          "markdownDescription": "Denies the set_highlight_note command without any pre-configured scope."
         },
         {
           "description": "Denies the set_online command without any pre-configured scope.",

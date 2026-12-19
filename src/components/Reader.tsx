@@ -18,6 +18,8 @@ import { formatRelative } from "../utils/format";
 import { ArticleSummary } from "./ArticleSummary";
 import { FullArticle } from "./FullArticle";
 import { VulnBadges } from "./VulnBadges";
+import { ReaderHighlights } from "./ReaderHighlights";
+import { splitMarks, type Highlight } from "../services/highlights";
 import { TRIAGE_LABELS, type Triage } from "../services/articles";
 
 /** Les trois états d'un avis, dans l'ordre des boutons. */
@@ -161,12 +163,30 @@ function render(
     loadImages: boolean;
     imagesRequested: boolean;
     onLinkError: (msg: string) => void;
+    /** Passages surlignés, marqués dans le texte. */
+    marks: readonly string[];
   },
 ): ReactNode[] {
   return nodes.map((node, i) => {
     switch (node.type) {
-      case "text":
-        return node.text;
+      case "text": {
+        if (ctx.marks.length === 0) return node.text;
+        const parts = splitMarks(node.text, ctx.marks);
+        if (parts.length === 1 && !parts[0][1]) return node.text;
+        return (
+          <span key={i}>
+            {parts.map(([text, marked], j) =>
+              marked ? (
+                <mark key={j} className="rounded-sm bg-warn/30 text-fg">
+                  {text}
+                </mark>
+              ) : (
+                text
+              ),
+            )}
+          </span>
+        );
+      }
       case "image":
         return (
           <ReaderImage
@@ -248,6 +268,27 @@ export function Reader({
   const [requestedFor, setRequestedFor] = useState<number | null>(null);
   const imagesRequested = requestedFor === article.id;
   const canLoadImages = !view.loadImages && !imagesRequested && hasImages(view.content);
+
+  /** Surlignages modifiés depuis l'ouverture : ils ne valent que pour leur article. */
+  const [edited, setEdited] = useState<{ id: number; list: Highlight[] } | null>(null);
+  const highlights =
+    edited?.id === article.id ? edited.list : (view.highlights ?? []);
+  /** Passage sélectionné à surligner, pour cet article seulement. */
+  const [draft, setDraft] = useState<{ id: number; quote: string } | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+
+  function highlightSelection() {
+    setError(null);
+    const selection = window.getSelection();
+    const quote = selection?.toString().trim() ?? "";
+    const inside =
+      !!selection?.anchorNode && !!content.current?.contains(selection.anchorNode);
+    if (!quote || !inside) {
+      setError("Sélectionnez d'abord un passage du texte.");
+      return;
+    }
+    setDraft({ id: article.id, quote });
+  }
 
   /** Article exporté : la mention disparaît quand on en ouvre un autre. */
   const [exportedId, setExportedId] = useState<number | null>(null);
@@ -367,6 +408,16 @@ export function Reader({
         >
           Exporter
         </button>
+        <button
+          type="button"
+          // Garde la sélection du texte : le clic ne la défait pas.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={highlightSelection}
+          title="Surligne le passage sélectionné dans l'article, avec une note si vous voulez"
+          className="ml-3 text-xs text-link hover:underline"
+        >
+          Surligner
+        </button>
         {canLoadImages && (
           <button
             type="button"
@@ -399,13 +450,14 @@ export function Reader({
           </p>
         )}
       </header>
-      <div className="reader-content flex-1 overflow-y-auto px-6 py-4 text-[15px] leading-relaxed">
+      <div ref={content} className="reader-content flex-1 overflow-y-auto px-6 py-4 text-[15px] leading-relaxed">
         {view.content.length > 0 ? (
           render(view.content, {
             articleId: article.id,
             loadImages: view.loadImages,
             imagesRequested,
             onLinkError: setError,
+            marks: highlights.map((h) => h.quote),
           })
         ) : (
           <p className="text-muted">
@@ -413,6 +465,14 @@ export function Reader({
               "Le flux ne donne pas le contenu de cet article."}
           </p>
         )}
+        <ReaderHighlights
+          key={article.id}
+          articleId={article.id}
+          highlights={highlights}
+          draft={draft?.id === article.id ? draft.quote : null}
+          onDraftClose={() => setDraft(null)}
+          onChange={(list) => setEdited({ id: article.id, list })}
+        />
       </div>
     </article>
   );

@@ -111,7 +111,8 @@ pub(crate) fn single(db: &Database, id: i64, clock: Clock) -> Result<(String, St
         .iter()
         .find(|s| s.id == article.source_id)
         .map(|s| s.title.as_str());
-    let text = markdown::article_markdown(&article, source, &content, clock);
+    let highlights = db.article_highlights(id).map_err(|e| e.to_string())?;
+    let text = markdown::article_markdown(&article, source, &content, &highlights, clock);
     Ok((text, format!("{}.md", markdown::file_stem(&article.title))))
 }
 

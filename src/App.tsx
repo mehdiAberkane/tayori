@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddSource } from "./components/AddSource";
 import { AgendaView } from "./components/AgendaView";
+import { HighlightsView } from "./components/HighlightsView";
 import { ArticleFeed } from "./components/ArticleFeed";
 import { DigestView } from "./components/DigestView";
 import { HealthView } from "./components/HealthView";
@@ -356,6 +357,10 @@ export default function App() {
                   });
               }}
             />
+          </div>
+        ) : view === "highlights" ? (
+          <div className="h-full overflow-y-auto">
+            <HighlightsView sources={sources} />
           </div>
         ) : view === "agenda" ? (
           <div className="h-full overflow-y-auto">

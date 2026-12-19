@@ -1069,3 +1069,61 @@ fn le_suivi_d_un_avis_passe_par_la_fenetre() {
     );
     assert_eq!(list, json!([]), "aucun produit surveillé : rien à traiter");
 }
+
+#[test]
+fn les_surlignages_passent_par_la_fenetre() {
+    let w = Window::open();
+    w.seed();
+    let h = w.ok(
+        "add_highlight",
+        json!({ "articleId": 1, "quote": "  un passage  ", "note": " vu " }),
+    );
+    assert_eq!(
+        (&h["quote"], &h["note"]),
+        (&json!("un passage"), &json!("vu"))
+    );
+    let view = w.ok("read_article", json!({ "id": 1 }));
+    assert_eq!(view["highlights"][0]["quote"], "un passage");
+    assert_eq!(
+        w.ok(
+            "set_highlight_note",
+            json!({ "id": h["id"], "note": "relu" })
+        ),
+        true
+    );
+    let list = w.ok("list_highlights", json!({}));
+    assert_eq!(
+        (&list[0]["note"], &list[0]["articleTitle"]),
+        (&json!("relu"), &json!("Rust"))
+    );
+
+    let text = crate::commands::highlights::export_text(&w.db(), crate::markdown::Clock::new(0, 0))
+        .unwrap();
+    assert!(
+        text.contains("> un passage") && text.contains("Note : relu"),
+        "{text}"
+    );
+
+    w.err(
+        "add_highlight",
+        json!({ "articleId": 1, "quote": "   ", "note": "" }),
+    );
+    w.err(
+        "add_highlight",
+        json!({ "articleId": 1, "quote": "a".repeat(2001), "note": "" }),
+    );
+    w.err(
+        "add_highlight",
+        json!({ "articleId": 999, "quote": "x", "note": "" }),
+    );
+    w.err(
+        "set_highlight_note",
+        json!({ "id": h["id"], "note": "n".repeat(2001) }),
+    );
+    assert_eq!(w.ok("delete_highlight", json!({ "id": h["id"] })), true);
+    assert_eq!(w.ok("list_highlights", json!({})), json!([]));
+    assert!(
+        crate::commands::highlights::export_text(&w.db(), crate::markdown::Clock::new(0, 0))
+            .is_err()
+    );
+}

@@ -10,6 +10,7 @@ pub mod cves;
 pub mod export;
 pub mod full_text;
 pub mod health;
+pub mod highlights;
 pub mod products;
 pub mod reader;
 pub mod refresh;
