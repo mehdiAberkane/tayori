@@ -1778,3 +1778,43 @@ fn le_nettoyage_lit_les_index_et_la_base_a_un_cache_en_memoire() {
     assert_eq!(pragma("cache_size"), -16_000);
     assert_eq!(pragma("temp_store"), 2, "MEMORY");
 }
+
+// --- Filtre « Mes produits » (TAY-60) ---------------------------------------------
+
+/// Le filtre ne refait plus toute la jointure des produits surveillés : sa page
+/// coûte autant avec 10 ou 5 000 produits. Mesuré à 200 000 produits et
+/// 20 000 articles : 46 ms par page avant, 2 ms après.
+#[test]
+fn le_filtre_mes_produits_ne_depend_pas_du_nombre_de_produits_surveilles() {
+    let steps = |watched: i64| {
+        let mut db = Database::open_in_memory().unwrap();
+        let id = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+        remplir(&mut db, id, 500);
+        db.conn
+            .execute(
+                "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?1 - 1)
+                 INSERT INTO watched_products (project_id, ecosystem, name, version, label)
+                 SELECT NULL, 'npm', 'pkg' || i, '1.0.0', 'pkg' || i FROM n",
+                [watched],
+            )
+            .unwrap();
+        // Un article sur dix touche `pkg0`, en version 1.0.0 (touchée) ou non.
+        db.conn
+            .execute_batch(
+                "INSERT INTO affected_products (article_id, ecosystem, name, range)
+                 SELECT id, 'npm', 'pkg0', CASE WHEN id % 20 = 0 THEN '< 2.0.0' ELSE '< 0.5.0' END
+                 FROM articles WHERE id % 10 = 0",
+            )
+            .unwrap();
+        let query = ArticleQuery {
+            products_only: true,
+            limit: 50,
+            ..ArticleQuery::default()
+        };
+        let (rows, steps) = page_steps(&db, &query);
+        assert_eq!(rows, 25, "seuls les articles d'une version touchée");
+        steps
+    };
+    let (few, many) = (steps(10), steps(5_000));
+    assert!(f64::from(many) < f64::from(few) * 1.5, "{few} → {many}");
+}
