@@ -317,6 +317,18 @@ pub(super) const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_articles_unread_group ON articles(group_id)
         WHERE group_id IS NOT NULL AND is_read = 0;
     "#,
+    // Version 25 : le contenu (jusqu'à 512 Ko) dans sa propre table. Placé au
+    // milieu des colonnes, il obligeait SQLite à traverser ses pages de
+    // débordement pour lire la sévérité, le groupe ou les nouveautés (TAY-54).
+    r#"
+    CREATE TABLE article_contents (
+        article_id INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+        content    TEXT    NOT NULL
+    );
+    INSERT INTO article_contents (article_id, content)
+        SELECT id, content FROM articles WHERE content IS NOT NULL;
+    ALTER TABLE articles DROP COLUMN content;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

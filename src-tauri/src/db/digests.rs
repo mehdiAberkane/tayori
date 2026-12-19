@@ -78,9 +78,10 @@ impl Database {
         wanted: impl Fn(&str, Option<&str>) -> bool,
     ) -> DbResult<Vec<DigestArticle>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT s.title, a.title, a.summary, a.content, a.group_id
+            "SELECT s.title, a.title, a.summary, ct.content, a.group_id
              FROM articles a
              JOIN sources s ON s.id = a.source_id
+             LEFT JOIN article_contents ct ON ct.article_id = a.id
              WHERE a.is_read = 0 AND a.sort_at >= ?1 AND s.category_id IS ?2
                AND NOT EXISTS (
                  SELECT 1 FROM articles o JOIN sources os ON os.id = o.source_id

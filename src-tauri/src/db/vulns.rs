@@ -36,8 +36,9 @@ impl Database {
             let mut cite =
                 tx.prepare("INSERT OR IGNORE INTO article_cves (article_id, cve) VALUES (?1, ?2)")?;
             let mut stmt = tx.prepare(
-                "SELECT id, title, coalesce(summary, ''), coalesce(content, '') FROM articles
-                 WHERE title LIKE '%cve-%' OR summary LIKE '%cve-%' OR content LIKE '%cve-%'",
+                "SELECT a.id, a.title, coalesce(a.summary, ''), coalesce(c.content, '')
+                 FROM articles a LEFT JOIN article_contents c ON c.article_id = a.id
+                 WHERE a.title LIKE '%cve-%' OR a.summary LIKE '%cve-%' OR c.content LIKE '%cve-%'",
             )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {

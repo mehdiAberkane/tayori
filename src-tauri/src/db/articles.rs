@@ -256,12 +256,15 @@ impl Database {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO articles
                     (source_id, dedup_key, guid, url, title, summary, author,
-                     published_at, received_at, sort_at, content, severity, cvss, epss)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+                     published_at, received_at, sort_at, severity, cvss, epss)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13
                  WHERE NOT EXISTS (
                      SELECT 1 FROM purged_articles WHERE source_id = ?1 AND dedup_key = ?2
                  )
                  ON CONFLICT (source_id, dedup_key) DO NOTHING",
+            )?;
+            let mut content = tx.prepare_cached(
+                "INSERT INTO article_contents (article_id, content) VALUES (?1, ?2)",
             )?;
             let mut fts = tx.prepare_cached(
                 "INSERT INTO articles_fts (rowid, title, summary, body) VALUES (?1, ?2, ?3, ?4)",
@@ -300,7 +303,6 @@ impl Database {
                     article.published_at,
                     received_at,
                     sort_at(article.published_at, received_at),
-                    article.content,
                     severity,
                     advisory.cvss,
                     advisory.epss,
@@ -327,6 +329,9 @@ impl Database {
                 } else {
                     report.inserted += 1;
                     let id = tx.last_insert_rowid();
+                    if let Some(text) = &article.content {
+                        content.execute(params![id, text])?;
+                    }
                     let summary = article.summary.as_deref().unwrap_or("");
                     let body = index_texts.get(position).map_or("", String::as_str);
                     fts.execute(params![id, article.title, summary, body])?;
@@ -425,7 +430,11 @@ impl Database {
     ) -> DbResult<Option<(Option<String>, Option<String>)>> {
         Ok(self
             .conn
-            .prepare_cached("SELECT content, url FROM articles WHERE id = ?1")?
+            .prepare_cached(
+                "SELECT c.content, a.url FROM articles a
+                 LEFT JOIN article_contents c ON c.article_id = a.id
+                 WHERE a.id = ?1",
+            )?
             .query_row(params![article_id], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?)
     }
