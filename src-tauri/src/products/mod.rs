@@ -24,7 +24,11 @@ pub const MAX_PACKAGES_PER_PROJECT: usize = 10_000;
 /// Produits touchés notés pour un même article.
 pub const MAX_AFFECTED_PER_ARTICLE: usize = 100;
 const MAX_NAME_CHARS: usize = 60;
-const MAX_PACKAGE_NAME_CHARS: usize = 300;
+/// Au-delà, un produit ou un paquet touché est ignoré : couper son nom pourrait
+/// le faire ressembler à un autre (TAY-50).
+pub const MAX_PACKAGE_NAME_CHARS: usize = 300;
+const MAX_ECOSYSTEM_CHARS: usize = 40;
+const MAX_RANGE_CHARS: usize = 200;
 const MAX_VERSION_CHARS: usize = 100;
 
 /// Produit touché, tel que le nomme une source de vulnérabilités.
@@ -41,19 +45,26 @@ impl Affected {
     /// Éditeur ou produit, à comparer aux noms donnés à la main.
     pub fn product(name: &str) -> Option<Self> {
         let name = product_name(name);
-        (!name.is_empty() && name != "n a").then(|| Self {
+        let usable = !name.is_empty() && name.chars().count() <= MAX_PACKAGE_NAME_CHARS;
+        (usable && name != "n a").then(|| Self {
             ecosystem: String::new(),
             name,
             range: String::new(),
         })
     }
 
-    pub fn package(ecosystem: &str, name: &str, range: &str) -> Self {
-        Self {
+    /// Paquet d'un écosystème ; `None` si son nom ou son écosystème est trop
+    /// long. Une plage trop longue est coupée : elle ne sert qu'à l'affichage
+    /// et à la comparaison des versions, qui la refuse alors.
+    pub fn package(ecosystem: &str, name: &str, range: &str) -> Option<Self> {
+        let name = package_name(ecosystem, name);
+        let fits = name.chars().count() <= MAX_PACKAGE_NAME_CHARS
+            && ecosystem.chars().count() <= MAX_ECOSYSTEM_CHARS;
+        fits.then(|| Self {
             ecosystem: ecosystem.to_ascii_lowercase(),
-            name: package_name(ecosystem, name),
-            range: range.chars().take(200).collect(),
-        }
+            name,
+            range: range.chars().take(MAX_RANGE_CHARS).collect(),
+        })
     }
 }
 

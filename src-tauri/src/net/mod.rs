@@ -145,6 +145,9 @@ pub struct Fetched {
     pub moved_to: Option<Url>,
 }
 
+/// Au-delà, un `ETag` ou un `Last-Modified` est ignoré : il irait en base (TAY-50).
+pub const MAX_VALIDATOR_BYTES: usize = 512;
+
 /// Ce que le serveur a donné pour reconnaître une réponse inchangée.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Validators {
@@ -410,9 +413,10 @@ async fn send(
     }
     let final_url = response.url().clone();
     let content_type = header(CONTENT_TYPE);
+    let validator = |name| header(name).filter(|v| v.len() <= MAX_VALIDATOR_BYTES);
     let validators = Validators {
-        etag: header(ETAG),
-        last_modified: header(LAST_MODIFIED),
+        etag: validator(ETAG),
+        last_modified: validator(LAST_MODIFIED),
     };
 
     // Lecture par morceaux : on s'arrête dès que la limite est dépassée,
