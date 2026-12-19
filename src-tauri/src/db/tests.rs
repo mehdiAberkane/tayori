@@ -66,6 +66,7 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
             "categories",
             "digests",
             "exploited_cves",
+            "highlights",
             "keywords",
             "purged_articles",
             "release_reminders",
@@ -448,6 +449,7 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
             "categories",
             "digests",
             "exploited_cves",
+            "highlights",
             "keywords",
             "purged_articles",
             "release_reminders",
@@ -2293,4 +2295,74 @@ fn le_filtre_a_traiter_ne_garde_que_les_avis_de_mes_produits_sans_suivi() {
             .execute("UPDATE articles SET triage = 'x'", [])
             .is_err()
     );
+}
+
+// --- Surlignages (TAY-69) ----------------------------------------------------------
+
+#[test]
+fn les_surlignages_sont_bornes_et_protegent_leur_article_du_nettoyage() {
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let post = |n: i64| NewArticle {
+        guid: Some(n.to_string()),
+        title: format!("Billet {n}"),
+        published_at: Some(NOW - n),
+        ..NewArticle::default()
+    };
+    db.insert_articles(id, &[post(1), post(2)], NOW).unwrap();
+    let ids: Vec<i64> = db
+        .list_articles_page(&ArticleQuery {
+            limit: 10,
+            ..ArticleQuery::default()
+        })
+        .unwrap()
+        .iter()
+        .map(|a| a.id)
+        .collect();
+    let (kept, other) = (ids[0], ids[1]);
+
+    let h = db
+        .add_highlight(kept, "un passage", "ma note", NOW)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (h.article_id, h.quote.as_str(), h.note.as_str()),
+        (kept, "un passage", "ma note")
+    );
+    assert_eq!(
+        db.add_highlight(9999, "x", "", NOW).unwrap(),
+        None,
+        "article inconnu"
+    );
+    assert!(db.set_highlight_note(h.id, "autre note").unwrap());
+    assert_eq!(db.article_highlights(kept).unwrap()[0].note, "autre note");
+    let all = db.all_highlights().unwrap();
+    assert_eq!((all.len(), all[0].article_title.as_str()), (1, "Billet 1"));
+
+    // La base refuse un passage vide ou trop long.
+    assert!(db.add_highlight(kept, "", "", NOW).is_err());
+    assert!(db.add_highlight(kept, &"a".repeat(2001), "", NOW).is_err());
+
+    // Le nettoyage garde l'article surligné, et lui seul.
+    let limits = PurgeLimits {
+        unread_before: Some(NOW + 1),
+        ..PurgeLimits::default()
+    };
+    assert_eq!(db.purge_articles(&limits, NOW).unwrap(), 1);
+    assert!(db.get_article(kept).unwrap().is_some());
+    assert!(db.get_article(other).unwrap().is_none());
+
+    // Au plus MAX_HIGHLIGHTS_PER_ARTICLE par article.
+    for i in 1..MAX_HIGHLIGHTS_PER_ARTICLE {
+        db.add_highlight(kept, &format!("p{i}"), "", NOW)
+            .unwrap()
+            .unwrap();
+    }
+    assert_eq!(db.add_highlight(kept, "de trop", "", NOW).unwrap(), None);
+
+    assert!(db.delete_highlight(h.id).unwrap());
+    assert!(!db.delete_highlight(h.id).unwrap());
+    // Supprimé, l'article emporte ses surlignages.
+    db.delete_source(id).unwrap();
+    assert!(db.all_highlights().unwrap().is_empty());
 }

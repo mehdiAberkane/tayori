@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { Reader } from "./Reader";
@@ -110,6 +110,84 @@ describe("Reader", () => {
     cleanup();
     render(<Reader view={view([])} sourceName="Blog" onClose={vi.fn()} onTriage={onTriage} />);
     expect(screen.queryByRole("group", { name: "Suivi de l'avis" })).toBeNull();
+  });
+
+  it("surligne la sélection avec une note, la marque dans le texte et l'efface", async () => {
+    invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "add_highlight") {
+        const a = args as { articleId: number; quote: string; note: string };
+        return { id: 4, articleId: a.articleId, quote: a.quote, note: a.note.trim(), createdAt: 0 };
+      }
+      if (cmd === "set_highlight_note" || cmd === "delete_highlight") return true;
+      throw new Error(`commande inattendue : ${cmd}`);
+    });
+    render(
+      <Reader view={view([el("p", t("Début. Le passage clé du billet. Fin."))])} sourceName="Blog" onClose={vi.fn()} />,
+    );
+    // Rien de sélectionné : on le dit.
+    fireEvent.click(screen.getByRole("button", { name: "Surligner" }));
+    expect(screen.getByRole("alert").textContent).toContain("Sélectionnez d'abord");
+
+    const text = screen.getByText(/Le passage clé/).firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 7);
+    range.setEnd(text, 31);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.click(screen.getByRole("button", { name: "Surligner" }));
+    const form = screen.getByRole("form", { name: "Nouveau surlignage" });
+    fireEvent.change(within(form).getByLabelText("Note"), { target: { value: " à relire " } });
+    fireEvent.click(within(form).getByRole("button", { name: "Surligner" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("add_highlight", {
+        articleId: 9,
+        quote: "Le passage clé du billet",
+        note: " à relire ",
+      }),
+    );
+    const mark = await screen.findByText("Le passage clé du billet", { selector: "mark" });
+    expect(mark).toBeTruthy();
+    const section = screen.getByRole("region", { name: "Mes surlignages" });
+    expect(within(section).getByText("à relire")).toBeTruthy();
+
+    fireEvent.click(within(section).getByRole("button", { name: "Modifier la note" }));
+    fireEvent.change(within(section).getByLabelText("Note"), { target: { value: "lu" } });
+    fireEvent.click(within(section).getByRole("button", { name: "Enregistrer" }));
+    expect(await within(section).findByText("lu")).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledWith("set_highlight_note", { id: 4, note: "lu" });
+
+    fireEvent.click(within(section).getByRole("button", { name: "Effacer" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Mes surlignages" })).toBeNull());
+    expect(screen.queryByText("Le passage clé du billet", { selector: "mark" })).toBeNull();
+  });
+
+  it("montre les surlignages déjà faits et dit pourquoi un ajout échoue", async () => {
+    invokeMock.mockRejectedValue("impossible de surligner : article disparu, ou trop de surlignages");
+    const highlights = [{ id: 1, articleId: 9, quote: "Fin", note: "", createdAt: 0 }];
+    render(
+      <Reader view={view([el("p", t("Début. Fin."))], { highlights })} sourceName="Blog" onClose={vi.fn()} />,
+    );
+    expect(screen.getByText("Fin", { selector: "mark" })).toBeTruthy();
+    const text = screen.getByText("Fin", { selector: "mark" }).previousSibling!;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 6);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.click(screen.getByRole("button", { name: "Surligner" }));
+    const form = screen.getByRole("form", { name: "Nouveau surlignage" });
+    fireEvent.click(within(form).getByRole("button", { name: "Annuler" }));
+    expect(screen.queryByRole("form", { name: "Nouveau surlignage" })).toBeNull();
+    // La note a pris le focus : on resélectionne le passage.
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.click(screen.getByRole("button", { name: "Surligner" }));
+    fireEvent.click(
+      within(screen.getByRole("form", { name: "Nouveau surlignage" })).getByRole("button", {
+        name: "Surligner",
+      }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain("trop de surlignages");
   });
 
   it("propose la fiche de chaque CVE citée", () => {

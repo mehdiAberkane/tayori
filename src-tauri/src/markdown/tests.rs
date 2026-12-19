@@ -166,7 +166,7 @@ fn l_export_dit_ou_en_est_un_avis_qui_touche_mes_produits() {
     let empty = sanitize("", None);
     let clock = Clock::new(NOW, 0);
     let line = |a: &Article| {
-        article_markdown(a, None, &empty, clock)
+        article_markdown(a, None, &empty, &[], clock)
             .lines()
             .find(|l| l.starts_with("**"))
             .unwrap()
@@ -183,4 +183,56 @@ fn l_export_dit_ou_en_est_un_avis_qui_touche_mes_produits() {
     // Hors de mes produits, aucun suivi.
     article.products.clear();
     assert_eq!(line(&article), "**CVSS 7,5**");
+}
+
+#[test]
+fn les_surlignages_s_exportent_echappes_et_groupes_par_article() {
+    use crate::db::{Highlight, HighlightEntry};
+    let h = |id: i64, article_id: i64, quote: &str, note: &str| Highlight {
+        id,
+        article_id,
+        quote: quote.into(),
+        note: note.into(),
+        created_at: NOW,
+    };
+    let entry = |highlight: Highlight, title: &str, url: Option<&str>| HighlightEntry {
+        highlight,
+        article_title: title.into(),
+        article_url: url.map(str::to_owned),
+        source_id: 7,
+    };
+    let entries = [
+        entry(
+            h(3, 1, "Premier\n# pas un titre", ""),
+            "Un *billet*",
+            Some("https://exemple.fr/b"),
+        ),
+        entry(h(2, 2, "Autre", "<script>x</script>"), "Second", None),
+        entry(
+            h(1, 1, "Deuxième passage", "ma note"),
+            "Un *billet*",
+            Some("https://exemple.fr/b"),
+        ),
+    ];
+    let text = highlights_markdown(&entries, &[], Clock::new(NOW, 0));
+    assert!(text.starts_with("# Mes surlignages\n\n3 surlignages · exporté le 17 décembre 2026"));
+    assert!(
+        text.contains(r"## [Un \*billet\*](<https://exemple.fr/b>)"),
+        "{text}"
+    );
+    // Le passage tient sur une ligne : il ne peut pas devenir un titre.
+    assert!(!text.lines().any(|l| l.starts_with("# pas")), "{text}");
+    let first = text.find("Premier").unwrap();
+    let second = text.find("Deuxième passage").unwrap();
+    let other = text.find("## Second").unwrap();
+    assert!(
+        first < second && second < other,
+        "groupés par article : {text}"
+    );
+    assert!(text.contains("Note : ma note"));
+    assert!(!text.contains("<script>"), "{text}");
+
+    let section = crate::markdown::highlights::article_highlights(&[h(1, 1, "Passage", "")]);
+    assert_eq!(section, ["---", "## Mes surlignages", "> Passage"]);
+    assert!(crate::markdown::highlights::article_highlights(&[]).is_empty());
 }

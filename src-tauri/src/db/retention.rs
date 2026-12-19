@@ -60,6 +60,7 @@ fn trim(conn: &Connection, source_id: i64, now: i64) -> DbResult<u64> {
 /// Supprime les articles d'une source au-delà du plafond, en gardant leur trace.
 fn trim_articles(conn: &Connection, source_id: i64, now: i64) -> DbResult<u64> {
     const EXTRA: &str = "SELECT id FROM articles WHERE source_id = ?1 AND is_kept = 0
+                           AND id NOT IN (SELECT article_id FROM highlights)
                          ORDER BY sort_at DESC, id DESC LIMIT -1 OFFSET ?2";
     conn.prepare_cached(&format!(
         "INSERT OR IGNORE INTO purged_articles (source_id, dedup_key, purged_at)
@@ -91,13 +92,15 @@ impl Database {
             tx.prepare_cached(
                 "INSERT OR IGNORE INTO purged_articles (source_id, dedup_key, purged_at)
                  SELECT source_id, dedup_key, ?3 FROM articles
-                 WHERE is_kept = 0 AND is_read = ?1 AND received_at < ?2",
+                 WHERE is_kept = 0 AND is_read = ?1 AND received_at < ?2
+                   AND id NOT IN (SELECT article_id FROM highlights)",
             )?
             .execute(params![is_read, before, now])?;
             deleted += tx
                 .prepare_cached(
                     "DELETE FROM articles
-                     WHERE is_kept = 0 AND is_read = ?1 AND received_at < ?2",
+                     WHERE is_kept = 0 AND is_read = ?1 AND received_at < ?2
+                       AND id NOT IN (SELECT article_id FROM highlights)",
                 )?
                 .execute(params![is_read, before])? as u64;
         }

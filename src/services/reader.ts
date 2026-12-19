@@ -1,3 +1,4 @@
+import type { Highlight } from "./highlights";
 import { invoke } from "@tauri-apps/api/core";
 import type { Article } from "./articles";
 import type { AiProvider } from "./summary";
@@ -20,6 +21,8 @@ export interface ArticleView {
   fullText?: "unavailable" | "available" | "automatic" | "loaded";
   /** CVE citées par l'article, pour ouvrir leur fiche. */
   cves?: string[];
+  /** Passages surlignés et notes. */
+  highlights?: Highlight[];
 }
 
 /** Article pour le lecteur ; il est marqué lu. */

@@ -6,9 +6,11 @@
 
 mod content;
 mod export;
+mod highlights;
 
 pub use content::render;
 pub use export::{Clock, Selection, article_markdown, file_stem, selection_markdown};
+pub use highlights::highlights_markdown;
 
 use url::Url;
 

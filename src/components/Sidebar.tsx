@@ -16,12 +16,13 @@ import { errorMessage, type Source } from "../services/sources";
 import { RowActionsButton, RowActionsPanel } from "./RowActions";
 import { SOURCE_DRAG_TYPE, SourceList } from "./SourceList";
 
-export type SidebarPage = "digest" | "agenda" | "health";
+export type SidebarPage = "digest" | "agenda" | "health" | "highlights";
 
 const PAGES: [SidebarPage, string][] = [
   ["digest", "Résumé du jour"],
   ["agenda", "Agenda"],
   ["health", "Santé des sources"],
+  ["highlights", "Surlignages"],
 ];
 
 interface Props {

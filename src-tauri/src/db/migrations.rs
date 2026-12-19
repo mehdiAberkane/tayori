@@ -361,6 +361,18 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE articles ADD COLUMN triage TEXT CHECK (triage IN ('fixed', 'not_affected'));
     "#,
+    // Version 29 : passages surlignés et notes du lecteur (TAY-69). Un article
+    // surligné n'est plus nettoyé ; supprimé, il emporte ses surlignages.
+    r#"
+    CREATE TABLE highlights (
+        id          INTEGER PRIMARY KEY,
+        article_id  INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+        quote       TEXT NOT NULL CHECK (length(quote) BETWEEN 1 AND 2000),
+        note        TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 2000),
+        created_at  INTEGER NOT NULL
+    );
+    CREATE INDEX idx_highlights_article ON highlights(article_id, id);
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

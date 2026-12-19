@@ -15,6 +15,7 @@ mod digests;
 mod full_text;
 mod groups;
 mod health;
+mod highlights;
 mod migrations;
 mod products;
 mod releases;
@@ -45,6 +46,9 @@ pub use cves::{AffectedProduct, CveSheet, MAX_SHEET_ARTICLES};
 pub use digests::{Digest, DigestArticle, DigestTopic, KEEP_DAYS};
 pub use full_text::FullText;
 pub use health::{MOVE_CONFIRM_SECS, Publications};
+pub use highlights::{
+    Highlight, HighlightEntry, MAX_HIGHLIGHT_CHARS, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PER_ARTICLE,
+};
 pub use migrations::SCHEMA_VERSION;
 pub use releases::{AgendaStatus, DueRelease, Release, Reminder};
 pub use retention::{MAX_ARTICLES_PER_SOURCE, MAX_PURGED_PER_SOURCE, PurgeLimits};
