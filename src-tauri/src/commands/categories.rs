@@ -2,7 +2,7 @@
 
 use tauri::State;
 
-use super::{AppDb, lock};
+use super::{AppDb, lock, read};
 use crate::db::Category;
 use crate::feeds::clean_text;
 
@@ -40,12 +40,12 @@ pub fn validate_color(color: Option<&str>) -> Result<Option<String>, String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_categories(db: State<'_, AppDb>) -> Result<Vec<Category>, String> {
-    lock(&db)?.list_categories().map_err(|e| e.to_string())
+    read(&db)?.list_categories().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_category(
     db: State<'_, AppDb>,
     name: String,
@@ -62,7 +62,7 @@ pub fn create_category(
         .ok_or_else(|| "catégorie introuvable après l'ajout".to_owned())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_category(db: State<'_, AppDb>, id: i64, name: String) -> Result<bool, String> {
     let name = validate_category_name(&name)?;
     lock(&db)?
@@ -70,7 +70,7 @@ pub fn rename_category(db: State<'_, AppDb>, id: i64, name: String) -> Result<bo
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_category_color(
     db: State<'_, AppDb>,
     id: i64,
@@ -83,12 +83,12 @@ pub fn set_category_color(
 }
 
 /// Supprime une catégorie ; ses sources passent « Sans catégorie ».
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_category(db: State<'_, AppDb>, id: i64) -> Result<bool, String> {
     lock(&db)?.delete_category(id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_source_category(
     db: State<'_, AppDb>,
     source_id: i64,

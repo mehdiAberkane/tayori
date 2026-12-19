@@ -1674,3 +1674,68 @@ fn une_page_de_categorie_ne_lit_pas_toute_la_categorie() {
         assert!(f64::from(big) < f64::from(small) * 1.5, "{small} → {big}");
     }
 }
+
+// --- Connexion de lecture (TAY-52) ------------------------------------------------
+
+/// Les listes et les compteurs de la fenêtre passent par une seconde connexion :
+/// elle répond pendant qu'une actualisation écrit, et ne peut rien écrire.
+#[test]
+fn la_connexion_de_lecture_repond_pendant_une_ecriture_et_n_ecrit_jamais() {
+    let dir = std::env::temp_dir().join(format!("tayori-lecture-{}", std::process::id()));
+    let path = dir.join("tayori.db");
+    let mut writer = Database::open(&path).unwrap();
+    let cat = writer.insert_category("C", None).unwrap();
+    let id = writer
+        .insert_source(&source("https://a.fr/feed"), NOW)
+        .unwrap();
+    writer.set_source_category(id, Some(cat)).unwrap();
+    remplir(&mut writer, id, 30);
+    writer
+        .insert_keyword(
+            "article",
+            crate::alerts::keywords::KeywordMode::Watch,
+            false,
+            false,
+        )
+        .unwrap();
+    writer.add_product("OpenSSL").unwrap();
+
+    let reader = Database::open_reader(&path).unwrap();
+    // Tout ce que les commandes lisent par elle.
+    for query in [
+        ArticleQuery {
+            limit: 10,
+            ..ArticleQuery::default()
+        },
+        ArticleQuery {
+            scope: ArticleScope::Category(Some(cat)),
+            products_only: true,
+            limit: 10,
+            ..ArticleQuery::default()
+        },
+    ] {
+        reader.list_articles_page(&query).unwrap();
+    }
+    reader.article_twins(1).unwrap();
+    reader.list_keywords().unwrap();
+    assert_eq!(reader.list_sources().unwrap().len(), 1);
+    assert_eq!(reader.list_categories().unwrap().len(), 1);
+    assert_eq!(crate::commands::health::all(&reader, NOW).unwrap().len(), 1);
+
+    // Une écriture en cours ne la bloque pas : elle voit l'état d'avant.
+    writer
+        .conn
+        .execute_batch("BEGIN IMMEDIATE; UPDATE articles SET is_read = 1;")
+        .unwrap();
+    let start = std::time::Instant::now();
+    assert_eq!(reader.unread_counts().unwrap().total, 30);
+    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    writer.conn.execute_batch("COMMIT").unwrap();
+    assert_eq!(reader.unread_counts().unwrap().total, 0);
+
+    // SQLite lui refuse toute écriture.
+    assert!(reader.set_read(1, false).is_err());
+    assert!(reader.insert_category("D", None).is_err());
+    drop((reader, writer));
+    std::fs::remove_dir_all(dir).unwrap();
+}

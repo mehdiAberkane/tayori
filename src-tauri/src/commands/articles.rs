@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use tauri::{AppHandle, Runtime, State};
 
-use super::{AppDb, lock, now};
+use super::{AppDb, lock, now, read};
 use crate::alerts::keywords::Matcher;
 use crate::db::{Article, ArticleFilter, ArticleQuery, ArticleScope, Database, UnreadCounts};
 
@@ -73,7 +73,7 @@ pub fn list_articles(
         before: before.map(|c| (c.sort_at, c.id)),
         limit: limit.clamp(1, MAX_PAGE_SIZE),
     };
-    let db = lock(&db)?;
+    let db = read(&db)?;
     let articles = db.list_articles_page(&query).map_err(|e| e.to_string())?;
     with_keywords(&db, articles)
 }
@@ -81,7 +81,7 @@ pub fn list_articles(
 /// Les autres articles du même groupe (la même annonce, vue par d'autres sources).
 #[tauri::command(async)]
 pub fn list_article_twins(db: State<'_, AppDb>, id: i64) -> Result<Vec<Article>, String> {
-    let db = lock(&db)?;
+    let db = read(&db)?;
     let twins = db.article_twins(id).map_err(|e| e.to_string())?;
     with_keywords(&db, twins)
 }
@@ -115,17 +115,17 @@ pub fn validate_search(search: Option<String>) -> Result<Option<String>, String>
 }
 
 /// Garde un article « à lire plus tard », ou le retire.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_article_kept(db: State<'_, AppDb>, id: i64, kept: bool) -> Result<bool, String> {
     lock(&db)?.set_kept(id, kept).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn unread_counts(db: State<'_, AppDb>) -> Result<UnreadCounts, String> {
-    lock(&db)?.unread_counts().map_err(|e| e.to_string())
+    read(&db)?.unread_counts().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_article_read<R: Runtime>(
     app: AppHandle<R>,
     db: State<'_, AppDb>,
@@ -138,7 +138,7 @@ pub fn set_article_read<R: Runtime>(
 }
 
 /// Marque comme lus les articles d'une source, ou de toutes, déjà reçus.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mark_all_read<R: Runtime>(
     app: AppHandle<R>,
     db: State<'_, AppDb>,

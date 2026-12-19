@@ -8,12 +8,12 @@ use super::{AppDb, lock};
 use crate::background;
 use crate::db::{Appearance, ThemeMode};
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_appearance(db: State<'_, AppDb>) -> Result<Appearance, String> {
     lock(&db)?.appearance().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_appearance(
     db: State<'_, AppDb>,
     palette: &str,

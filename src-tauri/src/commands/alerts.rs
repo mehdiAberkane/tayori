@@ -5,13 +5,13 @@ use tauri::{AppHandle, Runtime, State};
 use super::{AppDb, lock};
 use crate::alerts::keywords::{self, Keyword, KeywordMode, MAX_KEYWORDS};
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_keywords(db: State<'_, AppDb>) -> Result<Vec<Keyword>, String> {
     lock(&db)?.list_keywords().map_err(|e| e.to_string())
 }
 
 /// Ajoute un mot-clé suivi (`watch`) ou masqué (`mute`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_keyword(
     db: State<'_, AppDb>,
     word: String,
@@ -29,7 +29,7 @@ pub fn add_keyword(
     db.list_keywords().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_keyword(db: State<'_, AppDb>, id: i64) -> Result<Vec<Keyword>, String> {
     let db = lock(&db)?;
     db.delete_keyword(id).map_err(|e| e.to_string())?;
@@ -37,7 +37,7 @@ pub fn delete_keyword(db: State<'_, AppDb>, id: i64) -> Result<Vec<Keyword>, Str
 }
 
 /// Notifications des nouveaux articles d'une source (coupées par défaut).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_source_notify(db: State<'_, AppDb>, id: i64, notify: bool) -> Result<bool, String> {
     lock(&db)?
         .set_source_notify(id, notify)
@@ -45,7 +45,7 @@ pub fn set_source_notify(db: State<'_, AppDb>, id: i64, notify: bool) -> Result<
 }
 
 /// Notifications des nouveaux articles des sources d'une catégorie.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_category_notify(db: State<'_, AppDb>, id: i64, notify: bool) -> Result<bool, String> {
     lock(&db)?
         .set_category_notify(id, notify)

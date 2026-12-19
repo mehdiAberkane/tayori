@@ -32,12 +32,12 @@ async fn vault<T: Send + 'static>(
         .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_ai_settings(db: State<'_, AppDb>) -> Result<AiSettings, String> {
     lock(&db.0).ai_settings().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_ai_settings(
     db: State<'_, AppDb>,
     provider: AiProvider,

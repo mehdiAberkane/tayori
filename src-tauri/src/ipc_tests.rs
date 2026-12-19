@@ -25,7 +25,7 @@ impl Window {
             .invoke_handler(app_handler!())
             .build(tauri::generate_context!(test = true))
             .unwrap();
-        crate::manage_states(&app, Database::open_in_memory().unwrap()).unwrap();
+        crate::manage_states(&app, Database::open_in_memory().unwrap(), None).unwrap();
         let view = WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::default())
             .build()
             .unwrap();
@@ -775,4 +775,50 @@ fn en_developpement_le_lancement_automatique_n_est_pas_reecrit() {
     let w = Window::open();
     startup::upgrade_autostart(w.app.handle());
     assert!(!w.db().autostart_upgraded().unwrap());
+}
+
+/// Une commande sans `async` tourne sur le fil de la fenêtre : si elle attend le
+/// verrou de la base pendant une actualisation, toute la fenêtre se fige
+/// (TAY-52). Toute commande qui touche la base est donc asynchrone.
+#[test]
+fn aucune_commande_ne_touche_la_base_depuis_le_fil_de_la_fenetre() {
+    fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("ipc_tests.rs")
+            {
+                out.push(path);
+            }
+        }
+    }
+    let mut paths = Vec::new();
+    files(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut paths,
+    );
+    let mut sync_with_db = Vec::new();
+    let mut seen = 0;
+    for path in paths {
+        let text = std::fs::read_to_string(&path).unwrap();
+        for (_, rest) in text
+            .match_indices("#[tauri::command")
+            .map(|(i, _)| text.split_at(i))
+        {
+            seen += 1;
+            let head = &rest[..rest.find('{').unwrap()];
+            let is_async =
+                head.starts_with("#[tauri::command(async)]") || head.contains("async fn");
+            if !is_async && head.contains("AppDb") {
+                sync_with_db.push(format!(
+                    "{}: {}",
+                    path.display(),
+                    head.lines().nth(1).unwrap_or("")
+                ));
+            }
+        }
+    }
+    assert!(seen > 80, "{seen} commandes trouvées");
+    assert!(sync_with_db.is_empty(), "{sync_with_db:#?}");
 }
