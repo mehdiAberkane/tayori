@@ -23,6 +23,7 @@ mod settings;
 mod sources;
 mod summaries;
 mod transfer;
+mod unread;
 mod vulns;
 
 use std::fmt;

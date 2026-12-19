@@ -383,40 +383,6 @@ impl Database {
         Ok(rows)
     }
 
-    /// Non lus, au total et par source (les sources sans non lu sont omises).
-    pub fn unread_counts(&self) -> DbResult<UnreadCounts> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT source_id, COUNT(*) FROM articles WHERE is_read = 0
-             GROUP BY source_id ORDER BY source_id",
-        )?;
-        let by_source = stmt
-            .query_map([], |row| {
-                let count: i64 = row.get(1)?;
-                Ok(UnreadCount {
-                    source_id: row.get(0)?,
-                    count: count.unsigned_abs(),
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        let kept: i64 = self
-            .conn
-            .prepare_cached("SELECT COUNT(*) FROM articles WHERE is_kept = 1")?
-            .query_row([], |row| row.get(0))?;
-        let twins: i64 = self
-            .conn
-            .prepare_cached(
-                "SELECT COUNT(*) - COUNT(DISTINCT group_id) FROM articles
-                 WHERE group_id IS NOT NULL AND is_read = 0",
-            )?
-            .query_row([], |row| row.get(0))?;
-        let all: u64 = by_source.iter().map(|c| c.count).sum();
-        Ok(UnreadCounts {
-            total: all - twins.unsigned_abs(),
-            by_source,
-            kept: kept.unsigned_abs(),
-        })
-    }
-
     /// Marque comme lus les articles qui correspondent au filtre affiché
     /// (périmètre, recherche, période), reçus au plus tard à `received_before` :
     /// ceux arrivés après n'ont pas encore été vus.

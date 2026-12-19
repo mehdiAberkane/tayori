@@ -6,6 +6,19 @@ use super::{Database, DbError, DbResult};
 use crate::alerts::keywords::{Keyword, KeywordMode};
 use crate::alerts::notify::NewItem;
 
+/// Articles à annoncer : voir `new_items_after`.
+pub(super) const NEW_ITEMS_SQL: &str = "
+    SELECT a.title, a.summary, s.title, s.notify OR coalesce(c.notify, 0), a.id, a.source_id,
+           a.notify_pending
+    FROM articles a
+    JOIN sources s ON s.id = a.source_id
+    LEFT JOIN categories c ON c.id = s.category_id
+    WHERE a.id IN (SELECT id FROM articles WHERE id > ?1
+                   UNION SELECT id FROM articles WHERE notify_pending = 1)
+      AND a.is_read = 0
+    ORDER BY a.sort_at DESC, a.id DESC
+    LIMIT ?2";
+
 impl Database {
     /// Tous les mots-clés, par mot.
     pub fn list_keywords(&self) -> DbResult<Vec<Keyword>> {
@@ -98,17 +111,9 @@ impl Database {
     /// Articles non lus enregistrés après `after_id`, ou qu'une règle demande
     /// d'annoncer (un avis connu dont la sévérité vient d'arriver), avec leur source et si
     /// elle (ou sa catégorie) envoie des notifications. Au plus `limit`.
+    /// Deux lectures d'index réunies, jamais tous les non-lus (TAY-55).
     pub fn new_items_after(&self, after_id: i64, limit: u32) -> DbResult<Vec<NewItem>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT a.title, a.summary, s.title, s.notify OR coalesce(c.notify, 0), a.id, a.source_id,
-                    a.notify_pending
-             FROM articles a
-             JOIN sources s ON s.id = a.source_id
-             LEFT JOIN categories c ON c.id = s.category_id
-             WHERE (a.id > ?1 OR a.notify_pending = 1) AND a.is_read = 0
-             ORDER BY a.sort_at DESC, a.id DESC
-             LIMIT ?2",
-        )?;
+        let mut stmt = self.conn.prepare_cached(NEW_ITEMS_SQL)?;
         let rows = stmt.query_map(params![after_id, limit], |row| {
             let item = NewItem {
                 title: row.get(0)?,

@@ -1979,3 +1979,79 @@ fn l_empreinte_du_contenu_recu_est_gardee_puis_effacee() {
     db.record_body_hash(a, None).unwrap();
     assert_eq!(hash(), None);
 }
+
+/// Coût en instructions SQLite des nouveautés après le dernier article.
+fn new_items_steps(db: &Database) -> i32 {
+    let mut stmt = db.conn.prepare(super::alerts::NEW_ITEMS_SQL).unwrap();
+    let last = db.last_article_id().unwrap();
+    let rows = stmt
+        .query_map(rusqlite::params![last, 50], |_| Ok(()))
+        .unwrap()
+        .count();
+    assert_eq!(rows, 0);
+    stmt.get_status(rusqlite::StatementStatus::VmStep)
+}
+
+#[test]
+fn les_nouveautes_ne_parcourent_pas_tous_les_non_lus() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let add = |db: &mut Database, from: usize, n: usize| {
+        let articles: Vec<_> = (from..from + n)
+            .map(|i| article(Some(&format!("g{i}")), None, "Non lu"))
+            .collect();
+        db.insert_articles(a, &articles, NOW).unwrap();
+    };
+    add(&mut db, 0, 200);
+    let few = new_items_steps(&db);
+    add(&mut db, 200, 4000);
+    let many = new_items_steps(&db);
+    assert!(many < few + 50, "{few} puis {many} instructions");
+}
+
+#[test]
+fn le_total_seul_des_non_lus_compte_les_doublons_une_fois() {
+    let db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    let mut db = db;
+    db.insert_articles(
+        a,
+        &[
+            article(Some("1"), None, "Un"),
+            article(Some("2"), None, "Deux"),
+        ],
+        NOW,
+    )
+    .unwrap();
+    db.insert_articles(b, &[article(Some("1"), None, "Un bis")], NOW)
+        .unwrap();
+    let first = db.list_articles(None, 10).unwrap();
+    let group = first[0].id;
+    db.conn
+        .execute(
+            "UPDATE articles SET group_id = ?1 WHERE title IN ('Un', 'Un bis')",
+            [group],
+        )
+        .unwrap();
+    assert_eq!(db.unread_total().unwrap(), 2);
+    assert_eq!(db.unread_counts().unwrap().total, 2);
+    // Le compte des doublons ne lit que l'index partiel.
+    let plan: String = db
+        .conn
+        .prepare(
+            "EXPLAIN QUERY PLAN SELECT COUNT(*) - COUNT(DISTINCT group_id)
+             FROM articles INDEXED BY idx_articles_unread_group
+             WHERE group_id IS NOT NULL AND is_read = 0",
+        )
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(3))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>()
+        .join(" | ");
+    assert!(
+        plan.contains("COVERING INDEX idx_articles_unread_group"),
+        "{plan}"
+    );
+}
