@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use tauri::State;
 
-use super::reader::{ArticleView, validate_open_url, view_of};
+use super::reader::{ArticleView, Stored, validate_open_url};
 use super::{AppDb, AppNet, lock};
 use crate::db::{Database, FullText, MAX_INDEXED_CHARS};
 use crate::feeds::clean_text_max;
@@ -78,13 +78,14 @@ pub async fn load_full_article(
     id: i64,
 ) -> Result<ArticleView, String> {
     load(&db.0, &net.0, id).await?;
-    let (view, found) = view_of(&*lock(&db)?, id)?;
+    let stored = Stored::read(&*lock(&db)?, id)?;
+    let (view, found) = stored.into_view();
     images.replace(id, found);
     Ok(view)
 }
 
 /// Charger en entier, dès l'ouverture, les articles d'une source (coupé par défaut).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_source_load_full(db: State<'_, AppDb>, id: i64, load: bool) -> Result<bool, String> {
     lock(&db)?
         .set_source_load_full(id, load)

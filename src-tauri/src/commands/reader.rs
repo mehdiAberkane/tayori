@@ -26,7 +26,7 @@ pub fn validate_open_url(raw: &str) -> Result<Url, String> {
 /// Ouvre un article dans le navigateur du système et le marque comme lu.
 /// La fenêtre ne donne que l'identifiant : l'adresse est relue en base et
 /// vérifiée ici, la fenêtre n'a aucun droit d'ouvrir une adresse elle-même.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_article<R: Runtime>(
     app: AppHandle<R>,
     db: State<'_, AppDb>,
@@ -64,47 +64,87 @@ fn base_url(url: Option<&str>) -> Option<Url> {
     url.and_then(|u| Url::parse(u).ok())
 }
 
+/// Contenu brut d'un article et son adresse, tels qu'en base.
+pub(super) struct RawContent {
+    content: Option<String>,
+    url: Option<String>,
+}
+
+impl RawContent {
+    pub(super) fn read(db: &Database, id: i64) -> Result<Self, String> {
+        let (content, url) = db
+            .article_content(id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "cet article n'existe plus".to_owned())?;
+        Ok(Self { content, url })
+    }
+
+    /// Nettoyage : jusqu'à 512 Ko de HTML, à faire sans tenir la base (TAY-52).
+    pub(super) fn sanitize(&self) -> reader::Sanitized {
+        let base = base_url(self.url.as_deref());
+        reader::sanitize(self.content.as_deref().unwrap_or(""), base.as_ref())
+    }
+}
+
 /// Contenu nettoyé d'un article enregistré.
 pub(super) fn sanitized(db: &Database, id: i64) -> Result<reader::Sanitized, String> {
-    let (content, url) = db
-        .article_content(id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "cet article n'existe plus".to_owned())?;
-    let base = base_url(url.as_deref());
-    Ok(reader::sanitize(
-        content.as_deref().unwrap_or(""),
-        base.as_ref(),
-    ))
+    Ok(RawContent::read(db, id)?.sanitize())
+}
+
+/// Ce que le lecteur lit en base pour un article, avant le nettoyage.
+pub(super) struct Stored {
+    raw: RawContent,
+    view: ArticleView,
+}
+
+impl Stored {
+    pub(super) fn read(db: &Database, id: i64) -> Result<Self, String> {
+        let e = |e: crate::db::DbError| e.to_string();
+        let raw = RawContent::read(db, id)?;
+        let article = db
+            .get_article(id)
+            .map_err(e)?
+            .ok_or_else(|| "cet article n'existe plus".to_owned())?;
+        let view = ArticleView {
+            article,
+            content: Vec::new(),
+            load_images: db.settings().map_err(e)?.load_images,
+            summarizer: db.ai_settings().map_err(e)?.ready(),
+            full_text: db.full_text(id).map_err(e)?,
+        };
+        Ok(Self { raw, view })
+    }
+
+    /// Article prêt pour le lecteur, et les adresses de ses images.
+    pub(super) fn into_view(self) -> (ArticleView, Vec<Url>) {
+        let sanitized = self.raw.sanitize();
+        let view = ArticleView {
+            content: sanitized.nodes,
+            ..self.view
+        };
+        (view, sanitized.images)
+    }
 }
 
 /// Article prêt pour le lecteur, et les adresses de ses images.
+#[cfg(test)]
 pub(super) fn view_of(db: &Database, id: i64) -> Result<(ArticleView, Vec<Url>), String> {
-    let e = |e: crate::db::DbError| e.to_string();
-    let sanitized = sanitized(db, id)?;
-    let article = db
-        .get_article(id)
-        .map_err(e)?
-        .ok_or_else(|| "cet article n'existe plus".to_owned())?;
-    let view = ArticleView {
-        article,
-        content: sanitized.nodes,
-        load_images: db.settings().map_err(e)?.load_images,
-        summarizer: db.ai_settings().map_err(e)?.ready(),
-        full_text: db.full_text(id).map_err(e)?,
-    };
-    Ok((view, sanitized.images))
+    Ok(Stored::read(db, id)?.into_view())
 }
 
 /// Ouvre un article dans le lecteur et le marque comme lu.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_article(
     db: State<'_, AppDb>,
     images: State<'_, ArticleImages>,
     id: i64,
 ) -> Result<ArticleView, String> {
-    let db = lock(&db)?;
-    db.set_read(id, true).map_err(|e| e.to_string())?;
-    let (view, found) = view_of(&db, id)?;
+    let stored = {
+        let db = lock(&db)?;
+        db.set_read(id, true).map_err(|e| e.to_string())?;
+        Stored::read(&db, id)?
+    };
+    let (view, found) = stored.into_view();
     images.open(id, found);
     Ok(view)
 }
@@ -136,21 +176,20 @@ pub async fn load_article_image(
 }
 
 /// Ouvre le n-ième lien d'un article dans le navigateur du système.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_article_link<R: Runtime>(
     app: AppHandle<R>,
     db: State<'_, AppDb>,
     article_id: i64,
     index: usize,
 ) -> Result<(), String> {
-    let url = {
-        let db = lock(&db)?;
-        sanitized(&db, article_id)?
-            .links
-            .get(index)
-            .cloned()
-            .ok_or_else(|| "lien introuvable".to_owned())?
-    };
+    let raw = RawContent::read(&*lock(&db)?, article_id)?;
+    let url = raw
+        .sanitize()
+        .links
+        .get(index)
+        .cloned()
+        .ok_or_else(|| "lien introuvable".to_owned())?;
     let url = validate_open_url(url.as_str())?;
     app.opener()
         .open_url(url.as_str(), None::<&str>)

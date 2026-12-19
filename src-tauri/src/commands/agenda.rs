@@ -40,7 +40,7 @@ pub fn get_agenda(db: State<'_, AppDb>, agenda: State<'_, Agenda>) -> Result<Age
 }
 
 /// Activé, l'agenda demande la semaine à AniList ; coupé, il n'en garde rien.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_agenda_enabled(
     db: State<'_, AppDb>,
     agenda: State<'_, Agenda>,
@@ -53,7 +53,7 @@ pub fn set_agenda_enabled(
 }
 
 /// Demande, ou retire, la notification du jour de sortie d'une série.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_reminder(
     db: State<'_, AppDb>,
     agenda: State<'_, Agenda>,
@@ -96,7 +96,7 @@ pub async fn load_series_cover(
 
 /// Ouvre la page d'une série dans le navigateur. La fenêtre ne donne qu'un numéro
 /// connu de l'agenda : l'adresse est faite ici.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_series<R: Runtime>(
     app: AppHandle<R>,
     db: State<'_, AppDb>,

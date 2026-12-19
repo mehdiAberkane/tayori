@@ -27,7 +27,7 @@ mod vulns;
 use std::fmt;
 use std::path::Path;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 pub use appearance::{Appearance, FULL_STRENGTH, ThemeMode};
 pub use article_filter::{ArticleFilter, ArticleQuery, ArticleScope, fts_query};
@@ -134,6 +134,21 @@ impl Database {
         // n'est pas bloquée pendant une actualisation.
         conn.pragma_update(None, "journal_mode", "WAL")?;
         Self::init(conn)
+    }
+
+    /// Seconde connexion, en lecture seule, sur une base déjà ouverte par
+    /// `open` : grâce à WAL, les listes et les compteurs n'attendent pas une
+    /// actualisation qui écrit (TAY-52). Aucune migration : `open` les a faites.
+    pub fn open_reader(path: &Path) -> DbResult<Self> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_URI;
+        let conn = Connection::open_with_flags(path, flags)?;
+        // Toute écriture est refusée par SQLite lui-même.
+        conn.pragma_update(None, "query_only", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        products::register(&conn)?;
+        Ok(Self { conn })
     }
 
     /// Base en mémoire, pour les tests.

@@ -3,7 +3,7 @@
 use tauri::State;
 
 use super::sources::validate_feed_url;
-use super::{AppDb, AppScheduler, lock, now};
+use super::{AppDb, AppScheduler, lock, now, read};
 use crate::db::{Database, Source};
 use crate::refresh::health::{SourceHealth, assess, window_start};
 
@@ -22,7 +22,7 @@ pub(crate) fn all(db: &Database, now: i64) -> Result<Vec<SourceHealth>, String> 
 
 #[tauri::command(async)]
 pub fn sources_health(db: State<'_, AppDb>) -> Result<Vec<SourceHealth>, String> {
-    all(&*lock(&db)?, now())
+    all(&*read(&db)?, now())
 }
 
 /// Adopte la nouvelle adresse d'une source déplacée. La fenêtre ne donne que le
@@ -48,7 +48,7 @@ pub(crate) fn adopt(db: &Database, id: i64) -> Result<Source, String> {
         .ok_or_else(gone)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn adopt_source_address(
     db: State<'_, AppDb>,
     scheduler: State<'_, AppScheduler>,

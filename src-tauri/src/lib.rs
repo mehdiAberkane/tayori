@@ -144,10 +144,11 @@ macro_rules! app_handler {
 fn manage_states<R: Runtime>(
     app: &impl Manager<R>,
     database: db::Database,
+    reader: Option<db::Database>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let fetcher = net::Fetcher::new()?;
     fetcher.set_generic_user_agent(database.settings()?.generic_user_agent);
-    app.manage(AppDb(Mutex::new(database)));
+    app.manage(AppDb(Mutex::new(database), reader.map(Mutex::new)));
     app.manage(AppNet(fetcher));
     app.manage(AppScheduler(Arc::new(Scheduler::new(net::has_route))));
     app.manage(reader::images::ArticleImages::default());
@@ -214,7 +215,9 @@ pub fn run() {
         .setup(|app| {
             let path = app.path().app_data_dir()?.join(db::DB_FILE_NAME);
             let database = db::Database::open(&path)?;
-            manage_states(app, database)?;
+            // Sans elle, la connexion qui écrit sert aussi à lire, comme avant.
+            let reader = db::Database::open_reader(&path).ok();
+            manage_states(app, database, reader)?;
 
             // Après les états ci-dessus : la page appelle les commandes dès son chargement.
             let minimized = startup::is_minimized(std::env::args());

@@ -3,7 +3,7 @@
 use tauri::State;
 use url::Url;
 
-use super::{AppDb, AppNet, lock, now};
+use super::{AppDb, AppNet, lock, now, read};
 use crate::db::{Database, NewSource, Source};
 use crate::feeds::{self, FeedPreview, clean_text};
 use crate::kinds::page::{self, PagePreview};
@@ -83,7 +83,7 @@ pub fn validate_link_selector(selector: Option<&str>) -> Result<Option<String>, 
 }
 
 /// Ajoute une source : un flux, ou une page suivie si `link_selector` est donné.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_source(
     db: State<'_, AppDb>,
     feed_url: String,
@@ -111,7 +111,7 @@ fn insert_source(db: &Database, source: &NewSource) -> Result<Source, String> {
 
 /// Suit une base de vulnérabilités. La fenêtre ne donne qu'un choix et un
 /// mot-clé : l'adresse est construite ici.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_vuln_source(
     db: State<'_, AppDb>,
     provider: Provider,
@@ -128,12 +128,12 @@ pub fn add_vuln_source(
     insert_source(&*lock(&db)?, &source)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_sources(db: State<'_, AppDb>) -> Result<Vec<Source>, String> {
-    lock(&db)?.list_sources().map_err(|e| e.to_string())
+    read(&db)?.list_sources().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_source(db: State<'_, AppDb>, id: i64, title: String) -> Result<Source, String> {
     let title = validate_title(&title)?;
     let db = lock(&db)?;
@@ -145,7 +145,7 @@ pub fn rename_source(db: State<'_, AppDb>, id: i64, title: String) -> Result<Sou
         .ok_or_else(|| "cette source n'existe plus".to_owned())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_source(db: State<'_, AppDb>, id: i64) -> Result<bool, String> {
     lock(&db)?.delete_source(id).map_err(|e| e.to_string())
 }

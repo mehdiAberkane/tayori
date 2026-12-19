@@ -31,12 +31,12 @@ pub fn validate_keep_read_days(days: u32) -> Result<u32, String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_settings(db: State<'_, AppDb>) -> Result<Settings, String> {
     lock(&db)?.settings().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_settings(
     db: State<'_, AppDb>,
     net: State<'_, AppNet>,
@@ -63,13 +63,13 @@ pub fn update_settings(
 }
 
 /// Taille de la base sur le disque, en octets.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_database_size(db: State<'_, AppDb>) -> Result<u64, String> {
     lock(&db)?.size_bytes().map_err(|e| e.to_string())
 }
 
 /// Intervalle propre à une source, ou `None` pour suivre les réglages.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_source_interval(
     db: State<'_, AppDb>,
     scheduler: State<'_, AppScheduler>,

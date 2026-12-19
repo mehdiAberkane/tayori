@@ -7,13 +7,13 @@ use super::{AppDb, lock, now};
 use crate::products::{self, MAX_PRODUCTS, Watchlist, sbom};
 use crate::transfer;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_watchlist(db: State<'_, AppDb>) -> Result<Watchlist, String> {
     lock(&db)?.watchlist().map_err(|e| e.to_string())
 }
 
 /// Surveille un nom de produit.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_product(db: State<'_, AppDb>, name: String) -> Result<Watchlist, String> {
     let label = products::validate_product(&name)?;
     let db = lock(&db)?;
@@ -27,21 +27,21 @@ pub fn add_product(db: State<'_, AppDb>, name: String) -> Result<Watchlist, Stri
     db.watchlist().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_product(db: State<'_, AppDb>, id: i64) -> Result<Watchlist, String> {
     let db = lock(&db)?;
     db.delete_product(id).map_err(|e| e.to_string())?;
     db.watchlist().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_project(db: State<'_, AppDb>, id: i64) -> Result<Watchlist, String> {
     let db = lock(&db)?;
     db.delete_project(id).map_err(|e| e.to_string())?;
     db.watchlist().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_products_notify(db: State<'_, AppDb>, notify: bool) -> Result<(), String> {
     lock(&db)?
         .set_products_notify(notify)

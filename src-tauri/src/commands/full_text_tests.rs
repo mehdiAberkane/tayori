@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use url::Url;
 
 use super::*;
+use crate::commands::reader::view_of;
 use crate::db::{ArticleQuery, NewArticle, NewSource};
 use crate::net::{Fetched, NetError};
 
