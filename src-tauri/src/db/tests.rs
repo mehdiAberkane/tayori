@@ -912,6 +912,18 @@ fn la_recherche_ignore_les_accents_et_la_casse() {
 }
 
 #[test]
+fn un_mot_court_est_cherche_entier() {
+    let (db, ..) = base_de_recherche();
+    // « IA » est un mot de l'article 4 ; « i » n'est le début que d'autres mots.
+    assert_eq!(cherche(&db, "ia"), ["IA générative et sécurité"]);
+    assert!(
+        cherche(&db, "i").is_empty(),
+        "pas de début de mot sous trois lettres"
+    );
+    assert_eq!(cherche(&db, "gén"), ["IA générative et sécurité"]);
+}
+
+#[test]
 fn la_recherche_porte_sur_le_titre_le_resume_et_le_contenu_en_texte() {
     let (db, ..) = base_de_recherche();
     assert_eq!(cherche(&db, "pare-feu"), ["Sécurité des réseaux"]);
@@ -977,7 +989,12 @@ fn la_requete_fts_ne_garde_que_des_mots_entre_guillemets() {
     );
     assert_eq!(
         fts_query("a\"b NEAR(c)").as_deref(),
-        Some("\"a\"* \"b\"* \"NEAR\"* \"c\"*")
+        Some("\"a\" \"b\" \"NEAR\"* \"c\"")
+    );
+    // Sous trois caractères, le mot est cherché entier (TAY-56).
+    assert_eq!(
+        fts_query("5G ia été").as_deref(),
+        Some("\"5G\" \"ia\" \"été\"*")
     );
     assert_eq!(fts_query("*** ---"), None);
     assert_eq!(
