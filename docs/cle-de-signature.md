@@ -39,9 +39,13 @@ gh secret list --env release
 1. Mettre le numéro dans `package.json` et `src-tauri/Cargo.toml` (les tests vérifient
    qu'ils sont égaux), ajouter sa section `## vX.Y.Z` dans `docs/notes-de-version.md`.
 2. Fusionner, puis pousser le tag : `git tag v0.2.0 && git push origin v0.2.0`.
-3. Le workflow `Release` refuse un tag qui ne correspond pas à la version, attend les
-   vérifications de la CI, construit l'installeur Windows, le signe et joint
-   `latest.json` et `SHA256SUMS.txt` à la release.
+3. Le workflow `Release` refuse un tag qui ne correspond pas à la version et attend les
+   vérifications de la CI. Puis trois jobs, chacun sur sa machine :
+   - `build` construit l'installeur Windows, sans secret ;
+   - `sign`, seul à recevoir la clé, le signe avec la CLI Tauri et rien d'autre
+     (paquets npm installés sans leurs scripts, ni compilation ni empaquetage) ;
+   - `publish` vérifie la signature avec la clé publique de `tauri.conf.json`,
+     écrit `latest.json` et `SHA256SUMS.txt`, puis crée la release.
 
 ## Clé perdue ou compromise
 
