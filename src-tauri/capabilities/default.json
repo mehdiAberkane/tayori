@@ -90,6 +90,7 @@
     "allow-get-agenda",
     "allow-set-agenda-enabled",
     "allow-set-reminder",
-    "allow-open-series"
+    "allow-open-series",
+    "allow-load-series-cover"
   ]
 }

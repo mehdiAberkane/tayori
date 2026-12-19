@@ -628,6 +628,7 @@ fn l_agenda_est_coupe_par_defaut_et_ses_rappels_se_reglent() {
         episode: Some(3),
         episodes: None,
         airs_at: commands::now() + 60,
+        cover: None,
     };
     w.db().save_releases(&[release], commands::now()).unwrap();
     let remind = |id: i64, on: bool| json!({ "seriesId": id, "remind": on });
@@ -646,6 +647,14 @@ fn l_agenda_est_coupe_par_defaut_et_ses_rappels_se_reglent() {
         w.err("open_series", json!({ "seriesId": 7 }))
             .contains("n'est plus")
     );
+    // Sans affiche enregistrée, rien n'est demandé (TAY-70).
+    assert_eq!(view["releases"][0]["hasCover"], false);
+    for id in [42, 7] {
+        assert_eq!(
+            w.err("load_series_cover", json!({ "seriesId": id })),
+            "pas d'affiche pour cette série"
+        );
+    }
     w.ok("set_agenda_enabled", json!({ "enabled": false }));
     assert_eq!(w.ok("get_agenda", json!({}))["releases"], json!([]));
     assert_eq!(

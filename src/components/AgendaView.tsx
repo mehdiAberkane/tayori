@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getAgenda,
+  loadSeriesCover,
   onAgendaEvent,
   openSeries,
   setAgendaEnabled,
@@ -17,11 +18,42 @@ function episodeLabel({ episode, episodes }: Release): string {
   return episode === episodes ? `Épisode ${episode}, le dernier` : `Épisode ${episode} sur ${episodes}`;
 }
 
+/**
+ * Affiche de la série, à taille fixe pour que la ligne ne bouge pas. Les images
+ * déjà reçues sont gardées dans `covers` le temps que la vue reste ouverte.
+ */
+function Cover({ release, covers }: { release: Release; covers: Map<number, string> }) {
+  const { seriesId, hasCover } = release;
+  const [src, setSrc] = useState(() => covers.get(seriesId) ?? null);
+  useEffect(() => {
+    if (!hasCover || covers.has(seriesId)) return;
+    let alive = true;
+    loadSeriesCover(seriesId)
+      .then((data) => {
+        if (typeof data !== "string" || !data.startsWith("data:image/")) return;
+        covers.set(seriesId, data);
+        if (alive) setSrc(data);
+      })
+      .catch(() => {
+        // Pas d'affiche : l'emplacement reste vide, le titre suffit.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [seriesId, hasCover, covers]);
+  return (
+    <div data-testid="cover" className="h-12 w-9 shrink-0 overflow-hidden rounded bg-hover">
+      {src && <img src={src} alt="" className="h-full w-full object-cover" />}
+    </div>
+  );
+}
+
 /** Vue « Agenda » : les épisodes d'animes de la semaine, jour par jour. */
 export function AgendaView() {
   const [agenda, setAgenda] = useState<Agenda | null>(null);
   const [remindedOnly, setRemindedOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [covers] = useState(() => new Map<number, string>());
 
   const asked = useRef(0);
   const show = useCallback(async (request: Promise<Agenda>) => {
@@ -67,8 +99,9 @@ export function AgendaView() {
   function row(release: Release) {
     const on = reminded.has(release.seriesId);
     return (
-      <li key={release.id} className="flex items-baseline gap-3 py-1.5 text-sm">
+      <li key={release.id} className="flex items-center gap-3 py-1.5 text-sm">
         <time className="w-12 shrink-0 tabular-nums text-muted">{formatTime(release.airsAt)}</time>
+        <Cover release={release} covers={covers} />
         <div className="min-w-0 flex-1">
           <button
             type="button"

@@ -5,6 +5,7 @@
 //! sortie, une seule notification pour toutes les sorties du jour.
 
 pub mod anilist;
+pub mod covers;
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-series-cover"
+description = "Enables the load_series_cover command without any pre-configured scope."
+commands.allow = ["load_series_cover"]
+
+[[permission]]
+identifier = "deny-load-series-cover"
+description = "Denies the load_series_cover command without any pre-configured scope."
+commands.deny = ["load_series_cover"]

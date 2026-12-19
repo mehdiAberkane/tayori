@@ -621,6 +621,12 @@
           "markdownDescription": "Enables the load_full_article command without any pre-configured scope."
         },
         {
+          "description": "Enables the load_series_cover command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-load-series-cover",
+          "markdownDescription": "Enables the load_series_cover command without any pre-configured scope."
+        },
+        {
           "description": "Enables the mark_all_read command without any pre-configured scope.",
           "type": "string",
           "const": "allow-mark-all-read",
@@ -1117,6 +1123,12 @@
           "type": "string",
           "const": "deny-load-full-article",
           "markdownDescription": "Denies the load_full_article command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the load_series_cover command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-load-series-cover",
+          "markdownDescription": "Denies the load_series_cover command without any pre-configured scope."
         },
         {
           "description": "Denies the mark_all_read command without any pre-configured scope.",

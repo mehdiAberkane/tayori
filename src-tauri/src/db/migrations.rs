@@ -272,6 +272,11 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE sources ADD COLUMN load_full INTEGER NOT NULL DEFAULT 0
         CHECK (load_full IN (0, 1));
     "#,
+    // Version 19 : adresse de l'affiche de la série, sur le site d'images d'AniList.
+    // Elle part avec la semaine affichée.
+    r#"
+    ALTER TABLE releases ADD COLUMN cover TEXT;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

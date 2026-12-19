@@ -1,7 +1,7 @@
 //! Agenda des sorties : la semaine affichée, et les rappels demandés.
 
 use rusqlite::{OptionalExtension, params};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use super::{Database, DbResult};
 use crate::agenda::{FORGET_REMINDER_AFTER_SECS, MAX_REMINDERS};
@@ -22,6 +22,14 @@ pub struct Release {
     /// Nombre d'épisodes prévus.
     pub episodes: Option<u32>,
     pub airs_at: i64,
+    /// Adresse de l'affiche, déjà vérifiée (`anilist::cover_url`). La fenêtre
+    /// ne sait que si elle existe : elle demande l'image par le numéro de série.
+    #[serde(rename = "hasCover", serialize_with = "exists")]
+    pub cover: Option<String>,
+}
+
+fn exists<S: Serializer>(value: &Option<String>, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bool(value.is_some())
 }
 
 /// Série dont les sorties sont annoncées.
@@ -92,8 +100,8 @@ impl Database {
             )?;
             let mut insert = db.conn.prepare_cached(
                 "INSERT OR IGNORE INTO releases
-                    (id, series_id, title, alt_title, episode, episodes, airs_at, notified)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, EXISTS (
+                    (id, series_id, title, alt_title, episode, episodes, airs_at, cover, notified)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, EXISTS (
                     SELECT 1 FROM announced
                     WHERE id = ?1 AND day = date(?7, 'unixepoch', 'localtime')))",
             )?;
@@ -105,7 +113,8 @@ impl Database {
                     r.alt_title,
                     r.episode,
                     r.episodes,
-                    r.airs_at
+                    r.airs_at,
+                    r.cover
                 ])?;
             }
             drop(insert);
@@ -125,7 +134,7 @@ impl Database {
     /// Sorties classées à partir de `from`, dans l'ordre.
     pub fn list_releases(&self, from: i64) -> DbResult<Vec<Release>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT id, series_id, title, alt_title, episode, episodes, airs_at
+            "SELECT id, series_id, title, alt_title, episode, episodes, airs_at, cover
              FROM releases WHERE airs_at >= ?1 ORDER BY airs_at, title, id",
         )?;
         let rows = stmt.query_map(params![from], |row| {
@@ -137,6 +146,7 @@ impl Database {
                 episode: row.get(4)?,
                 episodes: row.get(5)?,
                 airs_at: row.get(6)?,
+                cover: row.get(7)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -163,6 +173,17 @@ impl Database {
             .prepare_cached(
                 "SELECT title FROM releases WHERE series_id = ?1
                  UNION ALL SELECT title FROM release_reminders WHERE series_id = ?1 LIMIT 1",
+            )?
+            .query_row(params![series_id], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Adresse de l'affiche d'une série de la semaine affichée.
+    pub fn series_cover(&self, series_id: i64) -> DbResult<Option<String>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT cover FROM releases WHERE series_id = ?1 AND cover IS NOT NULL LIMIT 1",
             )?
             .query_row(params![series_id], |row| row.get(0))
             .optional()?)

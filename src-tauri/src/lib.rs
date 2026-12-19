@@ -133,6 +133,7 @@ macro_rules! app_handler {
             commands::agenda::set_agenda_enabled,
             commands::agenda::set_reminder,
             commands::agenda::open_series,
+            commands::agenda::load_series_cover,
             update::check_update,
             update::install_update,
         ]
@@ -156,6 +157,7 @@ fn manage_states<R: Runtime>(
     app.manage(summary::Summarizer::new()?);
     app.manage(summary::digest::DigestRun::default());
     app.manage(agenda::Agenda::default());
+    app.manage(agenda::covers::Covers::default());
     Ok(())
 }
 
