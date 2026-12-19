@@ -306,6 +306,11 @@ pub(super) const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_article_summaries_at ON article_summaries(written_at);
     ALTER TABLE digests ADD COLUMN fingerprint TEXT;
     "#,
+    // Version 23 : empreinte du dernier contenu reçu de chaque source ; le même
+    // contenu n'est ni analysé ni réécrit (TAY-57).
+    r#"
+    ALTER TABLE sources ADD COLUMN body_hash TEXT;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

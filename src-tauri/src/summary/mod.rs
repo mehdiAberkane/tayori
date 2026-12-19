@@ -114,19 +114,14 @@ impl Input {
     /// 64 bits, stable d'une version à l'autre). Un résumé gardé ne ressert que
     /// pour la même empreinte (TAY-58).
     pub fn fingerprint(&self, provider: AiProvider, model: &str) -> String {
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         let provider = match provider {
             AiProvider::Off => "off",
             AiProvider::Ollama => "ollama",
             AiProvider::Claude => "claude",
         };
-        for part in [provider, model, self.instructions, &self.message] {
-            for byte in part.bytes().chain([0]) {
-                hash ^= u64::from(byte);
-                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-        }
-        format!("{hash:016x}")
+        crate::fingerprint::fnv1a(
+            [provider, model, self.instructions, &self.message].map(str::as_bytes),
+        )
     }
 }
 

@@ -33,7 +33,8 @@ use rusqlite::{Connection, OpenFlags};
 pub use appearance::{Appearance, FULL_STRENGTH, ThemeMode};
 pub use article_filter::{ArticleFilter, ArticleQuery, ArticleScope, fts_query};
 pub use articles::{
-    Article, InsertReport, MAX_INDEXED_CHARS, NewArticle, UnreadCount, UnreadCounts, index_texts,
+    Article, InsertReport, MAX_INDEXED_CHARS, NewArticle, UnreadCount, UnreadCounts, index_text,
+    index_texts,
 };
 pub use categories::Category;
 pub use digests::{Digest, DigestArticle, DigestTopic, KEEP_DAYS};

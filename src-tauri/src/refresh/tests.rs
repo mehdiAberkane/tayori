@@ -308,6 +308,71 @@ async fn un_flux_inchange_n_ecrit_aucun_article_et_garde_ses_validateurs() {
 }
 
 #[tokio::test]
+async fn un_contenu_identique_n_est_ni_relu_ni_reecrit() {
+    let (db, ids) = db_with(&["https://a.fr/rss"]);
+    // Un serveur sans validateurs : il renvoie tout, mais l'ETag peut changer.
+    let net = FakeFeeds::default().on(
+        "https://a.fr/rss",
+        vec![modified(RSS, None), modified(RSS, Some("\"v2\""))],
+    );
+    refresh_all(&net, &db, NOW).await.unwrap();
+    db.lock()
+        .unwrap()
+        .mark_all_read(
+            &crate::db::ArticleFilter::scope(crate::db::ArticleScope::All),
+            NOW,
+        )
+        .unwrap();
+    let avant = db.lock().unwrap().list_articles(None, 100).unwrap();
+
+    let report = refresh_all(&net, &db, NOW + 60).await.unwrap();
+
+    assert_eq!(report.sources[0].outcome, SourceOutcome::NotModified);
+    let db = db.lock().unwrap();
+    assert_eq!(db.list_articles(None, 100).unwrap(), avant);
+    let state = db.fetch_state(ids[0]).unwrap().unwrap();
+    assert_eq!(
+        state.etag.as_deref(),
+        Some("\"v2\""),
+        "nouveaux validateurs gardés"
+    );
+    assert_eq!(
+        db.get_source(ids[0]).unwrap().unwrap().last_fetched_at,
+        Some(NOW + 60)
+    );
+}
+
+#[tokio::test]
+async fn seul_le_nouvel_article_d_un_flux_change_est_indexe() {
+    let (db, ids) = db_with(&["https://a.fr/rss"]);
+    let plus = RSS.replace(
+        "<item>",
+        "<item><title>Tout neuf</title><guid>neuf</guid>\
+         <description>contenu introuvable ailleurs</description></item><item>",
+    );
+    let net = FakeFeeds::default().on(
+        "https://a.fr/rss",
+        vec![modified(RSS, None), modified(&plus, None)],
+    );
+    refresh_all(&net, &db, NOW).await.unwrap();
+
+    let report = refresh_source(&net, &db, ids[0], NOW + 60).await;
+
+    assert_eq!(report.outcome, SourceOutcome::Updated { new_articles: 1 });
+    let db = db.lock().unwrap();
+    let found = db
+        .list_articles_page(&crate::db::ArticleQuery {
+            search: Some("introuvable".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].title, "Tout neuf");
+    assert!(db.fetch_state(ids[0]).unwrap().unwrap().body_hash.is_some());
+}
+
+#[tokio::test]
 async fn une_source_en_erreur_ne_bloque_pas_les_autres_et_garde_son_erreur() {
     let (db, ids) = db_with(&[
         "https://ok.fr/rss",
@@ -791,7 +856,12 @@ async fn un_passage_nettoie_les_vieux_articles_lus_mais_jamais_les_gardes() {
 
 #[tokio::test]
 async fn un_article_nettoye_ne_revient_pas_s_il_est_encore_dans_le_flux() {
-    let feeds = FakeFeeds::default().on("https://a.fr/feed", vec![modified(RSS, None)]);
+    // Le flux change un peu : un contenu identique ne serait même pas relu.
+    let changed = RSS.replace("<title>Blog</title>", "<title>Blog !</title>");
+    let feeds = FakeFeeds::default().on(
+        "https://a.fr/feed",
+        vec![modified(RSS, None), modified(&changed, None)],
+    );
     let (db, ids) = db_with(&["https://a.fr/feed"]);
     refresh_source(&feeds, &db, ids[0], NOW - 40 * 86_400).await;
     {
@@ -958,16 +1028,22 @@ async fn les_articles_au_dela_du_quota_arrivent_au_passage_suivant() {
         ],
     );
     let (db, ids) = db_with(&["https://a.fr/feed"]);
-    let mut new = Vec::new();
+    let mut outcomes = Vec::new();
     for _ in 0..4 {
-        let SourceOutcome::Updated { new_articles } =
-            refresh_source(&feeds, &db, ids[0], NOW).await.outcome
-        else {
-            panic!("passage en échec");
-        };
-        new.push(new_articles);
+        outcomes.push(refresh_source(&feeds, &db, ids[0], NOW).await.outcome);
     }
-    assert_eq!(new, [1, MAX_NEW_PER_PASS, 20, 0]);
+    let updated = |new_articles| SourceOutcome::Updated { new_articles };
+    // Le même contenu est relu tant que des articles attendent ; une fois tout
+    // écrit, il ne l'est plus.
+    assert_eq!(
+        outcomes,
+        [
+            updated(1),
+            updated(MAX_NEW_PER_PASS),
+            updated(20),
+            SourceOutcome::NotModified
+        ]
+    );
     let etags: Vec<_> = feeds.calls().into_iter().map(|(_, v)| v.etag).collect();
     assert_eq!(
         etags,

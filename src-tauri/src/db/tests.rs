@@ -1919,3 +1919,46 @@ fn les_resumes_gardes_sont_bornes_et_hors_de_la_sauvegarde() {
     let json = serde_json::to_string(&backup).unwrap();
     assert!(!json.contains("Résumé secret"));
 }
+
+#[test]
+fn seuls_les_articles_a_ecrire_sont_inconnus() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let b = db.insert_source(&source("https://b.fr/feed"), NOW).unwrap();
+    db.insert_articles(a, &[article(Some("connu"), None, "Connu")], NOW)
+        .unwrap();
+    db.conn
+        .execute(
+            "INSERT INTO purged_articles VALUES (?1, 'url:https://a.fr/parti', ?2)",
+            rusqlite::params![a, NOW],
+        )
+        .unwrap();
+    let recus = [
+        article(Some("connu"), None, "Connu"),
+        article(Some("neuf"), None, "Neuf"),
+        article(None, Some("https://a.fr/parti"), "Supprimé"),
+        article(None, None, "Sans identité"),
+    ];
+
+    assert_eq!(
+        db.known_articles(a, &recus).unwrap(),
+        [true, false, true, true]
+    );
+    // Une autre source ne connaît pas les articles de la première.
+    assert_eq!(
+        db.known_articles(b, &recus).unwrap(),
+        [false, false, false, true]
+    );
+}
+
+#[test]
+fn l_empreinte_du_contenu_recu_est_gardee_puis_effacee() {
+    let db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let hash = || db.fetch_state(a).unwrap().unwrap().body_hash;
+    assert_eq!(hash(), None);
+    db.record_body_hash(a, Some("0123456789abcdef")).unwrap();
+    assert_eq!(hash().as_deref(), Some("0123456789abcdef"));
+    db.record_body_hash(a, None).unwrap();
+    assert_eq!(hash(), None);
+}

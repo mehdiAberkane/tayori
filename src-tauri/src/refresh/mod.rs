@@ -1,7 +1,8 @@
 //! Actualisation : aller chercher les nouveaux articles des sources.
 //!
 //! - Requêtes conditionnelles (ETag, If-Modified-Since) : un flux inchangé ne
-//!   donne lieu à aucune écriture d'article.
+//!   donne lieu à aucune écriture d'article ; un contenu identique au dernier
+//!   reçu non plus, même sans validateurs (TAY-57).
 //! - `Retry-After` respecté : la source n'est pas revisitée avant la date demandée.
 //! - Plusieurs sources en parallèle, avec une limite ; une source en erreur ne
 //!   bloque pas les autres, et son erreur est gardée pour l'affichage.
@@ -21,7 +22,7 @@ use futures_util::stream::{self, StreamExt};
 use serde::Serialize;
 use url::Url;
 
-use crate::db::{Database, index_texts};
+use crate::db::{Database, index_text};
 use crate::feeds::MAX_FEED_BYTES;
 use crate::kinds::SourceKind;
 use crate::kinds::vulns::{KEV_URL, VulnFeed, exploited_cves, is_watched};
@@ -195,16 +196,65 @@ async fn refresh_inner<F: FeedFetch>(
                 moved_to,
                 ..
             } = fetched;
+            // Le même contenu que la dernière fois, pour la même source telle
+            // qu'elle est réglée : rien à analyser ni à écrire (TAY-57).
+            let known_hash = state.body_hash.clone().filter(|_| !state.is_new);
+            let identity = [
+                state.feed_url.clone(),
+                state.kind.clone(),
+                state.link_selector.clone().unwrap_or_default(),
+            ];
             let parsed = tokio::task::spawn_blocking(move || {
-                let articles = kind.articles(&body, &url, now)?;
-                let texts = index_texts(&articles);
-                Ok::<_, String>((articles, texts))
+                let hash = crate::fingerprint::fnv1a(
+                    identity
+                        .iter()
+                        .map(|part| part.as_bytes())
+                        .chain([url.as_str().as_bytes(), &body]),
+                );
+                if known_hash.as_deref() == Some(hash.as_str()) {
+                    return Ok(None);
+                }
+                Ok::<_, String>(Some((kind.articles(&body, &url, now)?, hash)))
             })
             .await
             .unwrap_or_else(|_| Err("le contenu reçu n'a pas pu être analysé".to_owned()));
-            let (articles, texts) = match parsed {
-                Ok(parsed) => parsed,
+            let (articles, hash) = match parsed {
+                Ok(Some(parsed)) => parsed,
+                Ok(None) => {
+                    let db = lock(db);
+                    note_move(&db, moved_to);
+                    let validators = (v.etag.as_deref(), v.last_modified.as_deref());
+                    return match db.record_fetch_success(source_id, now, Some(validators)) {
+                        Ok(()) => SourceOutcome::NotModified,
+                        Err(e) => SourceOutcome::Failed {
+                            error: e.to_string(),
+                        },
+                    };
+                }
                 Err(e) => return fail(e, None),
+            };
+            // Le texte de recherche n'est préparé que pour les articles à écrire.
+            let known = match lock(db).known_articles(source_id, &articles) {
+                Ok(known) => known,
+                Err(e) => return fail(e.to_string(), None),
+            };
+            let indexed = tokio::task::spawn_blocking(move || {
+                let texts: Vec<String> = articles
+                    .iter()
+                    .zip(&known)
+                    .map(|(article, &known)| {
+                        if known {
+                            String::new()
+                        } else {
+                            index_text(article)
+                        }
+                    })
+                    .collect();
+                (articles, texts)
+            })
+            .await;
+            let Ok((articles, texts)) = indexed else {
+                return fail("le contenu reçu n'a pas pu être analysé".to_owned(), None);
             };
             let mut guard = lock(db);
             // Le premier passage prend tout le flux ; ensuite, un flux qui change
@@ -243,12 +293,16 @@ async fn refresh_inner<F: FeedFetch>(
             note_move(&guard, moved_to);
             // Des articles attendent : sans validateurs, le prochain passage
             // reçoit de nouveau le flux entier au lieu d'un « rien de neuf ».
-            let validators = if report.postponed > 0 {
-                (None, None)
+            // Pour la même raison, l'empreinte n'est gardée que si tout est écrit.
+            let (validators, hash) = if report.postponed > 0 {
+                ((None, None), None)
             } else {
-                (v.etag.as_deref(), v.last_modified.as_deref())
+                ((v.etag.as_deref(), v.last_modified.as_deref()), Some(hash))
             };
-            match guard.record_fetch_success(source_id, now, Some(validators)) {
+            let recorded = guard
+                .record_fetch_success(source_id, now, Some(validators))
+                .and_then(|()| guard.record_body_hash(source_id, hash.as_deref()));
+            match recorded {
                 Ok(()) => SourceOutcome::Updated {
                     new_articles: report.inserted,
                 },
