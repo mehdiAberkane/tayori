@@ -3,7 +3,9 @@ import {
   adoptSourceAddress,
   describeInterval,
   describePace,
+  describeReading,
   isFailing,
+  neverRead,
   SILENT_CHOICES,
   silentSince,
   sourcesHealth,
@@ -126,6 +128,7 @@ export function HealthView({ sources, onOpenSource, onChanged }: Props) {
           {[
             last === null ? "aucun article reçu" : `dernier article ${formatRelative(last)}`,
             h && describePace(h.perWeek),
+            h && describeReading(h.reading),
             h && `lue ${describeInterval(h.intervalMinutes)}`,
           ]
             .filter(Boolean)
@@ -171,6 +174,11 @@ export function HealthView({ sources, onOpenSource, onChanged }: Props) {
               : `Muette depuis le ${formatDate(silent)}.`,
           )}
         {isInsecure(source.feedUrl) && line("text-warn", INSECURE_NOTE)}
+        {neverRead(h) &&
+          line(
+            "text-muted",
+            `Jamais lue : aucun de ses ${h!.reading!.received} articles des dernières semaines n'a été ouvert.`,
+          )}
         {h?.suggestedMinutes != null &&
           line(
             "text-muted",
@@ -185,7 +193,7 @@ export function HealthView({ sources, onOpenSource, onChanged }: Props) {
               Appliquer
             </button>,
           )}
-        {(failing || silent !== null) &&
+        {(failing || silent !== null || neverRead(h)) &&
           (confirming === source.id ? (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span>Supprimer la source et tous ses articles ?</span>
@@ -228,7 +236,8 @@ export function HealthView({ sources, onOpenSource, onChanged }: Props) {
     const h = health.get(source.id);
     const broken =
       source.movedTo || source.lastError || silentSince(source, h, silentDays) !== null;
-    const improvable = isInsecure(source.feedUrl) || h?.suggestedMinutes != null;
+    const improvable =
+      isInsecure(source.feedUrl) || h?.suggestedMinutes != null || neverRead(h);
     groups[broken ? 0 : improvable ? 1 : 2][1].push(source);
   }
 

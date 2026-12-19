@@ -5,7 +5,7 @@ use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
-use super::{AppDb, AppNet, lock};
+use super::{AppDb, AppNet, lock, now};
 use crate::db::{AiProvider, Article, Database, FullText};
 use crate::reader::images::ArticleImages;
 use crate::reader::{self, Node};
@@ -40,7 +40,7 @@ pub fn open_article<R: Runtime>(
             .ok_or_else(|| "cet article n'existe plus".to_owned())?
             .ok_or_else(|| "cet article n'a pas d'adresse".to_owned())?;
         let url = validate_open_url(&url)?;
-        db.set_read(id, true).map_err(|e| e.to_string())?;
+        db.set_read(id, true, now()).map_err(|e| e.to_string())?;
         url
     };
     app.opener()
@@ -141,7 +141,7 @@ pub fn read_article(
 ) -> Result<ArticleView, String> {
     let stored = {
         let db = lock(&db)?;
-        db.set_read(id, true).map_err(|e| e.to_string())?;
+        db.set_read(id, true, now()).map_err(|e| e.to_string())?;
         Stored::read(&db, id)?
     };
     let (view, found) = stored.into_view();

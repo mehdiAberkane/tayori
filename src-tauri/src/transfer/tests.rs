@@ -250,7 +250,7 @@ fn filled() -> Database {
         .into_iter()
         .map(|a| a.id)
         .collect();
-    db.set_read(ids[0], true).unwrap();
+    db.set_read(ids[0], true, NOW).unwrap();
     db.set_kept(ids[1], true).unwrap();
     db.save_settings(&Settings {
         refresh_interval_minutes: 60,

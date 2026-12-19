@@ -311,7 +311,7 @@ fn le_suivi_d_un_passage_n_annonce_que_les_nouveaux_articles_non_lus() {
         // Lu pendant le passage : pas annoncé.
         let lu = db.list_articles(Some(id), 10).unwrap();
         let b = lu.iter().find(|a| a.title == "Nouveau B").unwrap().id;
-        db.set_read(b, true).unwrap();
+        db.set_read(b, true, NOW).unwrap();
     }
     assert_eq!(
         watcher.finish(&db),

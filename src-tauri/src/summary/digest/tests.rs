@@ -96,7 +96,7 @@ async fn chaque_categorie_a_son_resume_des_non_lus_du_jour() {
             .unwrap();
         all.iter().find(|a| a.title == "Lu").unwrap().id
     };
-    lock(&feeds.0).set_read(lu, true).unwrap();
+    lock(&feeds.0).set_read(lu, true, NOW).unwrap();
 
     let (url, seen) = serve(|_| (200, claude_says("- Voilà.", "end_turn"))).await;
     let steps = Mutex::new(Vec::new());

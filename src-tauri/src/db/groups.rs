@@ -229,15 +229,24 @@ impl Database {
     /// adresse ; ou non lu, lui seul. Un doublon de même titre seulement reste
     /// non lu : un flux qui recopie un titre ne fait pas disparaître l'article
     /// recopié (TAY-45).
-    pub fn set_read(&self, article_id: i64, read: bool) -> DbResult<bool> {
-        let sql = if read {
-            "UPDATE articles SET is_read = 1 WHERE id = ?1
-                OR (group_id, url_key) =
-                   (SELECT group_id, url_key FROM articles WHERE id = ?1)"
+    ///
+    /// `read_at` garde la date de la première lecture : seule une lecture
+    /// article par article la pose, ni « Tout marquer comme lu » ni une règle,
+    /// pour repérer les sources jamais lues (TAY-65).
+    pub fn set_read(&self, article_id: i64, read: bool, now: i64) -> DbResult<bool> {
+        let n = if read {
+            self.conn
+                .prepare_cached(
+                    "UPDATE articles SET is_read = 1, read_at = coalesce(read_at, ?2) WHERE id = ?1
+                        OR (group_id, url_key) =
+                           (SELECT group_id, url_key FROM articles WHERE id = ?1)",
+                )?
+                .execute(rusqlite::params![article_id, now])?
         } else {
-            "UPDATE articles SET is_read = 0 WHERE id = ?1"
+            self.conn
+                .prepare_cached("UPDATE articles SET is_read = 0, read_at = NULL WHERE id = ?1")?
+                .execute([article_id])?
         };
-        let n = self.conn.prepare_cached(sql)?.execute([article_id])?;
         Ok(n > 0)
     }
 

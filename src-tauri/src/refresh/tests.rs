@@ -830,7 +830,7 @@ async fn un_passage_nettoie_les_vieux_articles_lus_mais_jamais_les_gardes() {
             .unwrap();
         for a in db.list_articles(None, 10).unwrap() {
             if a.title != "vieux-non-lu" {
-                db.set_read(a.id, true).unwrap();
+                db.set_read(a.id, true, NOW).unwrap();
             }
             if a.title == "vieux-garde" {
                 db.set_kept(a.id, true).unwrap();
@@ -1240,7 +1240,7 @@ async fn un_score_revu_est_mis_a_jour_sans_toucher_a_l_etat_lu() {
         (before.severity, before.epss),
         (Some(Severity::Medium), Some(0.1))
     );
-    lock(&db).set_read(before.id, true).unwrap();
+    lock(&db).set_read(before.id, true, NOW).unwrap();
     let report = refresh_sources(&net, &db, ids, NOW + 1).await;
     assert_eq!(report.new_articles, 0);
     let after = get();

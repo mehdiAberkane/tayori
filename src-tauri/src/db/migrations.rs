@@ -329,6 +329,13 @@ pub(super) const MIGRATIONS: &[&str] = &[
         SELECT id, content FROM articles WHERE content IS NOT NULL;
     ALTER TABLE articles DROP COLUMN content;
     "#,
+    // Version 26 : date de la première lecture d'un article, posée seulement
+    // par une lecture article par article, pour repérer les sources jamais
+    // lues ; et date depuis laquelle elle est notée (TAY-65).
+    r#"
+    ALTER TABLE articles ADD COLUMN read_at INTEGER;
+    INSERT INTO settings (key, value) VALUES ('read_stats_since', CAST(unixepoch() AS TEXT));
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

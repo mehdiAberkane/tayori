@@ -337,7 +337,7 @@ fn un_article_deja_connu_garde_son_etat_lu_et_garde() {
     let lot = [article(Some("g1"), None, "Un")];
     db.insert_articles(id, &lot, NOW).unwrap();
     let art = db.list_articles(Some(id), 10).unwrap().remove(0);
-    db.set_read(art.id, true).unwrap();
+    db.set_read(art.id, true, NOW).unwrap();
     db.set_kept(art.id, true).unwrap();
 
     db.insert_articles(id, &lot, NOW + 60).unwrap();
@@ -594,7 +594,7 @@ fn une_page_filtre_par_source_et_par_non_lus() {
     remplir(&mut db, a, 5);
     remplir(&mut db, b, 3);
     let premier = db.list_articles(Some(a), 1).unwrap().remove(0);
-    db.set_read(premier.id, true).unwrap();
+    db.set_read(premier.id, true, NOW).unwrap();
 
     let page = |source_id: Option<i64>, unread_only| {
         db.list_articles_page(&ArticleQuery {
@@ -622,7 +622,7 @@ fn les_non_lus_sont_comptes_par_source() {
     remplir(&mut db, b, 2);
     let _ = c;
     let un = db.list_articles(Some(b), 1).unwrap().remove(0);
-    db.set_read(un.id, true).unwrap();
+    db.set_read(un.id, true, NOW).unwrap();
 
     let counts = db.unread_counts().unwrap();
     assert_eq!(counts.total, 5);
@@ -1031,7 +1031,7 @@ fn les_filtres_se_combinent_avec_la_recherche() {
         .into_iter()
         .find(|x| x.title == "Sécurité des réseaux")
         .unwrap();
-    db.set_read(lu.id, true).unwrap();
+    db.set_read(lu.id, true, NOW).unwrap();
     assert_eq!(
         page(ArticleQuery {
             unread_only: true,
@@ -1756,7 +1756,7 @@ fn la_connexion_de_lecture_repond_pendant_une_ecriture_et_n_ecrit_jamais() {
     assert_eq!(reader.unread_counts().unwrap().total, 0);
 
     // SQLite lui refuse toute écriture.
-    assert!(reader.set_read(1, false).is_err());
+    assert!(reader.set_read(1, false, NOW).is_err());
     assert!(reader.insert_category("D", None).is_err());
     drop((reader, writer));
     std::fs::remove_dir_all(dir).unwrap();
@@ -2131,4 +2131,52 @@ fn la_migration_deplace_le_contenu_hors_de_la_table_des_articles() {
         .collect();
     assert!(!columns.iter().any(|c| c == "content"), "{columns:?}");
     assert!(columns.iter().any(|c| c == "severity"));
+}
+
+#[test]
+fn seule_une_lecture_article_par_article_compte_comme_lue() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let articles: Vec<_> = (0..4)
+        .map(|i| article(Some(&format!("g{i}")), None, &format!("A{i}")))
+        .collect();
+    db.insert_articles(a, &articles, NOW).unwrap();
+    let ids: Vec<i64> = db
+        .list_articles(None, 10)
+        .unwrap()
+        .into_iter()
+        .map(|x| x.id)
+        .collect();
+    let opened = |db: &Database| db.publications(0).unwrap()[0].opened;
+
+    db.set_read(ids[0], true, NOW + 10).unwrap();
+    db.set_read(ids[1], true, NOW + 20).unwrap();
+    // Relire ne change pas la date de la première lecture.
+    db.set_read(ids[0], true, NOW + 30).unwrap();
+    let read_at: i64 = db
+        .conn
+        .query_row(
+            "SELECT read_at FROM articles WHERE id = ?1",
+            [ids[0]],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(read_at, NOW + 10);
+    assert_eq!(opened(&db), 2);
+
+    // Remis non lu : il ne compte plus.
+    db.set_read(ids[1], false, NOW + 40).unwrap();
+    assert_eq!(opened(&db), 1);
+
+    // Tout marquer comme lu ne dit pas que les articles ont été lus.
+    db.mark_all_read(&ArticleFilter::scope(ArticleScope::All), NOW + 50)
+        .unwrap();
+    assert_eq!(db.unread_counts().unwrap().total, 0);
+    assert_eq!(opened(&db), 1);
+    let p = &db.publications(0).unwrap()[0];
+    assert_eq!((p.recent, p.opened), (4, 1));
+    assert!(
+        db.read_stats_since().unwrap() > 0,
+        "notée depuis la création"
+    );
 }

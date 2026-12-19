@@ -28,6 +28,17 @@ pub struct SourceHealth {
     pub interval_minutes: u32,
     /// Intervalle mieux adapté au rythme de la source, s'il y en a un.
     pub suggested_minutes: Option<u32>,
+    /// Articles de la période et combien ont été lus un par un ; `None` tant
+    /// que les lectures ne sont pas notées depuis assez longtemps.
+    pub reading: Option<Reading>,
+}
+
+/// Ce qui a été lu d'une source sur la période mesurée (TAY-65).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reading {
+    pub received: u32,
+    pub read: u32,
 }
 
 /// Début de la période mesurée. Elle ne dépasse pas la durée de conservation des
@@ -59,13 +70,14 @@ fn fitting_minutes(recent: u32, span: i64) -> u32 {
         .unwrap_or(CHOICES[0])
 }
 
-/// État d'une source ; `window_start` est celui donné à `Database::publications`.
+/// État d'une source ; `window_start` est celui donné à `Database::publications`,
+/// `read_stats_since` la date depuis laquelle les lectures sont notées.
 pub fn assess(
     p: &Publications,
     state: &ScheduleState,
     default_minutes: u32,
     now: i64,
-    window_start: i64,
+    (window_start, read_stats_since): (i64, i64),
 ) -> SourceHealth {
     let interval = u32::try_from(interval_secs(state, default_minutes) / 60).unwrap_or(u32::MAX);
     let span = known_span(p, now, window_start);
@@ -81,6 +93,11 @@ pub fn assess(
         per_week: known.then(|| f64::from(p.recent) * 7.0 * DAY_SECS as f64 / span as f64),
         interval_minutes: interval,
         suggested_minutes: (known && healthy && worth).then_some(suggested),
+        // Toute la période doit être couverte par les lectures notées.
+        reading: (read_stats_since <= window_start).then_some(Reading {
+            received: p.recent,
+            read: p.opened.min(p.recent),
+        }),
     }
 }
 
@@ -98,6 +115,7 @@ mod tests {
             last_article_at: None,
             oldest_at: None,
             recent,
+            opened: 0,
         }
     }
 
@@ -113,7 +131,7 @@ mod tests {
     }
 
     fn of(p: &Publications, s: &ScheduleState) -> SourceHealth {
-        assess(p, s, 30, NOW, window_start(NOW, 0))
+        assess(p, s, 30, NOW, (window_start(NOW, 0), 0))
     }
 
     #[test]
@@ -190,5 +208,30 @@ mod tests {
         ] {
             assert_eq!(of(&publications(0, 100), &s).suggested_minutes, None);
         }
+    }
+
+    #[test]
+    fn la_lecture_n_est_donnee_que_si_toute_la_periode_est_notee() {
+        let p = Publications {
+            opened: 3,
+            ..publications(40, 100)
+        };
+        let start = window_start(NOW, 0);
+        let reading = |since| assess(&p, &state(None), 30, NOW, (start, since)).reading;
+        assert_eq!(
+            reading(0),
+            Some(Reading {
+                received: 40,
+                read: 3
+            })
+        );
+        assert_eq!(
+            reading(start),
+            Some(Reading {
+                received: 40,
+                read: 3
+            })
+        );
+        assert_eq!(reading(start + 1), None, "notée depuis trop peu de temps");
     }
 }
