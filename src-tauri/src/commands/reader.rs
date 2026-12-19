@@ -150,7 +150,7 @@ pub fn read_article(
 }
 
 /// Charge la n-ième image de l'article ouvert (la fenêtre ne donne qu'un
-/// numéro) et la rend en adresse `data:`. Sans le réglage général, il faut que
+/// numéro) et la rend en binaire : son type, puis ses octets (`pack_image`). Sans le réglage général, il faut que
 /// l'utilisateur l'ait demandé pour cet article (`requested`).
 #[tauri::command]
 pub async fn load_article_image(
@@ -160,7 +160,7 @@ pub async fn load_article_image(
     article_id: i64,
     index: usize,
     requested: bool,
-) -> Result<String, String> {
+) -> Result<tauri::ipc::Response, String> {
     if !requested
         && !lock(&db)?
             .settings()
@@ -172,6 +172,7 @@ pub async fn load_article_image(
     images
         .load(&net.0, article_id, index)
         .await
+        .map(tauri::ipc::Response::new)
         .map_err(|e| e.to_string())
 }
 

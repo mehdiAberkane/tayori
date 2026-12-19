@@ -108,16 +108,22 @@ function ReaderImage({
   useEffect(() => {
     if (!enabled || !near) return;
     let cancelled = false;
+    let url: string | null = null;
     loadArticleImage(articleId, index, requested)
-      .then((data) => {
-        // Rust ne rend que des images reconnues, en data: (seule forme permise par la CSP).
-        if (!cancelled && data.startsWith("data:image/")) setSrc(data);
+      .then((blob) => {
+        if (cancelled) return;
+        // Rust ne rend que des images reconnues, montrées par une adresse blob:.
+        if (!blob) return setFailed(true);
+        url = URL.createObjectURL(blob);
+        setSrc(url);
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
       });
     return () => {
       cancelled = true;
+      // L'image quitte la page : ses octets sont rendus.
+      if (url) URL.revokeObjectURL(url);
     };
   }, [articleId, index, enabled, near, requested]);
 

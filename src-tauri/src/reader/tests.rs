@@ -298,20 +298,25 @@ impl Fetch for FakeImages {
 }
 
 /// Une image chargée seule, comme par `ArticleImages`.
-async fn load_image(net: &FakeImages, url: &Url) -> Result<String, ImageError> {
-    encode_image(&fetch_image(net, url).await?)
+async fn load_image(net: &FakeImages, url: &Url) -> Result<Vec<u8>, ImageError> {
+    pack_image(fetch_image(net, url).await?)
 }
 
+/// L'image part en binaire, précédée de son type : plus de base64 (TAY-59).
 #[tokio::test]
-async fn une_image_est_rendue_en_adresse_data() {
+async fn une_image_part_en_binaire_precedee_de_son_type() {
+    let png = b"\x89PNG\r\n\x1a\n1234".to_vec();
     let net = FakeImages {
-        body: b"\x89PNG\r\n\x1a\n1234".to_vec(),
+        body: png.clone(),
         calls: Mutex::default(),
     };
-    let data = load_image(&net, &Url::parse("https://exemple.fr/a.png").unwrap())
+    let packed = load_image(&net, &Url::parse("https://exemple.fr/a.png").unwrap())
         .await
         .unwrap();
-    assert!(data.starts_with("data:image/png;base64,"), "{data}");
+    let mime = b"image/png";
+    assert_eq!(usize::from(packed[0]), mime.len());
+    assert_eq!(&packed[1..=mime.len()], mime);
+    assert_eq!(&packed[1 + mime.len()..], png.as_slice());
 }
 
 #[tokio::test]

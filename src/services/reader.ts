@@ -30,16 +30,44 @@ export function loadFullArticle(id: number): Promise<ArticleView> {
   return invoke<ArticleView>("load_full_article", { id });
 }
 
+/** Types d'image que Rust reconnaît et laisse passer. */
+const IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+]);
+
 /**
- * La n-ième image de l'article ouvert, chargée par Rust, en adresse `data:`.
+ * Image rendue par Rust en binaire : la longueur de son type (un octet), son
+ * type, puis ses octets. `null` si ce n'est pas une image reconnue.
+ */
+export function imageBlob(data: ArrayBuffer): Blob | null {
+  const bytes = new Uint8Array(data);
+  if (bytes.length < 2) return null;
+  const length = bytes[0];
+  const type = new TextDecoder().decode(bytes.subarray(1, 1 + length));
+  if (!IMAGE_TYPES.has(type) || bytes.length <= 1 + length) return null;
+  return new Blob([bytes.subarray(1 + length)], { type });
+}
+
+/**
+ * La n-ième image de l'article ouvert, chargée par Rust, en binaire : elle
+ * s'affiche par une adresse `blob:`, sans chaîne base64 en mémoire (TAY-59).
  * `requested` : l'utilisateur a demandé les images de cet article.
  */
-export function loadArticleImage(
+export async function loadArticleImage(
   articleId: number,
   index: number,
   requested: boolean,
-): Promise<string> {
-  return invoke<string>("load_article_image", { articleId, index, requested });
+): Promise<Blob | null> {
+  const data = await invoke<ArrayBuffer>("load_article_image", {
+    articleId,
+    index,
+    requested,
+  });
+  return data instanceof ArrayBuffer ? imageBlob(data) : null;
 }
 
 /** Ouvre le n-ième lien de l'article dans le navigateur du système. */

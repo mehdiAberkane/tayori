@@ -12,7 +12,6 @@
 pub mod full_text;
 pub mod images;
 
-use base64::Engine;
 use scraper::{ElementRef, Node as HtmlNode};
 use serde::Serialize;
 use url::Url;
@@ -343,11 +342,17 @@ async fn fetch_image<F: Fetch>(fetcher: &F, url: &Url) -> Result<Vec<u8>, ImageE
     Ok(fetched.body)
 }
 
-/// Une image en adresse `data:`, seule forme que la CSP de la fenêtre accepte.
-fn encode_image(body: &[u8]) -> Result<String, ImageError> {
-    let mime = sniff_image(body).ok_or(ImageError::NotAnImage)?;
-    let data = base64::engine::general_purpose::STANDARD.encode(body);
-    Ok(format!("data:{mime};base64,{data}"))
+/// Une image reconnue, prête à partir en binaire vers la fenêtre : la longueur
+/// de son type (un octet), son type, puis ses octets. La fenêtre en fait une
+/// adresse `blob:` ; une adresse `data:` en base64 prenait jusqu'à 40 Mo de
+/// chaînes dans sa mémoire (TAY-59).
+fn pack_image(mut body: Vec<u8>) -> Result<Vec<u8>, ImageError> {
+    let mime = sniff_image(&body).ok_or(ImageError::NotAnImage)?;
+    let mut head = Vec::with_capacity(1 + mime.len());
+    head.push(u8::try_from(mime.len()).map_err(|_| ImageError::NotAnImage)?);
+    head.extend_from_slice(mime.as_bytes());
+    body.splice(0..0, head);
+    Ok(body)
 }
 
 #[cfg(test)]

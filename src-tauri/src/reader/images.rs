@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard};
 use tokio::sync::Semaphore;
 use url::Url;
 
-use super::{ImageError, MAX_IMAGE_BYTES, encode_image, fetch_image};
+use super::{ImageError, MAX_IMAGE_BYTES, fetch_image, pack_image};
 use crate::net::{Fetch, NetError};
 
 /// Nombre d'images chargées en même temps.
@@ -73,13 +73,14 @@ impl ArticleImages {
         *self.current() = None;
     }
 
-    /// Charge la n-ième image de l'article ouvert, en adresse `data:`.
+    /// Charge la n-ième image de l'article ouvert, prête à partir en binaire
+    /// (`pack_image`).
     pub async fn load<F: Fetch>(
         &self,
         fetcher: &F,
         article_id: i64,
         index: usize,
-    ) -> Result<String, ImageError> {
+    ) -> Result<Vec<u8>, ImageError> {
         let _slot = self
             .slots
             .acquire()
@@ -107,6 +108,6 @@ impl ArticleImages {
         if let Some(open) = self.current().as_mut().filter(|o| o.id == article_id) {
             open.loaded_bytes = open.loaded_bytes.saturating_add(cost);
         }
-        encode_image(&fetched?)
+        pack_image(fetched?)
     }
 }
