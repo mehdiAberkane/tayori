@@ -23,6 +23,8 @@ pub struct ExportFilter {
     pub since: Option<i64>,
     pub exploited_only: bool,
     pub products_only: bool,
+    #[serde(default)]
+    pub pending_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -50,6 +52,7 @@ pub(crate) fn selection(
         since: filter.since,
         exploited_only: filter.exploited_only,
         products_only: filter.products_only,
+        pending_only: filter.pending_only,
         before: None,
         // Un de plus que la limite, pour savoir s'il en reste.
         limit: MAX_PAGE_SIZE + 1,

@@ -14,6 +14,7 @@ fn filter(scope: Scope) -> ExportFilter {
         since: None,
         exploited_only: false,
         products_only: false,
+        pending_only: false,
     }
 }
 

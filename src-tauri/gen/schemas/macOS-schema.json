@@ -753,6 +753,12 @@
           "markdownDescription": "Enables the set_article_read command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_article_triage command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-article-triage",
+          "markdownDescription": "Enables the set_article_triage command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_autostart command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-autostart",
@@ -1279,6 +1285,12 @@
           "type": "string",
           "const": "deny-set-article-read",
           "markdownDescription": "Denies the set_article_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_article_triage command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-article-triage",
+          "markdownDescription": "Denies the set_article_triage command without any pre-configured scope."
         },
         {
           "description": "Denies the set_autostart command without any pre-configured scope.",

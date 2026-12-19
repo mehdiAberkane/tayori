@@ -25,6 +25,7 @@ mod settings;
 mod sources;
 mod summaries;
 mod transfer;
+mod triage;
 mod unread;
 mod vulns;
 
@@ -52,6 +53,7 @@ pub use settings::{AiProvider, AiSettings, ScheduleState, Settings};
 pub use sources::{FetchState, NewSource, Source};
 pub use summaries::{MAX_ARTICLE_SUMMARIES, StoredSummary};
 pub use transfer::SavedArticle;
+pub use triage::Triage;
 pub use vulns::ExploitedState;
 
 /// Nom du fichier de la base dans le dossier de données de l'application.

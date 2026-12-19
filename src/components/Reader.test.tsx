@@ -93,6 +93,25 @@ describe("Reader", () => {
     invokeMock.mockReset();
   });
 
+  it("note le suivi d'un avis qui touche mes produits, et seulement celui-là", () => {
+    const onTriage = vi.fn();
+    const avis = view([], {});
+    avis.article = { ...avis.article, products: ["OpenSSL"], triage: "not_affected" };
+    render(<Reader view={avis} sourceName="Blog" onClose={vi.fn()} onTriage={onTriage} />);
+    const pressed = (name: string) =>
+      screen.getByRole("button", { name }).getAttribute("aria-pressed");
+    expect([pressed("À traiter"), pressed("Corrigé"), pressed("Non concerné")]).toEqual([
+      "false",
+      "false",
+      "true",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "À traiter" }));
+    expect(onTriage).toHaveBeenCalledWith(null);
+    cleanup();
+    render(<Reader view={view([])} sourceName="Blog" onClose={vi.fn()} onTriage={onTriage} />);
+    expect(screen.queryByRole("group", { name: "Suivi de l'avis" })).toBeNull();
+  });
+
   it("propose la fiche de chaque CVE citée", () => {
     const onOpenCve = vi.fn();
     render(

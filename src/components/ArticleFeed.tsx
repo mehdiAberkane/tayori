@@ -6,9 +6,11 @@ import {
   openArticle,
   setArticleRead,
   setArticleKept,
+  setArticleTriage,
   PAGE_SIZE,
   type Article,
   type Scope,
+  type Triage,
 } from "../services/articles";
 import { exportArticles } from "../services/export";
 import { errorMessage, type Source } from "../services/sources";
@@ -74,6 +76,9 @@ export function ArticleFeed({
   /** Seulement les avis qui touchent un produit surveillé. */
   const [productsChoice, setProductsOnly] = useState(false);
   const productsOnly = productsChoice && tracksVulns;
+  /** Parmi eux, ceux qui restent à traiter (TAY-68). */
+  const [pendingChoice, setPendingOnly] = useState(false);
+  const pendingOnly = pendingChoice && productsOnly;
   const searchBox = useRef<HTMLInputElement>(null);
   const [articles, setArticles] = useState<Article[]>([]);
   /** Groupes dépliés : les doublons, par article qui les représente. */
@@ -117,8 +122,9 @@ export function ArticleFeed({
           : null,
       exploitedOnly,
       productsOnly,
+      pendingOnly,
     }),
-    [scopeKey, unreadOnly, search, periodDays, exploitedOnly, productsOnly],
+    [scopeKey, unreadOnly, search, periodDays, exploitedOnly, productsOnly, pendingOnly],
   );
 
   /** Nom en cours de saisie pour enregistrer la recherche ; `null` : fermé. */
@@ -133,6 +139,7 @@ export function ArticleFeed({
     setSearch(preset.search);
     setExploitedOnly(preset.exploitedOnly);
     setProductsOnly(preset.productsOnly);
+    setPendingOnly(false);
     setPeriodDays(0);
     setNaming(null);
     setSaved(null);
@@ -338,6 +345,19 @@ export function ArticleFeed({
     }
   }
 
+  /** Note où en est un avis qui touche un produit surveillé. */
+  async function changeTriage(article: Article, triage: Triage | null) {
+    try {
+      await setArticleTriage(article.id, triage);
+      updateShown((a) => (a.id === article.id ? { ...a, triage } : a));
+      setView((v) =>
+        v && v.article.id === article.id ? { ...v, article: { ...v.article, triage } } : v,
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   /** Exporte en Markdown les articles affichés, pages suivantes comprises. */
   async function exportShown() {
     setError(null);
@@ -415,6 +435,19 @@ export function ArticleFeed({
                   onChange={(e) => setProductsOnly(e.target.checked)}
                 />
                 Mes produits seulement
+              </label>
+            )}
+            {productsOnly && (
+              <label
+                className="flex items-center gap-1"
+                title="Avis ni corrigés ni marqués « non concerné »"
+              >
+                <input
+                  type="checkbox"
+                  checked={pendingOnly}
+                  onChange={(e) => setPendingOnly(e.target.checked)}
+                />
+                À traiter seulement
               </label>
             )}
             <button
@@ -555,6 +588,8 @@ export function ArticleFeed({
             <p className="p-4 text-sm text-muted">
               {search.trim()
                 ? "Aucun article ne correspond à cette recherche."
+                : pendingOnly
+                  ? "Aucun avis à traiter sur vos produits."
                 : productsOnly
                   ? "Aucun avis reçu ne touche vos produits (Réglages, « Mes produits »)."
                   : exploitedOnly
@@ -610,6 +645,7 @@ export function ArticleFeed({
               setView((v) => (v?.article.id === full.article.id ? full : v))
             }
             onOpenCve={setCve}
+            onTriage={(triage) => void changeTriage(view.article, triage)}
           />
         </div>
       )}

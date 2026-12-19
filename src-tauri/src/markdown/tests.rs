@@ -134,3 +134,53 @@ fn le_nom_de_fichier_propose_est_sans_danger() {
     assert_eq!(file_stem("日本"), "tayori");
     assert!(file_stem(&"mot ".repeat(100)).len() <= 60);
 }
+
+#[test]
+fn l_export_dit_ou_en_est_un_avis_qui_touche_mes_produits() {
+    use crate::db::{Article, Triage};
+    let mut article = Article {
+        id: 1,
+        source_id: 1,
+        guid: None,
+        url: None,
+        title: "Faille dans OpenSSL".into(),
+        summary: None,
+        author: None,
+        published_at: None,
+        received_at: NOW,
+        is_read: false,
+        is_kept: false,
+        sort_at: NOW,
+        severity: None,
+        cvss: Some(7.5),
+        epss: None,
+        exploited: false,
+        products: vec!["OpenSSL".into()],
+        group_id: None,
+        sources: 1,
+        url_key: None,
+        watched: Vec::new(),
+        muted_by: None,
+        triage: None,
+    };
+    let empty = sanitize("", None);
+    let clock = Clock::new(NOW, 0);
+    let line = |a: &Article| {
+        article_markdown(a, None, &empty, clock)
+            .lines()
+            .find(|l| l.starts_with("**"))
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        line(&article),
+        "**CVSS 7,5 · Produits : OpenSSL · À traiter**"
+    );
+    article.triage = Some(Triage::Fixed);
+    assert!(line(&article).ends_with("· Corrigé**"));
+    article.triage = Some(Triage::NotAffected);
+    assert!(line(&article).ends_with("· Non concerné**"));
+    // Hors de mes produits, aucun suivi.
+    article.products.clear();
+    assert_eq!(line(&article), "**CVSS 7,5**");
+}

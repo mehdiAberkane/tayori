@@ -127,6 +127,14 @@ fn vulnerability(article: &Article) -> Option<String> {
             .epss
             .map(|p| format!("EPSS {:.1} %", p * 100.0).replace('.', ",")),
         (!products.is_empty()).then(|| format!("Produits : {}", products.join(", "))),
+        (!products.is_empty()).then(|| {
+            match article.triage {
+                None => "À traiter",
+                Some(crate::db::Triage::Fixed) => "Corrigé",
+                Some(crate::db::Triage::NotAffected) => "Non concerné",
+            }
+            .to_owned()
+        }),
     ]
     .into_iter()
     .flatten()

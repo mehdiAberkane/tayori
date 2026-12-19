@@ -31,6 +31,7 @@ fn view(db: &Database, saved: SavedSearch) -> Result<SavedSearchView, String> {
             since: None,
             exploited_only: saved.exploited_only,
             products_only: saved.products_only,
+            pending_only: false,
         })
         .map_err(|e| e.to_string())?;
     Ok(SavedSearchView {
