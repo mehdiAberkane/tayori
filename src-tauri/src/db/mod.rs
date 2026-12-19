@@ -21,6 +21,7 @@ mod retention;
 mod rules;
 mod settings;
 mod sources;
+mod summaries;
 mod transfer;
 mod vulns;
 
@@ -43,6 +44,7 @@ pub use releases::{AgendaStatus, DueRelease, Release, Reminder};
 pub use retention::{MAX_ARTICLES_PER_SOURCE, MAX_PURGED_PER_SOURCE, PurgeLimits};
 pub use settings::{AiProvider, AiSettings, ScheduleState, Settings};
 pub use sources::{FetchState, NewSource, Source};
+pub use summaries::{MAX_ARTICLE_SUMMARIES, StoredSummary};
 pub use transfer::SavedArticle;
 pub use vulns::ExploitedState;
 

@@ -28,7 +28,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
 
-use crate::db::AiProvider;
+use crate::db::{AiProvider, AiSettings};
 
 /// Texte d'article envoyé au modèle, au plus. En octets, car c'est ce qui suit le
 /// mieux le nombre de jetons d'une langue à l'autre (13 000 environ en japonais,
@@ -107,6 +107,27 @@ pub struct Input {
     pub truncated: bool,
     /// Temps laissé au modèle pour répondre.
     timeout: Duration,
+}
+
+impl Input {
+    /// Empreinte de la demande : modèle, consignes et texte envoyé (FNV-1a sur
+    /// 64 bits, stable d'une version à l'autre). Un résumé gardé ne ressert que
+    /// pour la même empreinte (TAY-58).
+    pub fn fingerprint(&self, provider: AiProvider, model: &str) -> String {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let provider = match provider {
+            AiProvider::Off => "off",
+            AiProvider::Ollama => "ollama",
+            AiProvider::Claude => "claude",
+        };
+        for part in [provider, model, self.instructions, &self.message] {
+            for byte in part.bytes().chain([0]) {
+                hash ^= u64::from(byte);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        format!("{hash:016x}")
+    }
 }
 
 /// Texte qui ne peut ni ouvrir ni refermer une balise de la demande, et sans
@@ -188,6 +209,23 @@ impl Writer {
             Self::Ollama(_) => AiProvider::Ollama,
             Self::Claude(_) => AiProvider::Claude,
         }
+    }
+
+    /// Le nom du modèle (jamais la clé).
+    pub fn model(&self) -> &str {
+        match self {
+            Self::Ollama(model) => model,
+            Self::Claude(_) => claude::MODEL,
+        }
+    }
+}
+
+/// Le modèle que les réglages désignent, sans sortir la clé du coffre.
+pub fn chosen_model(settings: &AiSettings) -> Option<(AiProvider, &str)> {
+    match settings.provider {
+        AiProvider::Off => None,
+        AiProvider::Ollama => Some((AiProvider::Ollama, settings.ollama_model.as_str())),
+        AiProvider::Claude => Some((AiProvider::Claude, claude::MODEL)),
     }
 }
 

@@ -58,6 +58,7 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
         [
             "affected_products",
             "article_cves",
+            "article_summaries",
             "articles",
             "articles_fts",
             "categories",
@@ -437,6 +438,7 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
         [
             "affected_products",
             "article_cves",
+            "article_summaries",
             "articles",
             "articles_fts",
             "categories",
@@ -1817,4 +1819,103 @@ fn le_filtre_mes_produits_ne_depend_pas_du_nombre_de_produits_surveilles() {
     };
     let (few, many) = (steps(10), steps(5_000));
     assert!(f64::from(many) < f64::from(few) * 1.5, "{few} → {many}");
+}
+
+// --- Résumés d'articles gardés (TAY-58) -----------------------------------------
+
+#[test]
+fn un_resume_garde_ne_ressert_que_pour_la_meme_demande_et_part_avec_l_article() {
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    remplir(&mut db, id, 3);
+    let ids: Vec<i64> = db
+        .list_articles_page(&ArticleQuery {
+            limit: 10,
+            ..ArticleQuery::default()
+        })
+        .unwrap()
+        .iter()
+        .map(|a| a.id)
+        .collect();
+    db.save_article_summary(ids[0], AiProvider::Claude, "m", "aaa", ("- Un.", true), NOW)
+        .unwrap();
+    assert_eq!(
+        db.article_summary(ids[0], "aaa").unwrap(),
+        Some(StoredSummary {
+            provider: AiProvider::Claude,
+            text: "- Un.".into(),
+            truncated: true
+        })
+    );
+    // Autre modèle ou autre texte : autre empreinte, rien ne ressert.
+    assert_eq!(db.article_summary(ids[0], "bbb").unwrap(), None);
+    assert_eq!(db.article_summary(ids[1], "aaa").unwrap(), None);
+    // Le nouveau résumé remplace l'ancien.
+    db.save_article_summary(
+        ids[0],
+        AiProvider::Ollama,
+        "n",
+        "bbb",
+        ("- Deux.", false),
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(db.article_summary(ids[0], "aaa").unwrap(), None);
+    assert!(db.article_summary(ids[0], "bbb").unwrap().is_some());
+    // Un article disparu n'a plus de résumé, et ne peut pas en recevoir.
+    db.delete_source(id).unwrap();
+    assert_eq!(db.article_summary(ids[0], "bbb").unwrap(), None);
+    db.save_article_summary(
+        ids[1],
+        AiProvider::Claude,
+        "m",
+        "ccc",
+        ("- Trois.", false),
+        NOW,
+    )
+    .unwrap();
+    let count: i64 = db
+        .conn
+        .query_row("SELECT count(*) FROM article_summaries", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[test]
+fn les_resumes_gardes_sont_bornes_et_hors_de_la_sauvegarde() {
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let n = MAX_ARTICLE_SUMMARIES as usize + 5;
+    remplir(&mut db, id, n);
+    let ids: Vec<i64> = db
+        .conn
+        .prepare("SELECT id FROM articles ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for (i, &article) in ids.iter().enumerate() {
+        let text = format!("- Résumé secret {i}.");
+        db.save_article_summary(
+            article,
+            AiProvider::Claude,
+            "m",
+            "f",
+            (&text, false),
+            NOW + i as i64,
+        )
+        .unwrap();
+    }
+    let count: u32 = db
+        .conn
+        .query_row("SELECT count(*) FROM article_summaries", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, MAX_ARTICLE_SUMMARIES);
+    // Les plus anciens sont oubliés, les plus récents restent.
+    assert_eq!(db.article_summary(ids[0], "f").unwrap(), None);
+    assert!(db.article_summary(ids[n - 1], "f").unwrap().is_some());
+    let backup = crate::transfer::build_backup(&db, NOW).unwrap();
+    let json = serde_json::to_string(&backup).unwrap();
+    assert!(!json.contains("Résumé secret"));
 }

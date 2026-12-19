@@ -8,7 +8,7 @@ use tauri::webview::InvokeRequest;
 use tauri::{App, WebviewWindow, WebviewWindowBuilder};
 
 use super::*;
-use crate::db::{Database, NewArticle, NewSource};
+use crate::db::{AiProvider, Database, NewArticle, NewSource};
 
 struct Window {
     app: App<MockRuntime>,
@@ -461,6 +461,45 @@ fn les_resumes_sont_coupes_par_defaut() {
     );
     w.ok("cancel_summary", json!({}));
     w.err("install_update", json!({}));
+}
+
+/// Rouvrir un article déjà résumé n'appelle aucun modèle (TAY-58) : le
+/// résumé gardé revient tel quel, sans joindre Ollama.
+#[test]
+fn un_article_deja_resume_rend_son_resume_garde() {
+    let w = Window::open();
+    let source = w.seed();
+    let html = format!("<p>{}</p>", "Un long texte d'article. ".repeat(30));
+    w.ok(
+        "update_ai_settings",
+        json!({ "provider": "ollama", "ollamaModel": "mistral" }),
+    );
+    {
+        let mut db = w.db();
+        let long = NewArticle {
+            guid: Some("long".into()),
+            title: "Long".into(),
+            content: Some(html.clone()),
+            ..NewArticle::default()
+        };
+        db.insert_articles(source, &[long], 10).unwrap();
+        let input = crate::summary::prepare("Long", &html).unwrap();
+        let fingerprint = input.fingerprint(AiProvider::Ollama, "mistral");
+        db.save_article_summary(
+            3,
+            AiProvider::Ollama,
+            "mistral",
+            &fingerprint,
+            ("- Gardé.", false),
+            5,
+        )
+        .unwrap();
+    }
+    let summary = w.ok("summarize_article", json!({ "articleId": 3 }));
+    assert_eq!(
+        summary,
+        json!({ "text": "- Gardé.", "truncated": false, "provider": "ollama" })
+    );
 }
 
 #[test]
