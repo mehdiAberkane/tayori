@@ -12,6 +12,8 @@ export interface Release {
   /** Nombre d'épisodes prévus. */
   episodes: number | null;
   airsAt: number;
+  /** AniList a donné une affiche pour la série (`loadSeriesCover`). */
+  hasCover: boolean;
 }
 
 export interface Reminder {
@@ -40,6 +42,14 @@ export function setAgendaEnabled(enabled: boolean): Promise<Agenda> {
 
 export function setReminder(seriesId: number, remind: boolean): Promise<Agenda> {
   return invoke<Agenda>("set_reminder", { seriesId, remind });
+}
+
+/**
+ * Affiche d'une série de la semaine, en adresse `data:` : Tayori la télécharge
+ * depuis AniList, la fenêtre ne charge rien elle-même.
+ */
+export function loadSeriesCover(seriesId: number): Promise<string> {
+  return invoke<string>("load_series_cover", { seriesId });
 }
 
 /** Ouvre la page d'une série dans le navigateur du système. */

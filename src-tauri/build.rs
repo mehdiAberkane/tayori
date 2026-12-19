@@ -85,6 +85,7 @@ fn main() {
         "set_agenda_enabled",
         "set_reminder",
         "open_series",
+        "load_series_cover",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

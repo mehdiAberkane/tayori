@@ -84,6 +84,7 @@ fn item(id: i64, series_id: i64, title: &str, airs_at: i64) -> Release {
         episode: Some(5),
         episodes: None,
         airs_at,
+        cover: None,
     }
 }
 
@@ -106,6 +107,50 @@ async fn la_semaine_est_lue_page_par_page() {
         asked[1].1["variables"],
         json!({ "page": 2, "perPage": 50, "from": 99, "to": 200 })
     );
+}
+
+// TAY-70 : l'adresse de l'affiche n'est gardée que si elle est sur le site
+// d'images d'AniList ; la fenêtre ne voit que son existence.
+#[tokio::test]
+async fn l_affiche_n_est_gardee_que_sur_le_site_d_images_d_anilist() {
+    let cover = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/small/bx10-a.jpg";
+    let with = |id, raw: Value| {
+        let mut s = schedule(id, id * 10, "Série", 100);
+        s["media"]["coverImage"] = json!({ "medium": raw });
+        s
+    };
+    let net = Fake::new(vec![Ok(page(
+        &[
+            with(1, json!(cover)),
+            with(2, json!("https://exemple.fr/a.jpg")),
+            with(3, Value::Null),
+            schedule(4, 40, "Sans affiche", 100),
+        ],
+        false,
+    ))]);
+    let found = anilist::releases(&net, 100, 200).await.unwrap();
+    let covers: Vec<_> = found.iter().map(|r| r.cover.as_deref()).collect();
+    assert_eq!(covers, [Some(cover), None, None, None]);
+    let asked = &net.asked.lock().unwrap()[0].1;
+    assert!(
+        asked["query"]
+            .as_str()
+            .unwrap()
+            .contains("coverImage { medium }")
+    );
+
+    let db = enabled();
+    lock(&db).save_releases(&found, NOW).unwrap();
+    let mut listed = lock(&db).list_releases(0).unwrap();
+    listed.sort_by_key(|r| r.id);
+    assert_eq!(listed[0].cover.as_deref(), Some(cover));
+    assert_eq!(lock(&db).series_cover(10).unwrap().as_deref(), Some(cover));
+    assert_eq!(lock(&db).series_cover(20).unwrap(), None);
+    assert_eq!(lock(&db).series_cover(999).unwrap(), None);
+    let shown = serde_json::to_value(&listed[..2]).unwrap();
+    assert_eq!(shown[0]["hasCover"], json!(true));
+    assert_eq!(shown[1]["hasCover"], json!(false));
+    assert!(shown[0].get("cover").is_none(), "l'adresse reste côté Rust");
 }
 
 #[tokio::test]

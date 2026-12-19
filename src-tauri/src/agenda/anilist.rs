@@ -24,7 +24,7 @@ const QUERY: &str = "query ($page: Int, $perPage: Int, $from: Int, $to: Int) {
     pageInfo { hasNextPage }
     airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) {
       id episode airingAt
-      media { id episodes isAdult title { romaji english native } }
+      media { id episodes isAdult title { romaji english native } coverImage { medium } }
     }
   }
 }";
@@ -69,6 +69,12 @@ struct Media {
     episodes: Option<u32>,
     is_adult: Option<bool>,
     title: Option<Title>,
+    cover_image: Option<CoverImage>,
+}
+
+#[derive(Deserialize)]
+struct CoverImage {
+    medium: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -76,6 +82,25 @@ struct Title {
     romaji: Option<String>,
     english: Option<String>,
     native: Option<String>,
+}
+
+/// Seul hôte d'où une affiche est chargée.
+const COVER_HOST: &str = "s4.anilist.co";
+const MAX_COVER_URL_BYTES: usize = 512;
+
+/// Adresse d'affiche acceptée : https, sur le site d'images d'AniList, sans
+/// port ni identifiants. Toute autre adresse reçue est ignorée.
+pub fn cover_url(raw: &str) -> Option<Url> {
+    if raw.len() > MAX_COVER_URL_BYTES {
+        return None;
+    }
+    let url = Url::parse(raw).ok()?;
+    let plain = url.scheme() == "https"
+        && url.host_str() == Some(COVER_HOST)
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    plain.then_some(url)
 }
 
 /// Page d'un anime, faite d'un numéro : aucune adresse reçue n'est ouverte.
@@ -109,6 +134,11 @@ fn release(schedule: Schedule, from: i64, to: i64) -> Option<Release> {
         episode: schedule.episode,
         episodes: media.episodes,
         airs_at: schedule.airing_at,
+        cover: media
+            .cover_image
+            .and_then(|c| c.medium)
+            .and_then(|raw| cover_url(&raw))
+            .map(String::from),
     })
 }
 

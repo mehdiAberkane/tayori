@@ -4,7 +4,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
 
-use super::{AppDb, lock, now};
+use super::{AppDb, AppNet, lock, now};
+use crate::agenda::covers::Covers;
 use crate::agenda::{Agenda, DAYS, MAX_REMINDERS, NOTIFY_FROM_HOUR, anilist};
 use crate::db::{Database, Release, Reminder};
 
@@ -75,6 +76,22 @@ pub fn set_reminder(
 
 fn unknown() -> String {
     "cette série n'est plus dans l'agenda".to_owned()
+}
+
+/// Affiche d'une série de la semaine, en adresse `data:`. Comme pour
+/// `open_series`, la fenêtre ne donne qu'un numéro : l'adresse est celle
+/// qu'AniList a donnée et que Tayori a vérifiée.
+#[tauri::command]
+pub async fn load_series_cover(
+    db: State<'_, AppDb>,
+    net: State<'_, AppNet>,
+    covers: State<'_, Covers>,
+    series_id: i64,
+) -> Result<String, String> {
+    let cover = lock(&db)?
+        .series_cover(series_id)?
+        .ok_or_else(|| "pas d'affiche pour cette série".to_owned())?;
+    covers.load(&net.0, &cover).await
 }
 
 /// Ouvre la page d'une série dans le navigateur. La fenêtre ne donne qu'un numéro

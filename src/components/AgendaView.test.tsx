@@ -28,6 +28,7 @@ const release = (over: Partial<Release> = {}): Release => ({
   episode: 5,
   episodes: 12,
   airsAt: at(14, 16),
+  hasCover: false,
   ...over,
 });
 
@@ -112,6 +113,37 @@ describe("AgendaView", () => {
       expect(screen.getByRole("alert").textContent).toBe("impossible d'ouvrir le navigateur"),
     );
     expect(invokeMock).toHaveBeenCalledWith("open_series", { seriesId: 10 });
+  });
+
+  it("montre l'affiche chargée par Tayori, une seule fois par série, sinon un emplacement vide", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    agenda.releases = [
+      release({ id: 1, seriesId: 10, hasCover: true }),
+      release({ id: 2, seriesId: 20, title: "Sans affiche" }),
+      release({ id: 3, seriesId: 30, title: "Refusée", hasCover: true }),
+      release({ id: 4, seriesId: 40, title: "Pas une image", hasCover: true }),
+    ];
+    invokeMock.mockImplementation(async (cmd, args) => {
+      if (cmd !== "load_series_cover") return agenda;
+      const { seriesId } = args as { seriesId: number };
+      if (seriesId === 30) throw "affiche refusée : format non reconnu";
+      return seriesId === 40 ? "javascript:alert(1)" : png;
+    });
+    const { container } = render(<AgendaView />);
+    await waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe(png));
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(container.querySelector("img")?.getAttribute("alt")).toBe("");
+    expect(screen.getAllByTestId("cover")).toHaveLength(4);
+    const asked = () =>
+      invokeMock.mock.calls.filter(([cmd]) => cmd === "load_series_cover").map(([, a]) => a);
+    expect(asked()).toEqual([{ seriesId: 10 }, { seriesId: 30 }, { seriesId: 40 }]);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // Une mise à jour de l'agenda ne recharge pas l'affiche déjà reçue.
+    await waitFor(() => expect(updated).not.toBeNull());
+    await act(async () => updated?.());
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(png);
+    expect(asked().filter((a) => (a as { seriesId: number }).seriesId === 10)).toHaveLength(1);
   });
 
   it("se coupe", async () => {
