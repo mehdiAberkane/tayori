@@ -32,7 +32,7 @@ pub fn update_unread<R: Runtime>(app: &AppHandle<R>) {
     let Some(db) = app.try_state::<AppDb>() else {
         return;
     };
-    let total = lock(&db.0).unread_counts().map(|c| c.total).unwrap_or(0);
+    let total = lock(&db.0).unread_total().unwrap_or(0);
     let _ = tray.set_tooltip(Some(tooltip(total)));
 }
 

@@ -311,6 +311,12 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE sources ADD COLUMN body_hash TEXT;
     "#,
+    // Version 24 : les doublons non lus se comptent sur un index, sans lire
+    // les articles (TAY-55).
+    r#"
+    CREATE INDEX idx_articles_unread_group ON articles(group_id)
+        WHERE group_id IS NOT NULL AND is_read = 0;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.
