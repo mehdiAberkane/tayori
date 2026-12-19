@@ -41,6 +41,7 @@ fn main() {
         "load_article_image",
         "open_article_link",
         "set_article_kept",
+        "cve_sheet",
         "saved_searches",
         "save_search",
         "delete_saved_search",

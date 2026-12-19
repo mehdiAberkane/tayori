@@ -10,6 +10,7 @@ mod appearance;
 mod article_filter;
 mod articles;
 mod categories;
+mod cves;
 mod digests;
 mod full_text;
 mod groups;
@@ -39,6 +40,7 @@ pub use articles::{
     index_texts,
 };
 pub use categories::Category;
+pub use cves::{AffectedProduct, CveSheet, MAX_SHEET_ARTICLES};
 pub use digests::{Digest, DigestArticle, DigestTopic, KEEP_DAYS};
 pub use full_text::FullText;
 pub use health::{MOVE_CONFIRM_SECS, Publications};

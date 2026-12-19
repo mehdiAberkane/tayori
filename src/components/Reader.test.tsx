@@ -93,6 +93,23 @@ describe("Reader", () => {
     invokeMock.mockReset();
   });
 
+  it("propose la fiche de chaque CVE citée", () => {
+    const onOpenCve = vi.fn();
+    render(
+      <Reader
+        view={view([], { cves: ["CVE-2021-44228", "CVE-2024-3094"] })}
+        sourceName="Blog"
+        onClose={vi.fn()}
+        onOpenCve={onOpenCve}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "CVE-2024-3094" }));
+    expect(onOpenCve).toHaveBeenCalledWith("CVE-2024-3094");
+    cleanup();
+    render(<Reader view={view([], { cves: [] })} sourceName="Blog" onClose={vi.fn()} onOpenCve={onOpenCve} />);
+    expect(screen.queryByText("Failles citées :")).toBeNull();
+  });
+
   it("affiche titre, source, auteur et le contenu structuré (code compris)", () => {
     const { container } = setup(
       view([

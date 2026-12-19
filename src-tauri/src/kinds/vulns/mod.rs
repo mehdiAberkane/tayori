@@ -22,7 +22,7 @@ use url::Url;
 use crate::db::NewArticle;
 use crate::feeds::MAX_ENTRIES_PER_FEED;
 
-pub use cve::{MAX_CVES_PER_ARTICLE, cited_cves};
+pub use cve::{MAX_CVES_PER_ARTICLE, cited_cves, cve_id};
 pub use kev::exploited_cves;
 
 pub const KEV_URL: &str =

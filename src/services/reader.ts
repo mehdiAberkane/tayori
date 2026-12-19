@@ -18,6 +18,8 @@ export interface ArticleView {
   summarizer: AiProvider | null;
   /** Article entier : déjà là, à la demande, ou à charger dès l'ouverture. */
   fullText?: "unavailable" | "available" | "automatic" | "loaded";
+  /** CVE citées par l'article, pour ouvrir leur fiche. */
+  cves?: string[];
 }
 
 /** Article pour le lecteur ; il est marqué lu. */

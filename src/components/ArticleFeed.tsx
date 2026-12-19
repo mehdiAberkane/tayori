@@ -13,6 +13,7 @@ import {
 import { exportArticles } from "../services/export";
 import { errorMessage, type Source } from "../services/sources";
 import { ArticleList } from "./ArticleList";
+import { CveSheetView } from "./CveSheetView";
 import { Reader } from "./Reader";
 import { isVulnSource } from "../services/vulns";
 import { readArticle, type ArticleView } from "../services/reader";
@@ -85,6 +86,8 @@ export function ArticleFeed({
   const [exporting, setExporting] = useState(false);
   /** Article affiché dans le lecteur. */
   const [view, setView] = useState<ArticleView | null>(null);
+  /** Fiche de CVE ouverte depuis le lecteur, à la place de l'article. */
+  const [cve, setCve] = useState<string | null>(null);
   /** Nouveaux articles arrivés en arrière-plan, pas encore affichés. */
   const [arrivals, setArrivals] = useState(0);
   /** Recharge demandée depuis le bandeau des nouveaux articles. */
@@ -287,6 +290,7 @@ export function ArticleFeed({
   async function open(article: Article) {
     try {
       setView(await readArticle(article.id));
+      setCve(null);
       if (!article.isRead) {
         setRead(article, true);
         onReadChanged();
@@ -584,7 +588,17 @@ export function ArticleFeed({
           non lu · s : à lire plus tard · d : autres sources · / : chercher
         </p>
       </section>
-      {view && (
+      {view && cve && (
+        <div className="min-w-0 flex-1">
+          <CveSheetView
+            cve={cve}
+            sourceNames={sourceNames}
+            onBack={() => setCve(null)}
+            onOpenArticle={(a) => void open(a)}
+          />
+        </div>
+      )}
+      {view && !cve && (
         <div className="min-w-0 flex-1">
           <Reader
             view={view}
@@ -595,6 +609,7 @@ export function ArticleFeed({
               // Un autre article a pu être ouvert entre-temps.
               setView((v) => (v?.article.id === full.article.id ? full : v))
             }
+            onOpenCve={setCve}
           />
         </div>
       )}
