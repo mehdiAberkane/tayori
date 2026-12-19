@@ -7,7 +7,22 @@ import type { ArticleView, ReaderNode } from "../services/reader";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const invokeMock = vi.mocked(invoke);
 
-const PNG = "data:image/png;base64,iVBORw0KGgo=";
+/** Image comme Rust la rend : longueur du type, type, octets. */
+function packed(type: string, body: number[]): ArrayBuffer {
+  const head = new TextEncoder().encode(type);
+  return new Uint8Array([head.length, ...head, ...body]).buffer;
+}
+const PNG = packed("image/png", [0x89, 0x50, 0x4e, 0x47]);
+const BLOB_URL = "blob:tayori/image";
+const created: Blob[] = [];
+const revoked: string[] = [];
+URL.createObjectURL = (blob: Blob) => {
+  created.push(blob);
+  return BLOB_URL;
+};
+URL.revokeObjectURL = (url: string) => {
+  revoked.push(url);
+};
 
 function view(content: ReaderNode[], over: Partial<ArticleView> = {}): ArticleView {
   return {
@@ -157,12 +172,19 @@ describe("Reader", () => {
     );
   });
 
-  it("les images sont chargées par Rust et affichées en data:", async () => {
+  it("les images arrivent de Rust en binaire et s'affichent par une adresse blob:", async () => {
     invokeMock.mockResolvedValue(PNG);
+    created.length = 0;
+    revoked.length = 0;
     setup(view([{ type: "image", index: 0, alt: "Schéma" }]));
     show(/Image : Schéma/);
     const img = (await screen.findByAltText("Schéma")) as HTMLImageElement;
-    expect(img.getAttribute("src")).toBe(PNG);
+    expect(img.getAttribute("src")).toBe(BLOB_URL);
+    expect(created).toHaveLength(1);
+    expect(created[0].type).toBe("image/png");
+    expect(created[0].size).toBe(4);
+    cleanup();
+    expect(revoked).toEqual([BLOB_URL]);
     expect(invokeMock).toHaveBeenCalledWith("load_article_image", {
       articleId: 9,
       index: 0,
@@ -170,12 +192,19 @@ describe("Reader", () => {
     });
   });
 
-  it("une réponse qui n'est pas une image data: est ignorée", async () => {
-    invokeMock.mockResolvedValue("https://evil.fr/pixel.gif");
+  it.each([
+    ["une adresse", "https://evil.fr/pixel.gif"],
+    ["un type qui n'est pas une image", packed("text/html", [0x3c])],
+    ["du SVG", packed("image/svg+xml", [0x3c])],
+    ["une image vide", packed("image/png", [])],
+  ])("une réponse qui n'est pas une image reconnue est ignorée : %s", async (_, answer) => {
+    invokeMock.mockResolvedValue(answer);
+    created.length = 0;
     setup(view([{ type: "image", index: 0, alt: "Pixel" }]));
     show(/Image : Pixel/);
-    await waitFor(() => expect(invokeMock).toHaveBeenCalled());
+    await screen.findByText("Image indisponible : Pixel");
     expect(screen.queryByAltText("Pixel")).toBeNull();
+    expect(created).toHaveLength(0);
   });
 
   it("seules les images proches de la zone visible sont demandées", async () => {
