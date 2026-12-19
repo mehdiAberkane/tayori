@@ -132,7 +132,9 @@ pub fn set_article_read<R: Runtime>(
     id: i64,
     read: bool,
 ) -> Result<bool, String> {
-    let changed = lock(&db)?.set_read(id, read).map_err(|e| e.to_string())?;
+    let changed = lock(&db)?
+        .set_read(id, read, now())
+        .map_err(|e| e.to_string())?;
     crate::tray::update_unread(&app);
     Ok(changed)
 }

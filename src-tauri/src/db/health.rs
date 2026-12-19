@@ -15,6 +15,8 @@ pub struct Publications {
     pub oldest_at: Option<i64>,
     /// Articles datés d'après le début de la période demandée.
     pub recent: u32,
+    /// Parmi eux, ceux qui ont été lus un par un (TAY-65).
+    pub opened: u32,
 }
 
 /// Temps au bout duquel une redirection revue peut être proposée.
@@ -27,7 +29,9 @@ impl Database {
             "SELECT id, created_at, last_article_at,
                     (SELECT min(sort_at) FROM articles WHERE source_id = sources.id),
                     (SELECT count(*) FROM articles
-                     WHERE source_id = sources.id AND sort_at >= ?1)
+                     WHERE source_id = sources.id AND sort_at >= ?1),
+                    (SELECT count(*) FROM articles
+                     WHERE source_id = sources.id AND sort_at >= ?1 AND read_at IS NOT NULL)
              FROM sources ORDER BY id",
         )?;
         let rows = stmt.query_map(params![since], |row| {
@@ -37,9 +41,19 @@ impl Database {
                 last_article_at: row.get(2)?,
                 oldest_at: row.get(3)?,
                 recent: row.get(4)?,
+                opened: row.get(5)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Date depuis laquelle les lectures sont notées (`read_at`) ; avant, un
+    /// article lu ne dit pas s'il a été ouvert.
+    pub fn read_stats_since(&self) -> DbResult<i64> {
+        Ok(self
+            .setting("read_stats_since")?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0))
     }
 
     /// Note l'adresse vers laquelle le site renvoie pour de bon, ou l'oublie.

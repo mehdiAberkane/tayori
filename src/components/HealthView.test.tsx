@@ -34,6 +34,7 @@ const state = (sourceId: number, over: Partial<SourceHealth> = {}): SourceHealth
   perWeek: 14,
   intervalMinutes: 30,
   suggestedMinutes: null,
+  reading: null,
   ...over,
 });
 
@@ -58,6 +59,26 @@ describe("HealthView", () => {
   afterEach(() => {
     cleanup();
     invokeMock.mockReset();
+  });
+
+  it("signale une source jamais lue et dit ce qui a été lu des autres", async () => {
+    setup(
+      [src(1, "Ignorée"), src(2, "Lue"), src(3, "Discrète")],
+      [
+        state(1, { reading: { received: 40, read: 0 } }),
+        state(2, { reading: { received: 40, read: 3 } }),
+        state(3, { reading: { received: 2, read: 0 } }),
+      ],
+    );
+    await screen.findByRole("region", { name: "À améliorer" });
+    const improve = group("À améliorer");
+    expect(improve.getByText(/Jamais lue : aucun de ses 40 articles/)).toBeTruthy();
+    expect(improve.getByRole("button", { name: "Supprimer Ignorée" })).toBeTruthy();
+    const fine = group("En bonne santé");
+    expect(fine.getByText(/3 lus sur 40/)).toBeTruthy();
+    // Trop peu d'articles pour en juger.
+    expect(fine.getByText(/0 lu sur 2/)).toBeTruthy();
+    expect(screen.queryAllByText(/Jamais lue/)).toHaveLength(1);
   });
 
   it("range les sources selon ce qu'elles demandent", async () => {

@@ -11,12 +11,21 @@ pub(crate) fn all(db: &Database, now: i64) -> Result<Vec<SourceHealth>, String> 
     let settings = db.settings().map_err(|e| e.to_string())?;
     let start = window_start(now, settings.keep_read_days);
     let publications = db.publications(start).map_err(|e| e.to_string())?;
+    let reads_since = db.read_stats_since().map_err(|e| e.to_string())?;
     // Les deux listes sont rangées par identifiant de source.
     let states = db.schedule_states().map_err(|e| e.to_string())?;
     Ok(publications
         .iter()
         .zip(&states)
-        .map(|(p, state)| assess(p, state, settings.refresh_interval_minutes, now, start))
+        .map(|(p, state)| {
+            assess(
+                p,
+                state,
+                settings.refresh_interval_minutes,
+                now,
+                (start, reads_since),
+            )
+        })
         .collect())
 }
 

@@ -228,14 +228,14 @@ fn lire_un_article_lit_ses_doublons_de_meme_adresse_et_le_total_le_compte_une_fo
     assert_eq!(counts.total, 2);
     assert_eq!(counts.by_source.iter().map(|c| c.count).sum::<u64>(), 3);
 
-    assert!(f.db.set_read(b, true).unwrap());
+    assert!(f.db.set_read(b, true, NOW).unwrap());
     let read = |id| f.db.get_article(id).unwrap().unwrap().is_read;
     assert!(read(a) && read(b) && !read(alone));
-    assert!(f.db.set_read(a, false).unwrap());
+    assert!(f.db.set_read(a, false, NOW).unwrap());
     assert!(!read(a) && read(b), "non lu ne touche que lui");
-    assert!(f.db.set_read(alone, true).unwrap());
+    assert!(f.db.set_read(alone, true, NOW).unwrap());
     assert_eq!(f.db.unread_counts().unwrap().total, 1);
-    assert!(!f.db.set_read(9999, true).unwrap());
+    assert!(!f.db.set_read(9999, true, NOW).unwrap());
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn recopier_un_titre_ne_prend_pas_la_place_de_l_article_ni_ne_le_fait_lire() {
     assert_eq!(f.all(), [(original, 2)], "l'original représente le groupe");
 
     let read = |id| f.db.get_article(id).unwrap().unwrap().is_read;
-    assert!(f.db.set_read(copy, true).unwrap());
+    assert!(f.db.set_read(copy, true, NOW).unwrap());
     assert!(
         read(copy) && !read(original),
         "lire la copie ne lit pas l'original"
@@ -285,8 +285,8 @@ fn recopier_un_titre_ne_prend_pas_la_place_de_l_article_ni_ne_le_fait_lire() {
     };
     assert_eq!(f.rows(&unread), [(original, 2)]);
 
-    f.db.set_read(copy, false).unwrap();
-    assert!(f.db.set_read(original, true).unwrap());
+    f.db.set_read(copy, false, NOW).unwrap();
+    assert!(f.db.set_read(original, true, NOW).unwrap());
     assert!(read(original) && !read(copy), "ni l'inverse");
     assert_eq!(
         f.rows(&unread),
@@ -307,7 +307,7 @@ fn le_resume_du_jour_part_du_premier_article_recu() {
         found.into_iter().map(|a| a.source).collect()
     };
     assert_eq!(sources(&f), ["Source 0"]);
-    f.db.set_read(f.db.article_twins(copy).unwrap()[0].id, true)
+    f.db.set_read(f.db.article_twins(copy).unwrap()[0].id, true, NOW)
         .unwrap();
     assert_eq!(sources(&f), ["Source 1"], "l'original lu, la copie reste");
 }
