@@ -82,11 +82,16 @@ impl Database {
              FROM articles a
              JOIN sources s ON s.id = a.source_id
              WHERE a.is_read = 0 AND a.sort_at >= ?1 AND s.category_id IS ?2
+               AND NOT EXISTS (
+                 SELECT 1 FROM articles o JOIN sources os ON os.id = o.source_id
+                 WHERE o.group_id = a.group_id AND o.id < a.id AND o.is_read = 0
+                   AND o.sort_at >= ?1 AND os.category_id IS ?2)
              ORDER BY a.sort_at DESC, a.id DESC",
         )?;
         let mut rows = stmt.query(params![since, category_id])?;
         let mut found = Vec::new();
-        // La même annonce n'est résumée qu'une fois.
+        // La même annonce n'est résumée qu'une fois, d'après le premier article
+        // reçu (TAY-45), comme dans la liste.
         let mut groups = std::collections::HashSet::new();
         while found.len() < limit
             && let Some(row) = rows.next()?

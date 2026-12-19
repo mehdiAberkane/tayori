@@ -56,6 +56,8 @@ pub struct Article {
     pub group_id: Option<i64>,
     /// Nombre de sources qui en parlent (1 : celle de l'article).
     pub sources: u32,
+    /// Adresse nettoyée : le lire lit aussi les doublons qui ont la même.
+    pub url_key: Option<String>,
     /// Mots-clés suivis trouvés dans l'article (rempli par la commande).
     pub watched: Vec<String>,
     /// Mot-clé masqué trouvé : l'article est replié (rempli par la commande).
@@ -145,7 +147,8 @@ pub(super) const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summa
      severity, cvss, epss,
      EXISTS (SELECT 1 FROM article_cves c JOIN exploited_cves e ON e.cve = c.cve
              WHERE c.article_id = articles.id),
-     group_id, max(1, (SELECT COUNT(*) FROM articles g WHERE g.group_id = articles.group_id))";
+     group_id, max(1, (SELECT COUNT(*) FROM articles g WHERE g.group_id = articles.group_id)),
+     url_key";
 
 pub(super) fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
     Ok(Article {
@@ -169,6 +172,7 @@ pub(super) fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
         exploited: row.get(15)?,
         group_id: row.get(16)?,
         sources: row.get(17)?,
+        url_key: row.get(18)?,
         products: Vec::new(),
         watched: Vec::new(),
         muted_by: None,
@@ -189,9 +193,10 @@ pub(super) fn page_sql(query: &ArticleQuery) -> Option<(String, FilterSql)> {
     if query.unread_only {
         sql.conditions.push("is_read = 0");
     }
-    // Un seul article par groupe : le plus récent de ceux que le filtre garde.
-    // Dans la sous-requête, les noms sans préfixe désignent `newer`.
-    let newer: String = sql.conditions.iter().map(|c| format!(" AND {c}")).collect();
+    // Un seul article par groupe : le premier reçu de ceux que le filtre garde.
+    // Le plus récent serait celui d'un flux qui recopie le titre d'un autre
+    // (TAY-45). Dans la sous-requête, les noms sans préfixe désignent `older`.
+    let older: String = sql.conditions.iter().map(|c| format!(" AND {c}")).collect();
     let (before_sort, before_id) = query.before.unwrap_or((i64::MAX, i64::MAX));
     sql.conditions
         .push("(sort_at, id) < (:before_sort, :before_id)");
@@ -200,9 +205,9 @@ pub(super) fn page_sql(query: &ArticleQuery) -> Option<(String, FilterSql)> {
     sql.params.push((":limit", Box::new(query.limit)));
     let text = format!(
         "SELECT {ARTICLE_COLUMNS} FROM articles WHERE {}
-             AND NOT EXISTS (SELECT 1 FROM articles newer
-                 WHERE newer.group_id = articles.group_id
-                   AND (newer.sort_at, newer.id) > (articles.sort_at, articles.id){newer})
+             AND NOT EXISTS (SELECT 1 FROM articles older
+                 WHERE older.group_id = articles.group_id
+                   AND older.id < articles.id{older})
              ORDER BY sort_at DESC, id DESC LIMIT :limit",
         sql.conditions.join(" AND ")
     );
@@ -475,18 +480,6 @@ impl Database {
             .query_row(params![source_id], |row| row.get(0))?;
         // COUNT(*) n'est jamais négatif.
         Ok(count.unsigned_abs())
-    }
-
-    /// Marque un article lu, et avec lui ses doublons ; ou non lu, lui seul.
-    pub fn set_read(&self, article_id: i64, read: bool) -> DbResult<bool> {
-        let sql = if read {
-            "UPDATE articles SET is_read = 1 WHERE id = ?1
-                OR group_id = (SELECT group_id FROM articles WHERE id = ?1)"
-        } else {
-            "UPDATE articles SET is_read = 0 WHERE id = ?1"
-        };
-        let n = self.conn.prepare_cached(sql)?.execute([article_id])?;
-        Ok(n > 0)
     }
 
     pub fn set_kept(&self, article_id: i64, kept: bool) -> DbResult<bool> {

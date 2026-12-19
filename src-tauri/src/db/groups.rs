@@ -225,6 +225,22 @@ impl Database {
         Ok(())
     }
 
+    /// Marque un article lu, et avec lui ses doublons qui mènent à la même
+    /// adresse ; ou non lu, lui seul. Un doublon de même titre seulement reste
+    /// non lu : un flux qui recopie un titre ne fait pas disparaître l'article
+    /// recopié (TAY-45).
+    pub fn set_read(&self, article_id: i64, read: bool) -> DbResult<bool> {
+        let sql = if read {
+            "UPDATE articles SET is_read = 1 WHERE id = ?1
+                OR (group_id, url_key) =
+                   (SELECT group_id, url_key FROM articles WHERE id = ?1)"
+        } else {
+            "UPDATE articles SET is_read = 0 WHERE id = ?1"
+        };
+        let n = self.conn.prepare_cached(sql)?.execute([article_id])?;
+        Ok(n > 0)
+    }
+
     /// Les autres articles du groupe, du plus récent au plus ancien.
     pub fn article_twins(&self, article_id: i64) -> DbResult<Vec<Article>> {
         let mut twins = self

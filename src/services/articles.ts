@@ -31,6 +31,8 @@ export interface Article {
   groupId?: number | null;
   /** Nombre de sources qui en parlent (1 : celle de l'article). */
   sources?: number;
+  /** Adresse nettoyée : le lire lit aussi les doublons qui ont la même. */
+  urlKey?: string | null;
   /** Mots-clés suivis trouvés dans l'article : il est mis en avant. */
   watched?: string[];
   /** Mot-clé masqué trouvé : l'article est replié. */
