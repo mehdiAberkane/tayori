@@ -1,10 +1,10 @@
 //! Restauration d'une sauvegarde : tout y est validé comme une saisie.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::backup::Backup;
+use super::backup::{Backup, BackupArticle};
 use crate::agenda::MAX_REMINDERS;
 use crate::alerts::keywords::{MAX_KEYWORDS, validate_word};
 use crate::alerts::rules::{MAX_RULES, Rule};
@@ -15,7 +15,8 @@ use crate::commands::sources::{
     validate_feed_url, validate_link_selector, validate_site_url, validate_title,
 };
 use crate::db::{
-    Appearance, Database, FULL_STRENGTH, NewArticle, NewSource, Reminder, Settings, ThemeMode,
+    Appearance, Database, FULL_STRENGTH, MAX_ARTICLES_PER_SOURCE, NewArticle, NewSource, Reminder,
+    Settings, ThemeMode,
 };
 use crate::feeds::{MAX_CONTENT_BYTES, clean_text_max, truncate_bytes};
 use crate::products::{
@@ -32,6 +33,41 @@ pub struct RestorePreview {
     pub new_categories: usize,
     pub read_articles: usize,
     pub kept_articles: usize,
+    /// Articles au-delà de `MAX_ARTICLES_PER_SOURCE` pour leur source : écartés.
+    pub articles_left_out: usize,
+}
+
+/// Articles à restaurer, dans l'ordre de la sauvegarde : `MAX_ARTICLES_PER_SOURCE`
+/// au plus par source, les gardés d'abord (TAY-48). Les gardés échappent à la
+/// purge : sans cette borne, une sauvegarde en ferait écrire sans limite.
+/// Rend aussi le nombre d'articles écartés par cette borne.
+fn restorable(articles: &[BackupArticle]) -> (Vec<&BackupArticle>, usize) {
+    let max = MAX_ARTICLES_PER_SOURCE as usize;
+    let feeds: Vec<Option<String>> = articles
+        .iter()
+        .map(|a| validate_feed_url(&a.feed_url).ok().map(String::from))
+        .collect();
+    let mut per_source: HashMap<&str, usize> = HashMap::new();
+    let mut chosen = vec![false; articles.len()];
+    let mut left_out = 0;
+    for kept in [true, false] {
+        for (i, _) in articles.iter().enumerate().filter(|(_, a)| a.kept == kept) {
+            let Some(feed) = &feeds[i] else { continue };
+            let count = per_source.entry(feed).or_default();
+            if *count < max {
+                *count += 1;
+                chosen[i] = true;
+            } else {
+                left_out += 1;
+            }
+        }
+    }
+    let chosen = articles
+        .iter()
+        .zip(chosen)
+        .filter(|(_, c)| *c)
+        .map(|(a, _)| a);
+    (chosen.collect(), left_out)
 }
 
 /// Aperçu d'une restauration : rien n'est écrit.
@@ -73,8 +109,10 @@ pub fn preview_restore(db: &Database, backup: &Backup) -> Result<RestorePreview,
         }
     }
     p.new_categories = new_cats.len();
-    p.read_articles = backup.articles.iter().filter(|a| a.read).count();
-    p.kept_articles = backup.articles.iter().filter(|a| a.kept).count();
+    let (articles, left_out) = restorable(&backup.articles);
+    p.read_articles = articles.iter().filter(|a| a.read).count();
+    p.kept_articles = articles.iter().filter(|a| a.kept).count();
+    p.articles_left_out = left_out;
     Ok(p)
 }
 
@@ -214,7 +252,7 @@ fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreRe
         }
     }
 
-    for a in &backup.articles {
+    for a in restorable(&backup.articles).0 {
         let Ok(feed) = validate_feed_url(&a.feed_url) else {
             continue;
         };

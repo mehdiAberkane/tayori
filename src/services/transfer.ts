@@ -39,6 +39,8 @@ export interface RestorePreview {
   newCategories: number;
   readArticles: number;
   keptArticles: number;
+  /** Articles au-delà de 2 000 pour leur source : pas restaurés. */
+  articlesLeftOut: number;
 }
 
 export interface RestoreResult {

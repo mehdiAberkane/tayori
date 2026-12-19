@@ -825,3 +825,106 @@ fn les_regles_de_tri_sont_sauvegardees_avec_leur_source() {
         .replace(r#""rules":"#, r#""ignored":"#);
     assert!(parse_backup(old.as_bytes()).unwrap().rules.is_empty());
 }
+
+// --- Bornes des sauvegardes (TAY-48) ------------------------------------------
+
+/// La sauvegarde de `filled`, avec `list` remplacée par `count` fois `item`.
+fn with_list(list: &str, item: serde_json::Value, count: usize) -> Vec<u8> {
+    let mut json = serde_json::to_value(build_backup(&filled(), NOW).unwrap()).unwrap();
+    json[list] = serde_json::Value::Array(vec![item; count]);
+    serde_json::to_vec(&json).unwrap()
+}
+
+#[test]
+fn une_liste_trop_longue_fait_refuser_la_sauvegarde() {
+    let source = serde_json::json!({ "feedUrl": "https://a.example.com/feed", "title": "A" });
+    let lists = [
+        ("sources", source, MAX_BACKUP_SOURCES),
+        (
+            "categories",
+            serde_json::json!({ "name": "" }),
+            MAX_BACKUP_CATEGORIES,
+        ),
+        (
+            "products",
+            serde_json::json!(""),
+            crate::products::MAX_PRODUCTS,
+        ),
+        (
+            "keywords",
+            serde_json::json!({ "word": "x", "mode": "watch", "wholeWord": false, "notify": false }),
+            crate::alerts::keywords::MAX_KEYWORDS,
+        ),
+    ];
+    for (list, item, max) in lists {
+        // À la borne, la sauvegarde est lue ; un élément de plus, elle est refusée.
+        let at_limit = parse_backup(&with_list(list, item.clone(), max));
+        assert!(at_limit.is_ok(), "{list} : {at_limit:?}");
+        let error = parse_backup(&with_list(list, item, max + 1)).unwrap_err();
+        assert_eq!(
+            error,
+            format!("sauvegarde refusée : liste trop longue ({max} éléments au plus)"),
+            "{list}"
+        );
+    }
+}
+
+#[test]
+fn les_dependances_d_un_projet_sauvegarde_sont_bornees() {
+    use crate::products::MAX_PACKAGES_PER_PROJECT;
+    let package = serde_json::json!({ "ecosystem": "npm", "name": "", "version": "" });
+    let project = |count: usize| {
+        serde_json::json!({
+            "name": "app",
+            "importedAt": NOW,
+            "packages": vec![package.clone(); count],
+        })
+    };
+    assert!(parse_backup(&with_list("projects", project(MAX_PACKAGES_PER_PROJECT), 1)).is_ok());
+    let error = parse_backup(&with_list(
+        "projects",
+        project(MAX_PACKAGES_PER_PROJECT + 1),
+        1,
+    ))
+    .unwrap_err();
+    assert!(error.starts_with("sauvegarde refusée"), "{error}");
+}
+
+#[test]
+fn les_articles_restaures_sont_bornes_par_source_les_gardes_d_abord() {
+    use crate::db::MAX_ARTICLES_PER_SOURCE;
+    let max = MAX_ARTICLES_PER_SOURCE as usize;
+    let mut backup = build_backup(&filled(), NOW).unwrap();
+    let feed = backup.sources[0].feed_url.clone();
+    let article = |guid: String, kept: bool| BackupArticle {
+        feed_url: feed.clone(),
+        guid: Some(guid.clone()),
+        url: None,
+        title: guid,
+        summary: None,
+        published_at: None,
+        received_at: NOW - 10,
+        read: !kept,
+        kept,
+        content: kept.then(|| "<p>gardé</p>".to_owned()),
+    };
+    // Les gardés viennent en dernier : ils passent quand même.
+    backup.articles = (0..max + 10)
+        .map(|n| article(format!("lu{n}"), false))
+        .chain((0..5).map(|n| article(format!("garde{n}"), true)))
+        .collect();
+    let mut target = db();
+    let preview = preview_restore(&target, &backup).unwrap();
+    assert_eq!(preview.kept_articles, 5);
+    assert_eq!(preview.read_articles, max - 5);
+    assert_eq!(preview.articles_left_out, 15);
+
+    let result = apply_restore(&mut target, &backup, NOW).unwrap();
+    assert_eq!(result.articles_restored, max);
+    let saved = target.saved_articles().unwrap();
+    assert_eq!(saved.iter().filter(|a| a.is_kept).count(), 5);
+    assert_eq!(
+        content_of(&target, "garde4").as_deref(),
+        Some("<p>gardé</p>")
+    );
+}
