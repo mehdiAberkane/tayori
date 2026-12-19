@@ -71,6 +71,7 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
             "release_reminders",
             "releases",
             "rules",
+            "saved_searches",
             "settings",
             "sources",
             "watched_products",
@@ -452,6 +453,7 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
             "release_reminders",
             "releases",
             "rules",
+            "saved_searches",
             "settings",
             "sources",
             "watched_products",
@@ -2179,4 +2181,30 @@ fn seule_une_lecture_article_par_article_compte_comme_lue() {
         db.read_stats_since().unwrap() > 0,
         "notée depuis la création"
     );
+}
+
+#[test]
+fn les_recherches_enregistrees_sont_bornees() {
+    let db = Database::open_in_memory().unwrap();
+    let saved = |i: i64| SavedSearch {
+        id: 0,
+        name: format!("R{i}"),
+        search: "rust".into(),
+        scope: if i % 2 == 0 {
+            ArticleScope::Category(None)
+        } else {
+            ArticleScope::Kept
+        },
+        exploited_only: false,
+        products_only: i == 3,
+    };
+    for i in 0..MAX_SAVED_SEARCHES {
+        assert!(db.save_search(&saved(i), NOW).unwrap().is_some());
+    }
+    assert_eq!(db.save_search(&saved(99), NOW).unwrap(), None);
+    let all = db.saved_searches().unwrap();
+    assert_eq!(all.len() as i64, MAX_SAVED_SEARCHES);
+    assert_eq!(all[0].scope, ArticleScope::Category(None));
+    assert_eq!(all[3].scope, ArticleScope::Kept);
+    assert!(all[3].products_only);
 }

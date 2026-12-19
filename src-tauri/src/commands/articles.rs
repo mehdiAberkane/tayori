@@ -1,6 +1,6 @@
 //! Fil d'articles : pages, recherche, lu, gardé.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime, State};
 
 use super::{AppDb, lock, now, read};
@@ -11,7 +11,7 @@ use crate::db::{Article, ArticleFilter, ArticleQuery, ArticleScope, Database, Un
 pub const MAX_PAGE_SIZE: u32 = 500;
 
 /// Périmètre du fil, tel qu'envoyé par la fenêtre.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Scope {
     All,
@@ -33,6 +33,17 @@ impl From<Scope> for ArticleScope {
             Scope::Source { id } => ArticleScope::Source(id),
             Scope::Category { id } => ArticleScope::Category(id),
             Scope::Kept => ArticleScope::Kept,
+        }
+    }
+}
+
+impl From<ArticleScope> for Scope {
+    fn from(scope: ArticleScope) -> Self {
+        match scope {
+            ArticleScope::All => Scope::All,
+            ArticleScope::Source(id) => Scope::Source { id },
+            ArticleScope::Category(id) => Scope::Category { id },
+            ArticleScope::Kept => Scope::Kept,
         }
     }
 }
