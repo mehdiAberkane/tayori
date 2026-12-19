@@ -3,6 +3,44 @@
 Chaque section `## vX.Y.Z` est reprise telle quelle par la publication et
 affichée dans Tayori, comme du texte, avant d'installer la mise à jour.
 
+## v0.4.0
+
+À savoir avant d'installer
+- La base est convertie au premier lancement : les versions précédentes ne
+  pourront plus l'ouvrir. Faites une sauvegarde avant (Réglages,
+  « Sauvegarder… »).
+
+Plus rapide
+- La fenêtre ne se fige plus pendant une actualisation : les listes, les
+  compteurs et les sources se lisent pendant qu'elle écrit.
+- Un flux renvoyé à l'identique n'est plus relu, et seuls les nouveaux articles
+  sont préparés pour la recherche.
+- La liste, le filtre « Mes produits », les notifications et le compteur de
+  l'icône ne parcourent plus toute la base. Le contenu des articles est rangé à
+  part, ce qui rend la plupart des recherches dans la base bien plus rapides.
+- Seules les sources à rafraîchir sont actualisées au lancement.
+
+Résumés
+- Un article déjà résumé l'est de nouveau tout de suite, sans redemander au
+  modèle, tant que le modèle et les consignes ne changent pas.
+- Le résumé du jour ne redemande pas une catégorie qui n'a pas changé.
+
+Lecture
+- L'agenda montre l'affiche de chaque série.
+- Doublons : la liste garde l'article reçu en premier. Une source qui recopie un
+  titre ne prend plus sa place, et lire un article ne marque lus que les
+  doublons qui mènent à la même page.
+- Recherche : un mot d'une ou deux lettres (« IA », « 5G ») est cherché entier,
+  ce qui rend la saisie plus fluide.
+
+Sécurité
+- Une source en HTTP ne peut plus être mise en sommeil plus de 3 heures par une
+  réponse falsifiée, et « Actualiser » lève cette attente. Une nouvelle adresse
+  qu'elle annonce n'est proposée qu'après 24 heures.
+- Aucun caractère invisible n'est envoyé au modèle qui résume.
+- Les données reçues (validateurs, produits touchés, sauvegardes, SBOM) sont
+  bornées avant d'être lues ou écrites.
+
 ## v0.3.0
 
 À savoir avant d'installer
