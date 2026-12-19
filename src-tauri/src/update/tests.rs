@@ -149,6 +149,19 @@ fn update_endpoints_are_fixed_https_on_the_forge() {
     assert_eq!(conf["bundle"]["createUpdaterArtifacts"], json!(true));
 }
 
+// Le job « build » de release.yml n'a pas la clé : cette configuration ne doit
+// faire que retirer les fichiers de mise à jour à signer (TAY-46), jamais
+// toucher à la clé publique, au point de mise à jour ou à la construction.
+#[test]
+fn unsigned_release_config_only_skips_updater_artifacts() {
+    let unsigned: Value =
+        serde_json::from_str(include_str!("../../tauri.unsigned.conf.json")).unwrap();
+    assert_eq!(
+        unsigned,
+        json!({ "bundle": { "createUpdaterArtifacts": false } })
+    );
+}
+
 #[test]
 fn version_lives_in_package_json_only() {
     let conf = conf();

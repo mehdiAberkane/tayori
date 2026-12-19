@@ -3,15 +3,21 @@
 # CycloneDX fait par la CI, et empreinte SHA-256 de chaque fichier.
 #
 # Ce workflow tient la clé de signature des mises à jour : qui exécute du code
-# ici peut signer une mise à jour que tout Tayori installé acceptera. D'où :
+# à côté d'elle peut signer une mise à jour que tout Tayori installé acceptera.
+# D'où :
 # - actions épinglées par SHA de commit (un tag peut être déplacé) ;
 # - les scripts d'installation npm ne tournent pas ;
-# - l'application est construite (interface puis Rust) dans une étape sans la
-#   clé ; l'étape qui a la clé ne fait qu'empaqueter et signer ce qui est déjà
-#   construit (beforeBuildCommand vidé par src-tauri/tauri.sign.conf.json,
-#   cargo n'a plus rien à compiler) : aucun code de dépendance (vite, build.rs,
-#   macros) ne tourne à côté de la clé ;
-# - aucun cache restauré dans le job qui a la clé (la CI peut l'écrire) ;
+# - trois jobs, trois machines (TAY-46) :
+#   « build » exécute tout le code de dépendance (vite, build.rs, macros,
+#   empaquetage NSIS) sans environnement ni secret, et transmet l'installeur
+#   avec son empreinte ;
+#   « sign » est le seul à recevoir la clé : checkout propre, paquets npm
+#   installés sans leurs scripts, et seule la CLI Tauri du package-lock.json
+#   s'exécute, pour signer l'installeur reçu (rien n'est compilé ni empaqueté) ;
+#   « publish », sans la clé, vérifie la signature avec la clé publique du
+#   dépôt, écrit latest.json et crée la release ;
+#   une dépendance compromise ne tourne donc jamais sur la machine qui a la clé ;
+# - aucun cache restauré (la CI peut l'écrire) ;
 # - la clé n'arrive que par l'environnement, jamais en ligne de commande, et
 #   seulement depuis l'environnement GitHub « release », où seuls les tags v*
 #   peuvent entrer ;
@@ -59,14 +65,16 @@ jobs:
       contents: read
       pull-requests: read
 
+  # Tout le code de dépendance tourne ici, sans environnement ni secret.
+  # tauri.unsigned.conf.json : pas de fichiers de mise à jour à signer, la
+  # signature se fait dans le job « sign ».
   build:
     needs: checks
-    # Les secrets de signature sont ceux de cet environnement : GitHub n'y laisse
-    # entrer qu'un tag v*, un workflow poussé sur une branche ne les voit pas.
-    environment: release
     runs-on: windows-latest
     permissions:
-      contents: write # créer la release et y joindre l'installeur
+      contents: read
+    outputs:
+      sha256: ${{ steps.installer.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,7 +83,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          # Pas de cache (npm, Rust) à côté de la clé : la publication part de zéro.
+          # Pas de cache (npm, Rust) : la publication part de zéro.
           package-manager-cache: false
 
       # Commit de la branche master, version choisie par `toolchain` : les
@@ -87,8 +95,70 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
-      # Échoue en quelques secondes si un secret manque. Shell seul : aucun code
-      # de dépendance ne tourne à côté de la clé avant la construction.
+      - name: Construire l'installeur
+        shell: bash
+        run: npx tauri build --bundles nsis --config src-tauri/tauri.unsigned.conf.json
+
+      - name: Installeur et empreinte
+        id: installer
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          exe="src-tauri/target/release/bundle/nsis/Tayori_${TAG#v}_x64-setup.exe"
+          [ -f "$exe" ] || { echo "::error::Installeur introuvable : $exe"; exit 1; }
+          mkdir installer
+          cp "$exe" installer/
+          sha=$(sha256sum "$exe" | cut -d' ' -f1)
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "Installeur : $sha"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: installer/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Seul job qui reçoit la clé. Les paquets npm sont installés sans leurs
+  # scripts et seule la CLI Tauri s'exécute : ni vite, ni cargo, ni build.rs.
+  sign:
+    needs: build
+    # Les secrets de signature sont ceux de cet environnement : GitHub n'y laisse
+    # entrer qu'un tag v*, un workflow poussé sur une branche ne les voit pas.
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: ${{ runner.temp }}/installer
+
+      - name: Empreinte de l'installeur reçu
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.build.outputs.sha256 }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Empreinte de l'installeur absente"; exit 1; }
+          echo "$EXPECTED  $RUNNER_TEMP/installer/Tayori_${TAG#v}_x64-setup.exe" | sha256sum -c -
+
+      # Échoue en quelques secondes si un secret manque.
       - name: Secrets de signature présents
         shell: bash
         env:
@@ -99,88 +169,124 @@ jobs:
           [ -n "$PASSWORD" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY_PASSWORD absent ou vide"; exit 1; }
           echo "Secrets de signature présents."
 
-      # Tout ce qui exécute du code de dépendance, sans la clé : l'interface, puis
-      # Rust avec la configuration exacte de l'étape de signature.
-      - name: Construction sans la clé
-        shell: bash
-        run: |
-          npm run build
-          npx tauri build --no-bundle --config src-tauri/tauri.sign.conf.json
-
-      # La clé et son mot de passe vont-ils ensemble ? Annotation claire plutôt
-      # qu'un échec au fond du journal de tauri-action.
-      - name: Vérifier la clé de signature
+      # --app-version lie la signature à la version, que l'application
+      # vérifie (requireSignedVersion), comme le faisait `tauri build`.
+      - name: Signer l'installeur
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ github.ref_name }}
         run: |
-          echo probe > "$RUNNER_TEMP/probe.txt"
-          if ! out=$(npx tauri signer sign "$RUNNER_TEMP/probe.txt" 2>&1); then
+          set -euo pipefail
+          exe="$RUNNER_TEMP/installer/Tayori_${TAG#v}_x64-setup.exe"
+          if ! out=$(node_modules/.bin/tauri signer sign --app-version "${TAG#v}" "$exe" 2>&1); then
             echo "::error::Clé de signature refusée : $(echo "$out" | tail -n 2 | tr '\n' ' ')"
             exit 1
           fi
-          rm -f "$RUNNER_TEMP/probe.txt" "$RUNNER_TEMP/probe.txt.sig"
-          echo "Clé et mot de passe de signature valides."
+          [ -s "$exe.sig" ] || { echo "::error::Signature absente"; exit 1; }
+          echo "Installeur signé."
 
-      # La section de la version dans docs/notes-de-version.md, affichée par
-      # l'application avant d'installer. Shell seul, sans secret.
-      - name: Notes de version
-        id: notes
-        shell: bash
-        run: |
-          body=$(awk -v h="## $GITHUB_REF_NAME" '$0 == h { f = 1; next } /^## / { f = 0 } f' docs/notes-de-version.md | sed -e '/./,$!d')
-          [ -n "${body//[[:space:]]/}" ] || body="Mise à jour installable depuis Tayori."
-          {
-            echo "body<<TAYORI_NOTES_END"
-            echo "$body"
-            echo "TAYORI_NOTES_END"
-          } >> "$GITHUB_OUTPUT"
-
-      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Tayori ${{ github.ref_name }}
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: false
-          # Déjà construit : pas de beforeBuildCommand (src-tauri/tauri.sign.conf.json).
-          args: --bundles nsis --config src-tauri/tauri.sign.conf.json
+          name: signature
+          path: ${{ runner.temp }}/installer/*.sig
+          if-no-files-found: error
+          retention-days: 1
 
-  # Une fois la release créée : y joint le SBOM fait par ci.yml dans ce même
-  # passage (Tayori_x.y.z_sbom.cdx.json), puis les empreintes SHA-256 de tous
-  # les fichiers publiés, SBOM compris. Seuls gh, sha256sum et l'action
-  # officielle d'artefacts tournent ici, sans la clé de signature.
-  checksums:
-    needs: [checks, build]
+  # Sans la clé : vérifie la signature avec la clé publique du dépôt (celle de
+  # chaque Tayori installé), écrit latest.json, joint le SBOM fait par ci.yml
+  # dans ce même passage et les empreintes SHA-256, puis crée la release d'un
+  # coup. Seuls le shell, minisign (paquet Ubuntu), gh et les actions
+  # officielles tournent ici.
+  publish:
+    needs: [checks, build, sign]
     runs-on: ubuntu-latest
     permissions:
-      contents: write # joindre le SBOM et SHA256SUMS.txt à la release
+      contents: write # créer la release et y joindre les fichiers
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: ${{ runner.temp }}/assets
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signature
+          path: ${{ runner.temp }}/assets
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tayori-sbom.cdx.json
-          path: sbom
+          path: ${{ runner.temp }}/sbom
 
-      - name: SBOM et empreintes SHA-256
+      - name: Installer minisign
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q minisign
+
+      # Ce que fera l'application avant d'installer : signature valable pour
+      # la clé publique de tauri.conf.json, faite pour ce fichier et cette
+      # version.
+      - name: Vérifier la signature
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          exe="$RUNNER_TEMP/assets/Tayori_${version}_x64-setup.exe"
+          jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json | base64 -d > "$RUNNER_TEMP/tayori.pub"
+          base64 -d < "$exe.sig" > "$RUNNER_TEMP/installer.minisig"
+          out=$(minisign -V -p "$RUNNER_TEMP/tayori.pub" -m "$exe" -x "$RUNNER_TEMP/installer.minisig") \
+            || { echo "::error::Signature refusée par la clé publique de tauri.conf.json"; exit 1; }
+          echo "$out"
+          fields=$(printf '%s\n' "$out" | sed -n 's/^Trusted comment: //p' | tr '\t' '\n')
+          grep -qx "version:$version" <<< "$fields" || { echo "::error::Signature non liée à la version $version"; exit 1; }
+          grep -qx "file:${exe##*/}" <<< "$fields" || { echo "::error::Signature faite pour un autre fichier"; exit 1; }
+
+      # Notes : la section de la version dans docs/notes-de-version.md,
+      # affichée par l'application avant d'installer.
+      - name: latest.json, SBOM et empreintes
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          exe="Tayori_${version}_x64-setup.exe"
+          body=$(awk -v h="## $TAG" '$0 == h { f = 1; next } /^## / { f = 0 } f' docs/notes-de-version.md | sed -e '/./,$!d')
+          [ -n "${body//[[:space:]]/}" ] || body="Mise à jour installable depuis Tayori."
+          printf '%s\n' "$body" > "$RUNNER_TEMP/notes.md"
+          set -- "$RUNNER_TEMP"/sbom/*.json
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::SBOM introuvable dans l'artefact de la CI"; exit 1; }
+          cd "$RUNNER_TEMP/assets"
+          cp "$1" "Tayori_${version}_sbom.cdx.json"
+          jq -n \
+            --arg version "$version" \
+            --arg notes "$body" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg signature "$(tr -d '\r\n' < "$exe.sig")" \
+            --arg url "https://github.com/$REPO/releases/download/$TAG/$exe" \
+            '{version: $version, notes: $notes, pub_date: $pub_date, platforms: {
+              "windows-x86_64": {signature: $signature, url: $url},
+              "windows-x86_64-nsis": {signature: $signature, url: $url}}}' > latest.json
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      # gh joint les fichiers avant de rendre la release visible : une
+      # application ne voit jamais de release à moitié publiée.
+      - name: Publier la release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
-          set -- sbom/*.json
-          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::SBOM introuvable dans l'artefact de la CI"; exit 1; }
-          mkdir assets
-          cp "$1" "assets/Tayori_${TAG#v}_sbom.cdx.json"
-          cd assets
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*.exe" --pattern "*.sig" --pattern "latest.json"
-          set -- *.exe
-          [ -f "$1" ] || { echo "::error::Installeur introuvable dans la release $TAG"; exit 1; }
-          gh release upload "$TAG" ./*_sbom.cdx.json --repo "$GITHUB_REPOSITORY" --clobber
-          sha256sum -- * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release create "$TAG" "$RUNNER_TEMP"/assets/* --repo "$REPO" \
+            --title "Tayori $TAG" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag --latest
