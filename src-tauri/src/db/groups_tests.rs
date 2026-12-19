@@ -130,12 +130,12 @@ fn une_adresse_commune_fait_un_seul_groupe_depliable() {
         NOW - 40,
     );
     let alone = f.receive(1, "Autre chose", "https://exemple.fr/autre", NOW - 30);
-    assert_eq!(f.all(), [(alone, 1), (b, 2)]);
+    assert_eq!(f.all(), [(alone, 1), (a, 2)]);
     let c = f.receive(2, "Annonce !", "http://exemple.fr/annonce#suite", NOW - 60);
     assert_eq!(
         f.all(),
-        [(alone, 1), (b, 3)],
-        "le plus récent représente le groupe"
+        [(alone, 1), (a, 3)],
+        "le premier reçu représente le groupe"
     );
 
     let twins = |id| -> Vec<i64> {
@@ -157,8 +157,8 @@ fn un_titre_commun_ne_reunit_que_des_sources_differentes_et_proches() {
     let again = f.receive(0, title, "https://a.fr/2", NOW - 9 * DAY);
     let mut rows = f.all();
     rows.sort_unstable();
-    assert_eq!(rows, [(b, 2), (later, 1), (again, 1)]);
-    assert_eq!(f.db.article_twins(b).unwrap()[0].id, a);
+    assert_eq!(rows, [(a, 2), (later, 1), (again, 1)]);
+    assert_eq!(f.db.article_twins(a).unwrap()[0].id, b);
 }
 
 #[test]
@@ -204,20 +204,22 @@ fn le_groupe_suit_les_filtres_et_la_pagination() {
         search: Some("ancienne".into()),
         ..ArticleQuery::default()
     };
-    assert_eq!(
-        f.rows(&search),
-        [(a, 2)],
-        "le plus récent ne correspond pas"
-    );
+    assert_eq!(f.rows(&search), [(a, 2)], "le premier reçu correspond");
+    assert_eq!(f.all(), [(mid, 1), (a, 2)]);
     let next = ArticleQuery {
-        before: Some((NOW - 40, b)),
+        before: Some((NOW - 45, mid)),
         ..ArticleQuery::default()
     };
-    assert_eq!(f.rows(&next), [(mid, 1)], "pas de doublon page suivante");
+    assert_eq!(f.rows(&next), [(a, 2)], "pas de doublon page suivante");
+    let last = ArticleQuery {
+        before: Some((NOW - 50, a)),
+        ..ArticleQuery::default()
+    };
+    assert!(f.rows(&last).is_empty());
 }
 
 #[test]
-fn lire_un_article_lit_tout_le_groupe_et_le_total_le_compte_une_fois() {
+fn lire_un_article_lit_ses_doublons_de_meme_adresse_et_le_total_le_compte_une_fois() {
     let mut f = Feeds::new(2);
     let a = f.receive(0, "Annonce", "https://exemple.fr/annonce", NOW - 50);
     let b = f.receive(1, "Annonce", "https://exemple.fr/annonce", NOW - 40);
@@ -258,7 +260,56 @@ fn les_articles_deja_recus_sont_regroupes_une_seule_fois() {
         .execute("DELETE FROM settings WHERE key = ?1", [KEY_GROUPED])
         .unwrap();
     f.db.group_old_articles().unwrap();
-    assert_eq!(f.all(), [(b, 2)]);
+    assert_eq!(f.all(), [(a, 2)]);
+}
+
+// TAY-45 : un flux suivi mais hostile recopie le titre d'un article d'une
+// source de confiance, avec son propre lien et son propre contenu.
+#[test]
+fn recopier_un_titre_ne_prend_pas_la_place_de_l_article_ni_ne_le_fait_lire() {
+    let mut f = Feeds::new(2);
+    let title = "Faille critique dans le serveur de messagerie";
+    let original = f.receive(0, title, "https://confiance.fr/faille", NOW - 50);
+    let copy = f.receive(1, title, "https://hostile.fr/faille", NOW - 40);
+    assert_eq!(f.all(), [(original, 2)], "l'original représente le groupe");
+
+    let read = |id| f.db.get_article(id).unwrap().unwrap().is_read;
+    assert!(f.db.set_read(copy, true).unwrap());
+    assert!(
+        read(copy) && !read(original),
+        "lire la copie ne lit pas l'original"
+    );
+    let unread = ArticleQuery {
+        unread_only: true,
+        ..ArticleQuery::default()
+    };
+    assert_eq!(f.rows(&unread), [(original, 2)]);
+
+    f.db.set_read(copy, false).unwrap();
+    assert!(f.db.set_read(original, true).unwrap());
+    assert!(read(original) && !read(copy), "ni l'inverse");
+    assert_eq!(
+        f.rows(&unread),
+        [(copy, 2)],
+        "la copie reste à lire, signalée"
+    );
+    assert_eq!(f.db.unread_counts().unwrap().total, 1);
+}
+
+#[test]
+fn le_resume_du_jour_part_du_premier_article_recu() {
+    let mut f = Feeds::new(2);
+    let title = "Faille critique dans le serveur de messagerie";
+    f.receive(0, title, "https://confiance.fr/faille", NOW - 50);
+    let copy = f.receive(1, title, "https://hostile.fr/faille", NOW - 40);
+    let sources = |f: &Feeds| -> Vec<String> {
+        let found = f.db.digest_articles(None, 0, 10, |_, _| true).unwrap();
+        found.into_iter().map(|a| a.source).collect()
+    };
+    assert_eq!(sources(&f), ["Source 0"]);
+    f.db.set_read(f.db.article_twins(copy).unwrap()[0].id, true)
+        .unwrap();
+    assert_eq!(sources(&f), ["Source 1"], "l'original lu, la copie reste");
 }
 
 #[test]
@@ -290,8 +341,8 @@ fn la_liste_et_le_regroupement_se_servent_de_leurs_index() {
     let list = text.replace(":before_sort", "5").replace(":before_id", "5");
     let list = plan(&list.replace(":limit", "5"));
     assert!(
-        list.contains("SEARCH newer USING INDEX idx_articles_group")
-            || list.contains("SEARCH newer USING COVERING INDEX idx_articles_group"),
+        list.contains("SEARCH older USING INDEX idx_articles_group")
+            || list.contains("SEARCH older USING COVERING INDEX idx_articles_group"),
         "{list}"
     );
     let find = |key| {

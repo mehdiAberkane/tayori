@@ -209,12 +209,12 @@ export function ArticleFeed({
     setTwins((prev) => new Map([...prev].map(([id, list]) => [id, list.map(change)])));
   }
 
-  /** Comme côté Rust : lire un article lit aussi ses doublons. */
+  /** Comme côté Rust : lire un article lit aussi ses doublons de même adresse. */
   function setRead(article: Article, isRead: boolean) {
-    const { id, groupId } = article;
-    updateShown((a) =>
-      a.id === id || (isRead && groupId != null && a.groupId === groupId) ? { ...a, isRead } : a,
-    );
+    const { id, groupId, urlKey } = article;
+    const twin = (a: Article) =>
+      groupId != null && urlKey != null && a.groupId === groupId && a.urlKey === urlKey;
+    updateShown((a) => (a.id === id || (isRead && twin(a)) ? { ...a, isRead } : a));
   }
 
   /** Déplie ou replie les autres sources d'un article. */

@@ -53,9 +53,17 @@ function routes(articles: Article[]) {
   });
 }
 
-/** L'article 1, repris par deux autres sources (11 et 12), et l'article 2, seul. */
+/**
+ * L'article 1, repris par deux autres sources : 11 mène à la même adresse, 12
+ * n'a que le même titre. L'article 2 est seul.
+ */
 function group() {
-  const of = (id: number): Article => ({ ...art(id), groupId: 5, sources: 3 });
+  const of = (id: number): Article => ({
+    ...art(id),
+    groupId: 5,
+    sources: 3,
+    urlKey: id === 12 ? "autre.fr/annonce" : "exemple.fr/annonce",
+  });
   routes([of(1), art(2)]);
   const others = invokeMock.getMockImplementation()!;
   invokeMock.mockImplementation(async (cmd, args) =>
@@ -491,7 +499,7 @@ describe("ArticleFeed", () => {
     await waitFor(() => expect(shown()).toEqual(["article-1", "article-2"]));
   });
 
-  it("lire un article lit ses doublons, le remettre non lu ne touche que lui", async () => {
+  it("lire un article lit ses doublons de même adresse, pas les autres", async () => {
     group();
     setup();
     await screen.findByText("Article 1");
@@ -500,10 +508,10 @@ describe("ArticleFeed", () => {
     fireEvent.keyDown(window, { key: "j" });
     fireEvent.keyDown(window, { key: "m" });
     const read = () => rows().map((o) => o.dataset.read);
-    await waitFor(() => expect(read()).toEqual(["true", "true", "true", "false"]));
+    await waitFor(() => expect(read()).toEqual(["true", "true", "false", "false"]));
     expect(invokeMock).toHaveBeenCalledWith("set_article_read", { id: 11, read: true });
     fireEvent.keyDown(window, { key: "m" });
-    await waitFor(() => expect(read()).toEqual(["true", "false", "true", "false"]));
+    await waitFor(() => expect(read()).toEqual(["true", "false", "false", "false"]));
   });
 
   it("dit pourquoi les autres sources ne s'affichent pas", async () => {
