@@ -79,9 +79,45 @@ fn signature_from_another_key_is_refused() {
 
 #[test]
 fn signature_for_another_version_is_refused() {
-    // Un manifeste trafiqué qui annonce 99.0.0 avec le paquet signé de 98.0.0.
+    // Un manifeste trafiqué qui annonce 99.0.0 avec le paquet signé de 98.0.0 :
+    // un ancien installeur, bien signé, ne passe pas pour une version plus
+    // récente (TAY-51).
     let app = app(PUB_A);
-    assert!(update(&app, "99.0.0", SIG_A_98).verify(PACKAGE).is_err());
+    let refused = update(&app, "99.0.0", SIG_A_98).verify(PACKAGE);
+    assert!(
+        matches!(&refused, Err(Error::SignedVersionMismatch { signed, announced })
+            if signed == "98.0.0" && announced == "99.0.0"),
+        "{refused:?}"
+    );
+    assert!(matches!(
+        update(&app, "99.0.0", SIG_A_98).install(PACKAGE),
+        Err(Error::SignedVersionMismatch { .. })
+    ));
+}
+
+/// Une version qui n'est pas plus récente que celle installée n'est jamais
+/// proposée : avec la précédente, un ancien installeur ne peut servir qu'à sa
+/// propre version, que l'application refuse (TAY-51).
+#[test]
+fn an_older_or_equal_release_is_never_offered() {
+    let app = app(PUB_A);
+    let current = app.package_info().version.to_string();
+    let offered = |version: &str| {
+        app.updater_builder()
+            .target(TARGET)
+            .build()
+            .unwrap()
+            .restore_update(json!({
+                "version": version,
+                "platforms": { TARGET: { "url": "https://example.com/Tayori.exe", "signature": SIG_A_98 } }
+            }))
+            .unwrap()
+            .is_some()
+    };
+    assert!(!offered(&current), "même version que {current}");
+    assert!(!offered("0.0.1"));
+    assert!(!offered("0.0.0"));
+    assert!(offered("98.0.0"));
 }
 
 #[test]
@@ -146,6 +182,12 @@ fn update_endpoints_are_fixed_https_on_the_forge() {
     assert_ne!(updater["dangerousInsecureTransportProtocol"], json!(true));
     assert_ne!(updater["dangerousAcceptInvalidCerts"], json!(true));
     assert_ne!(updater["dangerousAcceptInvalidHostnames"], json!(true));
+    // Ni retour en arrière permis, ni comparaison de versions maison : seule
+    // une version plus récente est proposée (TAY-51).
+    assert_ne!(updater["allowDowngrades"], json!(true));
+    let lib = include_str!("../lib.rs");
+    assert!(lib.contains(".plugin(tauri_plugin_updater::Builder::new().build())"));
+    assert!(!lib.contains("version_comparator"));
     assert_eq!(conf["bundle"]["createUpdaterArtifacts"], json!(true));
 }
 
