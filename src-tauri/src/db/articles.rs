@@ -131,16 +131,16 @@ pub const MAX_INDEXED_CHARS: usize = 50_000;
 /// Texte de recherche du contenu de chaque article, dans l'ordre : texte brut
 /// seulement (le HTML est retiré).
 pub fn index_texts(articles: &[NewArticle]) -> Vec<String> {
-    articles
-        .iter()
-        .map(|article| {
-            article
-                .content
-                .as_deref()
-                .map(|c| crate::feeds::clean_text_max(c, MAX_INDEXED_CHARS))
-                .unwrap_or_default()
-        })
-        .collect()
+    articles.iter().map(index_text).collect()
+}
+
+/// Texte de recherche du contenu d'un article.
+pub fn index_text(article: &NewArticle) -> String {
+    article
+        .content
+        .as_deref()
+        .map(|c| crate::feeds::clean_text_max(c, MAX_INDEXED_CHARS))
+        .unwrap_or_default()
 }
 
 pub(super) const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summary, author, published_at, received_at, is_read, is_kept, sort_at,

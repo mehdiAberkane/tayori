@@ -4,6 +4,7 @@ pub mod background;
 pub mod commands;
 pub mod db;
 pub mod feeds;
+pub mod fingerprint;
 pub mod html;
 pub mod kinds;
 pub mod markdown;

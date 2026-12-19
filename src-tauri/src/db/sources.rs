@@ -1,7 +1,7 @@
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
-use super::{Database, DbError, DbResult};
+use super::{Database, DbError, DbResult, NewArticle};
 use crate::kinds::vulns::is_watched;
 use crate::kinds::{SourceKind, VULN};
 
@@ -68,6 +68,8 @@ pub struct FetchState {
     pub link_selector: Option<String>,
     /// Aucun article de cette source n'a encore été enregistré.
     pub is_new: bool,
+    /// Empreinte du dernier contenu reçu et entièrement enregistré.
+    pub body_hash: Option<String>,
 }
 
 const SOURCE_COLUMNS: &str =
@@ -186,7 +188,8 @@ impl Database {
             .prepare_cached(
                 "SELECT feed_url, etag, last_modified, retry_after_until, kind, link_selector,
                         NOT EXISTS (SELECT 1 FROM articles WHERE source_id = ?1)
-                        AND NOT EXISTS (SELECT 1 FROM purged_articles WHERE source_id = ?1)
+                        AND NOT EXISTS (SELECT 1 FROM purged_articles WHERE source_id = ?1),
+                        body_hash
                  FROM sources WHERE id = ?1",
             )?
             .query_row(params![source_id], |row| {
@@ -198,6 +201,7 @@ impl Database {
                     kind: row.get(4)?,
                     link_selector: row.get(5)?,
                     is_new: row.get(6)?,
+                    body_hash: row.get(7)?,
                 })
             })
             .optional()?)
@@ -231,6 +235,32 @@ impl Database {
                 .execute(params![source_id, at])?,
         };
         Ok(())
+    }
+
+    /// Note l'empreinte du contenu reçu ; `None` quand il n'a pas été
+    /// entièrement enregistré et doit être relu au prochain passage.
+    pub fn record_body_hash(&self, source_id: i64, hash: Option<&str>) -> DbResult<()> {
+        self.conn
+            .prepare_cached("UPDATE sources SET body_hash = ?2 WHERE id = ?1")?
+            .execute(params![source_id, hash])?;
+        Ok(())
+    }
+
+    /// Pour chaque article reçu, `true` s'il n'a pas à être écrit : déjà connu,
+    /// supprimé auparavant ou sans identité. Seuls les autres ont besoin de leur
+    /// texte de recherche (TAY-57).
+    pub fn known_articles(&self, source_id: i64, articles: &[NewArticle]) -> DbResult<Vec<bool>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM articles WHERE source_id = ?1 AND dedup_key = ?2)
+                 OR EXISTS (SELECT 1 FROM purged_articles WHERE source_id = ?1 AND dedup_key = ?2)",
+        )?;
+        articles
+            .iter()
+            .map(|article| match super::articles::dedup_key(article) {
+                Some(key) => Ok(stmt.query_row(params![source_id, key], |row| row.get(0))?),
+                None => Ok(true),
+            })
+            .collect()
     }
 
     /// Passage en échec : l'erreur est gardée pour l'affichage ;
