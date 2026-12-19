@@ -3,6 +3,33 @@
 Chaque section `## vX.Y.Z` est reprise telle quelle par la publication et
 affichée dans Tayori, comme du texte, avant d'installer la mise à jour.
 
+## v0.5.0
+
+À savoir avant d'installer
+- La base est convertie au premier lancement : les versions précédentes ne
+  pourront plus l'ouvrir. Faites une sauvegarde avant (Réglages,
+  « Sauvegarder… »).
+
+Lecture
+- Surlignages : sélectionnez un passage, puis « Surligner », avec une note si
+  vous voulez. Les passages sont marqués dans le texte et listés sous
+  l'article. La page « Surlignages » les réunit tous et les exporte en
+  Markdown. Un article surligné n'est jamais nettoyé.
+- Recherches enregistrées : « Enregistrer la recherche » garde une recherche
+  et ses filtres dans la barre latérale, avec son nombre de non-lus.
+
+Veille sécurité
+- Fiche d'une CVE : dans un article, un clic sur une faille citée montre si elle
+  est exploitée, ses plus hauts scores, les produits touchés et tous les
+  articles qui en parlent, du plus ancien au plus récent.
+- Suivi des avis qui touchent vos produits : « À traiter », « Corrigé » ou « Non
+  concerné », depuis le lecteur. La case « À traiter seulement » ne garde que
+  le travail restant, et l'export indique où en est chaque avis.
+
+Sources
+- La santé des sources indique combien d'articles de chaque source vous avez
+  lus, et propose de retirer celles que vous ne lisez jamais.
+
 ## v0.4.0
 
 À savoir avant d'installer
