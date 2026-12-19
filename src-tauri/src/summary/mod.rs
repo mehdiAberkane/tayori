@@ -109,9 +109,18 @@ pub struct Input {
     timeout: Duration,
 }
 
-/// Texte qui ne peut ni ouvrir ni refermer une balise de la demande.
+/// Texte qui ne peut ni ouvrir ni refermer une balise de la demande, et sans
+/// caractère invisible : le lecteur n'en montre rien, mais certains modèles
+/// lisent des consignes écrites ainsi (TAY-49).
 fn inert(s: &str) -> String {
-    s.replace('<', "‹").replace('>', "›")
+    s.chars()
+        .filter(|&c| !is_invisible(c))
+        .map(|c| match c {
+            '<' => '‹',
+            '>' => '›',
+            c => c,
+        })
+        .collect()
 }
 
 /// Prépare le texte d'un article : texte visible seulement (ni balises, ni
@@ -135,10 +144,17 @@ pub fn prepare(title: &str, html: &str) -> Result<Input, SummaryError> {
     })
 }
 
-/// Vrai pour un caractère qui change l'affichage sans se voir (sens d'écriture,
-/// largeur nulle).
+/// Vrai pour un caractère qui ne se voit pas : caractères de format (sens
+/// d'écriture, largeur nulle, trait d'union conditionnel…), sélecteurs de
+/// variante, et caractères « Tags » (U+E0000 à U+E007F), qui peuvent écrire
+/// tout un texte sans rien afficher.
 fn is_invisible(c: char) -> bool {
-    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+    matches!(c,
+        '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+        | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
+        | '\u{FFA0}' | '\u{FFF9}'..='\u{FFFB}' | '\u{1BCA0}'..='\u{1BCA3}'
+        | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}')
 }
 
 /// Réponse du modèle, prête à afficher en texte brut.
