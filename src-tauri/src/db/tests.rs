@@ -1739,3 +1739,42 @@ fn la_connexion_de_lecture_repond_pendant_une_ecriture_et_n_ecrit_jamais() {
     drop((reader, writer));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// --- Petites optimisations (TAY-61) ---------------------------------------------
+
+fn plan(db: &Database, sql: &str) -> String {
+    db.conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap()
+        .query_map([1], |row| row.get::<_, String>(3))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
+#[test]
+fn le_nettoyage_lit_les_index_et_la_base_a_un_cache_en_memoire() {
+    let db = Database::open_in_memory().unwrap();
+    // Une source sous ses plafonds est sautée sur deux comptes d'index.
+    for sql in [
+        "SELECT count(*) FROM articles WHERE source_id = ?1",
+        "SELECT count(*) FROM purged_articles WHERE source_id = ?1",
+    ] {
+        let plan = plan(&db, sql);
+        assert!(
+            plan.contains("COVERING INDEX") || plan.contains("PRIMARY KEY"),
+            "{plan}"
+        );
+    }
+    let plan = plan(&db, "DELETE FROM purged_articles WHERE purged_at < ?1");
+    assert!(plan.contains("idx_purged_articles_at"), "{plan}");
+
+    let pragma = |name| -> i64 {
+        db.conn
+            .pragma_query_value(None, name, |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(pragma("cache_size"), -16_000);
+    assert_eq!(pragma("temp_store"), 2, "MEMORY");
+}

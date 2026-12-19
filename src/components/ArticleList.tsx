@@ -111,8 +111,11 @@ export function ArticleList({
     setScrollTop(el.scrollTop);
   }
 
-  // Inscrit pendant le commit : dès qu'une liste est affichée, les touches la voient.
+  // L'écouteur est inscrit une fois ; il lit ce rendu-ci par une référence,
+  // tenue à jour à chaque commit (TAY-61).
+  const onKeyRef = useRef<(event: KeyboardEvent) => void>(() => {});
   useLayoutEffect(() => {
+    onKeyRef.current = onKey;
     function onKey(event: KeyboardEvent) {
       if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
       if (articles.length === 0) return;
@@ -157,16 +160,24 @@ export function ArticleList({
           break;
       }
     }
+  });
+  // Inscrit pendant le commit : dès qu'une liste est affichée, les touches la voient.
+  useLayoutEffect(() => {
+    const onKey = (event: KeyboardEvent) => onKeyRef.current(event);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   const activeId = articles[current] ? `article-${articles[current].id}` : undefined;
 
   return (
     <div
       ref={scroller}
-      onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+      onScroll={(e) => {
+        // Un nouveau rendu seulement quand la première ligne change (TAY-61).
+        const top = e.currentTarget.scrollTop;
+        if (Math.floor(top / rowHeight) !== Math.floor(scrollTop / rowHeight)) setScrollTop(top);
+      }}
       className="relative h-full overflow-y-auto"
       role="listbox"
       aria-label="Articles"

@@ -183,7 +183,7 @@ async fn watch_agenda<R: Runtime>(app: AppHandle<R>) {
         if let Some(notice) = agenda::notice(&db.0, commands::now()) {
             show_notice(&app, notice);
         }
-        agenda.next().await;
+        agenda.next(agenda::is_enabled(&db.0)).await;
     }
 }
 

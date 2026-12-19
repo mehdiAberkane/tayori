@@ -627,15 +627,12 @@ mod planification {
             ..state(Some(NOW - 3600), 0)
         };
         assert_eq!(next_due(&s, 30), NOW + 5 * 3600);
-        assert!(
-            due_sources(&[s], NOW, 30, true).is_empty(),
-            "même au lancement"
-        );
+        assert!(due_sources(&[s], NOW, 30, true).is_empty(), "même forcé");
         assert_eq!(due_sources(&[s], NOW + 5 * 3600, 30, false), [1]);
     }
 
     #[test]
-    fn au_lancement_les_sources_saines_sont_actualisees_et_les_autres_gardent_leur_recul() {
+    fn forcer_actualise_les_sources_saines_et_les_autres_gardent_leur_recul() {
         let saine = state(Some(NOW - MIN), 0);
         let en_echec = ScheduleState {
             source_id: 2,
@@ -1473,4 +1470,74 @@ async fn retry_after_est_plafonne_pour_un_flux_http_et_l_actualisation_manuelle_
         report.sources[1].outcome,
         SourceOutcome::Postponed { .. }
     ));
+}
+
+// --- Petites optimisations (TAY-61) ---------------------------------------------
+
+#[tokio::test]
+async fn une_seule_requete_a_la_fois_vers_un_meme_site() {
+    let mut feeds: Vec<String> = (0..6)
+        .map(|i| format!("https://www.youtube.com/feeds/videos.xml?channel_id=c{i}"))
+        .collect();
+    let (db, _) = db_with(&feeds.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut net = FakeFeeds {
+        delay: Some(Duration::from_millis(20)),
+        ..FakeFeeds::default()
+    };
+    for f in &feeds {
+        net = net.on(f, vec![modified(RSS, None)]);
+    }
+    let report = refresh_all(&net, &db, NOW).await.unwrap();
+    assert_eq!(report.sources.len(), 6);
+    assert_eq!(report.failed, 0);
+    assert_eq!(
+        net.max_in_flight.load(Ordering::SeqCst),
+        1,
+        "l'une après l'autre"
+    );
+
+    // D'autres sites, eux, partent en même temps que celui-là.
+    feeds.extend((0..3).map(|i| format!("https://s{i}.fr/rss")));
+    let (db, _) = db_with(&feeds.iter().map(String::as_str).collect::<Vec<_>>());
+    let net = feeds.iter().fold(
+        FakeFeeds {
+            delay: Some(Duration::from_millis(20)),
+            ..FakeFeeds::default()
+        },
+        |net, f| net.on(f, vec![modified(RSS, None)]),
+    );
+    assert_eq!(refresh_all(&net, &db, NOW).await.unwrap().sources.len(), 9);
+    assert!(net.max_in_flight.load(Ordering::SeqCst) > 1);
+}
+
+#[test]
+fn le_planificateur_dort_jusqu_a_la_prochaine_echeance() {
+    use super::scheduler::{MAX_SLEEP, Scheduler, TICK, sleep_for};
+    let (db, ids) = db_with(&["https://a.fr/rss"]);
+    let scheduler = Scheduler::default();
+    // Jamais lue : due tout de suite, mais pas plus d'un passage par tic.
+    assert_eq!(sleep_for(&scheduler, &db, NOW), TICK);
+    // Lue à l'instant, toutes les 30 min, nettoyage à faire : un tic.
+    lock(&db).record_fetch_success(ids[0], NOW, None).unwrap();
+    lock(&db).set_source_interval(ids[0], Some(30)).unwrap();
+    assert_eq!(sleep_for(&scheduler, &db, NOW), TICK);
+    // Nettoyage fait : on dort jusqu'à la source, borné par `MAX_SLEEP`.
+    let wake = |db: &Mutex<Database>| sleep_for(&scheduler, db, NOW);
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(scheduler::run_pass(
+            &scheduler,
+            &FakeFeeds::default(),
+            &db,
+            NOW,
+            false,
+            &no_event,
+        ));
+    assert_eq!(wake(&db), MAX_SLEEP);
+    lock(&db).set_source_interval(ids[0], Some(10)).unwrap();
+    assert_eq!(wake(&db), Duration::from_secs(10 * 60));
+    // Hors ligne : un tic, pour voir revenir le réseau.
+    scheduler.set_online(false);
+    assert_eq!(wake(&db), TICK);
 }

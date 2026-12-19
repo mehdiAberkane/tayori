@@ -26,7 +26,39 @@ pub struct PurgeLimits {
 }
 
 /// Supprime les articles d'une source au-delà du plafond et ses traces en trop.
+/// Une source sous ses plafonds est sautée après deux comptes faits sur les
+/// seuls index : sans eux, chaque nettoyage relisait 2 000 lignes par source,
+/// deux fois (TAY-61).
 fn trim(conn: &Connection, source_id: i64, now: i64) -> DbResult<u64> {
+    let count = |sql: &str| -> DbResult<i64> {
+        Ok(conn
+            .prepare_cached(sql)?
+            .query_row([source_id], |row| row.get(0))?)
+    };
+    let mut deleted = 0;
+    // Les articles gardés y comptent : la source n'est sautée que si elle est
+    // sûrement sous le plafond.
+    if count("SELECT count(*) FROM articles WHERE source_id = ?1")?
+        > i64::from(MAX_ARTICLES_PER_SOURCE)
+    {
+        deleted = trim_articles(conn, source_id, now)?;
+    }
+    if count("SELECT count(*) FROM purged_articles WHERE source_id = ?1")?
+        > i64::from(MAX_PURGED_PER_SOURCE)
+    {
+        conn.prepare_cached(
+            "DELETE FROM purged_articles WHERE source_id = ?1 AND dedup_key IN (
+                 SELECT dedup_key FROM purged_articles WHERE source_id = ?1
+                 ORDER BY purged_at DESC, dedup_key LIMIT -1 OFFSET ?2
+             )",
+        )?
+        .execute(params![source_id, MAX_PURGED_PER_SOURCE])?;
+    }
+    Ok(deleted)
+}
+
+/// Supprime les articles d'une source au-delà du plafond, en gardant leur trace.
+fn trim_articles(conn: &Connection, source_id: i64, now: i64) -> DbResult<u64> {
     const EXTRA: &str = "SELECT id FROM articles WHERE source_id = ?1 AND is_kept = 0
                          ORDER BY sort_at DESC, id DESC LIMIT -1 OFFSET ?2";
     conn.prepare_cached(&format!(
@@ -37,13 +69,6 @@ fn trim(conn: &Connection, source_id: i64, now: i64) -> DbResult<u64> {
     let deleted = conn
         .prepare_cached(&format!("DELETE FROM articles WHERE id IN ({EXTRA})"))?
         .execute(params![source_id, MAX_ARTICLES_PER_SOURCE])?;
-    conn.prepare_cached(
-        "DELETE FROM purged_articles WHERE source_id = ?1 AND dedup_key IN (
-             SELECT dedup_key FROM purged_articles WHERE source_id = ?1
-             ORDER BY purged_at DESC, dedup_key LIMIT -1 OFFSET ?2
-         )",
-    )?
-    .execute(params![source_id, MAX_PURGED_PER_SOURCE])?;
     Ok(deleted as u64)
 }
 

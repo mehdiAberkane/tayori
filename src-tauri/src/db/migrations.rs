@@ -285,6 +285,11 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE sources ADD COLUMN moved_seen_at INTEGER;
     UPDATE sources SET moved_to = NULL WHERE feed_url LIKE 'http://%';
     "#,
+    // Version 21 : les vieilles traces d'articles supprimés sont oubliées par
+    // date, à chaque nettoyage ; sans index, toute la table était lue.
+    r#"
+    CREATE INDEX idx_purged_articles_at ON purged_articles(purged_at);
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

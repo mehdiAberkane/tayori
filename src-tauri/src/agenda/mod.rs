@@ -60,8 +60,12 @@ impl Agenda {
         self.wake.notify_one();
     }
 
-    /// Attend le prochain tic, ou `restart`.
-    pub async fn next(&self) {
+    /// Attend le prochain tic, ou `restart`. Coupé, l'agenda n'a rien à faire :
+    /// il attend seulement d'être activé (TAY-61).
+    pub async fn next(&self, enabled: bool) {
+        if !enabled {
+            return self.wake.notified().await;
+        }
         tokio::select! {
             () = tokio::time::sleep(TICK) => {}
             () = self.wake.notified() => {}
@@ -133,6 +137,11 @@ pub async fn refresh<N: PostJson>(
 }
 
 /// La notification des sorties du jour, une seule fois par sortie.
+/// Vrai si l'agenda est activé ; une base illisible le laisse tourner.
+pub fn is_enabled(db: &Mutex<Database>) -> bool {
+    lock(db).agenda_status().map_or(true, |s| s.enabled)
+}
+
 pub fn notice(db: &Mutex<Database>, now: i64) -> Option<Notice> {
     let due = lock(db).take_due_releases(now, NOTIFY_FROM_HOUR).ok()?;
     plan(&due)

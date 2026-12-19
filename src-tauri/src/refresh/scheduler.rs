@@ -1,7 +1,8 @@
-//! Actualisation en arrière-plan : au lancement, puis toutes les minutes on
-//! regarde quelles sources sont dues. Rien ne part quand le PC est hors
-//! ligne : la fenêtre le signale et son retour relance un passage ; sans
-//! fenêtre, on regarde à chaque tic si une route vers Internet existe.
+//! Actualisation en arrière-plan : au lancement, puis à la prochaine échéance
+//! (une source due ou le nettoyage), on regarde quelles sources sont dues.
+//! Rien ne part quand le PC est hors ligne : la fenêtre le signale et son
+//! retour relance un passage ; sans fenêtre, on regarde à chaque tic si une
+//! route vers Internet existe.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,13 +11,15 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::sync::Notify;
 
-use super::schedule::{PURGE_EVERY_SECS, due_sources, purge_limits};
+use super::schedule::{PURGE_EVERY_SECS, due_sources, next_due, purge_limits};
 use super::{RefreshReport, lock, refresh_sources};
 use crate::db::Database;
 use crate::net::FeedFetch;
 
-/// Fréquence à laquelle on regarde si des sources sont dues.
+/// Attente la plus courte entre deux passages, et celle d'un PC hors ligne.
 pub const TICK: Duration = Duration::from_secs(60);
+/// Attente la plus longue : l'horloge peut avoir sauté (mise en veille).
+pub const MAX_SLEEP: Duration = Duration::from_secs(15 * 60);
 
 /// Ce que la fenêtre reçoit pour son indicateur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -132,7 +135,7 @@ pub async fn run_pass<F: FeedFetch>(
     fetcher: &F,
     db: &Mutex<Database>,
     now: i64,
-    at_launch: bool,
+    force: bool,
     emit: &(dyn Fn(RefreshEvent) + Sync),
 ) -> Option<RefreshReport> {
     if !scheduler.is_online() {
@@ -143,7 +146,7 @@ pub async fn run_pass<F: FeedFetch>(
         let db = lock(db);
         let settings = db.settings().ok()?;
         let states = db.schedule_states().ok()?;
-        let due = due_sources(&states, now, settings.refresh_interval_minutes, at_launch);
+        let due = due_sources(&states, now, settings.refresh_interval_minutes, force);
         (settings, due)
     };
     let report = if due.is_empty() {
@@ -174,7 +177,32 @@ pub async fn run_pass<F: FeedFetch>(
     report
 }
 
-/// Boucle sans fin : un passage au lancement, puis à chaque tic ou réveil.
+/// Attente avant le passage suivant : jusqu'à la prochaine échéance d'une
+/// source ou du nettoyage, entre `TICK` et `MAX_SLEEP` (TAY-61). Hors ligne,
+/// un tic : sans fenêtre, rien d'autre ne signale le retour du réseau.
+pub fn sleep_for(scheduler: &Scheduler, db: &Mutex<Database>, now: i64) -> Duration {
+    if !scheduler.is_online() {
+        return TICK;
+    }
+    let next_source = {
+        let db = lock(db);
+        let minutes = db.settings().map(|s| s.refresh_interval_minutes);
+        let states = db.schedule_states();
+        match (minutes, states) {
+            (Ok(minutes), Ok(states)) => states.iter().map(|s| next_due(s, minutes)).min(),
+            _ => Some(now),
+        }
+    };
+    let next_purge = scheduler
+        .last_purge()
+        .map_or(now, |last| last.saturating_add(PURGE_EVERY_SECS));
+    let next = next_source.map_or(next_purge, |source| source.min(next_purge));
+    let secs = u64::try_from(next.saturating_sub(now)).unwrap_or(0);
+    Duration::from_secs(secs).clamp(TICK, MAX_SLEEP)
+}
+
+/// Boucle sans fin : un passage au lancement, puis à la prochaine échéance ou
+/// au réveil.
 pub async fn run_forever<F: FeedFetch>(
     scheduler: &Scheduler,
     fetcher: &F,
@@ -182,15 +210,13 @@ pub async fn run_forever<F: FeedFetch>(
     clock: impl Fn() -> i64,
     emit: &(dyn Fn(RefreshEvent) + Sync),
 ) {
-    let mut at_launch = true;
     loop {
         if scheduler.is_online() {
-            let all = at_launch || scheduler.take_force();
-            run_pass(scheduler, fetcher, db, clock(), all, emit).await;
-            at_launch = false;
+            let force = scheduler.take_force();
+            run_pass(scheduler, fetcher, db, clock(), force, emit).await;
         }
         tokio::select! {
-            () = tokio::time::sleep(TICK) => {}
+            () = tokio::time::sleep(sleep_for(scheduler, db, clock())) => {}
             () = scheduler.wake.notified() => {}
         }
     }
