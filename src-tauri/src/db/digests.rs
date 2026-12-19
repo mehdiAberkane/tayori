@@ -1,6 +1,6 @@
 //! Résumés du jour, un par catégorie, gardés `KEEP_DAYS` jours.
 
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
 use super::{AiProvider, Database, DbResult};
@@ -111,20 +111,41 @@ impl Database {
         Ok(found)
     }
 
-    /// Enregistre le résumé d'une catégorie, à la place de celui du même jour.
+    /// Empreinte de la demande qui a écrit le résumé du jour d'une catégorie
+    /// (TAY-58) : la même demande n'est pas refaite.
+    pub fn digest_fingerprint(
+        &self,
+        category_id: Option<i64>,
+        now: i64,
+    ) -> DbResult<Option<String>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT fingerprint FROM digests
+                 WHERE day = date(?1, 'unixepoch', 'localtime') AND category_id = ?2",
+            )?
+            .query_row(params![now, category_id.unwrap_or(0)], |row| row.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Enregistre le résumé d'une catégorie, à la place de celui du même jour,
+    /// avec l'empreinte de la demande (`fingerprint`).
     pub fn save_digest(
         &self,
         topic: &DigestTopic,
         provider: AiProvider,
-        text: &str,
+        written: (&str, &str),
         articles: u32,
         now: i64,
     ) -> DbResult<()> {
+        let (text, fingerprint) = written;
         self.conn
             .prepare_cached(
                 "INSERT OR REPLACE INTO digests
-                    (day, category_id, category, written_at, provider, text, articles, unread)
-                 VALUES (date(?1, 'unixepoch', 'localtime'), ?2, ?3, ?1, ?4, ?5, ?6, ?7)",
+                    (day, category_id, category, written_at, provider, text, articles, unread,
+                     fingerprint)
+                 VALUES (date(?1, 'unixepoch', 'localtime'), ?2, ?3, ?1, ?4, ?5, ?6, ?7, ?8)",
             )?
             .execute(params![
                 now,
@@ -133,7 +154,8 @@ impl Database {
                 provider.as_db(),
                 text,
                 articles,
-                topic.unread
+                topic.unread,
+                fingerprint
             ])?;
         self.purge_digests(now)
     }

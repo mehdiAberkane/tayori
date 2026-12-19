@@ -290,6 +290,22 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r#"
     CREATE INDEX idx_purged_articles_at ON purged_articles(purged_at);
     "#,
+    // Version 22 : résumés d'articles gardés, un par article, effacés avec lui ;
+    // empreinte de ce qui a été envoyé au modèle, pour ne pas le redemander
+    // (TAY-58). Hors de la sauvegarde.
+    r#"
+    CREATE TABLE article_summaries (
+        article_id  INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+        provider    TEXT    NOT NULL CHECK (provider IN ('ollama', 'claude')),
+        model       TEXT    NOT NULL,
+        fingerprint TEXT    NOT NULL,
+        text        TEXT    NOT NULL,
+        truncated   INTEGER NOT NULL,
+        written_at  INTEGER NOT NULL
+    );
+    CREATE INDEX idx_article_summaries_at ON article_summaries(written_at);
+    ALTER TABLE digests ADD COLUMN fingerprint TEXT;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

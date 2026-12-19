@@ -509,3 +509,24 @@ fn le_coffre_du_systeme_garde_et_rend_la_cle() {
     assert_eq!(key::read(), Ok(None));
     key::delete().unwrap();
 }
+
+/// L'empreinte suit le modèle et le texte envoyé, et reste la même d'une
+/// version de Tayori à l'autre : un résumé gardé ressert après une mise à jour.
+#[test]
+fn l_empreinte_suit_le_modele_et_le_texte_et_ne_change_pas_entre_versions() {
+    let input = article();
+    let base = input.fingerprint(AiProvider::Ollama, "mistral");
+    assert_eq!(base, article().fingerprint(AiProvider::Ollama, "mistral"));
+    assert_eq!(base.len(), 16);
+    assert_ne!(base, input.fingerprint(AiProvider::Ollama, "llama3"));
+    assert_ne!(base, input.fingerprint(AiProvider::Claude, "mistral"));
+    let other = prepare("Un titre", &format!("<p>{}</p>", "Du texte! ".repeat(60))).unwrap();
+    assert_ne!(base, other.fingerprint(AiProvider::Ollama, "mistral"));
+    // Les noms ne se confondent pas en se recollant.
+    assert_ne!(
+        input.fingerprint(AiProvider::Ollama, "ab"),
+        input.fingerprint(AiProvider::Ollama, "a")
+    );
+    assert_eq!(claude("sk-ant-secret").model(), claude::MODEL);
+    assert!(!claude("sk-ant-secret").model().contains("secret"));
+}

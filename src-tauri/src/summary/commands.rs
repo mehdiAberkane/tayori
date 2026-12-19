@@ -5,7 +5,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use super::digest::{self, DigestRun, Progress};
-use super::{Summarizer, SummaryError, Writer, key, prepare};
+use super::{Summarizer, SummaryError, Writer, chosen_model, key, prepare};
 use crate::commands::{AppDb, now};
 use crate::db::{AiProvider, AiSettings, Digest};
 use crate::refresh::lock;
@@ -90,7 +90,9 @@ async fn writer(settings: &AiSettings) -> Result<Writer, String> {
     }
 }
 
-/// Résume un article avec le modèle choisi dans les réglages.
+/// Résume un article avec le modèle choisi dans les réglages. Un résumé déjà
+/// écrit par le même modèle d'après le même texte est rendu sans rien demander
+/// (TAY-58), avant même de sortir la clé du coffre.
 #[tauri::command]
 pub async fn summarize_article(
     db: State<'_, AppDb>,
@@ -115,15 +117,39 @@ pub async fn summarize_article(
         )
     };
     let input = prepare(&title, &html).map_err(|e| e.to_string())?;
+    if let Some((provider, model)) = chosen_model(&settings) {
+        let fingerprint = input.fingerprint(provider, model);
+        if let Some(kept) = lock(&db.0)
+            .article_summary(article_id, &fingerprint)
+            .map_err(|e| e.to_string())?
+        {
+            return Ok(Summary {
+                text: kept.text,
+                truncated: kept.truncated,
+                provider: kept.provider,
+            });
+        }
+    }
     let writer = writer(&settings).await?;
     let text = summarizer
         .summarize(&writer, &input)
         .await
         .map_err(|e| e.to_string())?;
+    let fingerprint = input.fingerprint(writer.provider(), writer.model());
+    lock(&db.0)
+        .save_article_summary(
+            article_id,
+            writer.provider(),
+            writer.model(),
+            &fingerprint,
+            (&text, input.truncated),
+            now(),
+        )
+        .map_err(|e| e.to_string())?;
     Ok(Summary {
         text,
         truncated: input.truncated,
-        provider: settings.provider,
+        provider: writer.provider(),
     })
 }
 

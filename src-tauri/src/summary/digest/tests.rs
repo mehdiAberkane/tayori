@@ -362,7 +362,7 @@ fn les_resumes_sont_gardes_sept_jours_un_par_categorie_et_par_jour() {
         db.save_digest(
             &topic(Some(1), Some("IA")),
             AiProvider::Ollama,
-            &format!("jour {day}"),
+            (&format!("jour {day}"), "x"),
             5,
             NOW + day * DAY,
         )
@@ -372,13 +372,19 @@ fn les_resumes_sont_gardes_sept_jours_un_par_categorie_et_par_jour() {
     db.save_digest(
         &topic(Some(1), Some("IA")),
         AiProvider::Claude,
-        "refait",
+        ("refait", "x"),
         3,
         last,
     )
     .unwrap();
-    db.save_digest(&topic(None, None), AiProvider::Claude, "autre", 1, last)
-        .unwrap();
+    db.save_digest(
+        &topic(None, None),
+        AiProvider::Claude,
+        ("autre", "x"),
+        1,
+        last,
+    )
+    .unwrap();
     let texts = |db: &Database| -> Vec<String> {
         db.list_digests()
             .unwrap()
@@ -402,4 +408,29 @@ fn les_resumes_sont_gardes_sept_jours_un_par_categorie_et_par_jour() {
     assert_eq!(texts(&db), ["refait", "autre"]);
     db.purge_digests(last + 7 * DAY).unwrap();
     assert!(texts(&db).is_empty());
+}
+
+/// Recliquer sans que rien n'ait changé ne redemande rien ; une catégorie qui a
+/// reçu un article est refaite, et elle seule (TAY-58).
+#[tokio::test]
+async fn une_categorie_inchangee_n_est_pas_redemandee() {
+    let feeds = Feeds::new();
+    let (ia, _) = feeds.source(Some("IA"));
+    let (secu, _) = feeds.source(Some("Sécurité"));
+    feeds.add(ia, &[("Récent", "Texte récent", 2)]);
+    feeds.add(secu, &[("Faille", "Texte faille", 4)]);
+    let (url, seen) = serve(|_| (200, claude_says("- Voilà.", "end_turn"))).await;
+    let writer = claude("sk-ant-x");
+    feeds.write(&url, &writer).await.unwrap();
+    assert_eq!(messages(&seen).len(), 2);
+
+    feeds.write(&url, &writer).await.unwrap();
+    assert_eq!(messages(&seen).len(), 2, "rien n'a changé");
+
+    feeds.add(secu, &[("Nouvelle", "Texte nouveau", 1)]);
+    feeds.write(&url, &writer).await.unwrap();
+    let sent = messages(&seen);
+    assert_eq!(sent.len(), 3);
+    assert!(sent[2].contains("Titre : Nouvelle"));
+    assert_eq!(feeds.saved().len(), 2);
 }

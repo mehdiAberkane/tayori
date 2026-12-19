@@ -112,9 +112,21 @@ pub async fn write(
             continue;
         }
         found = true;
+        let input = prepare(&articles);
+        let fingerprint = input.fingerprint(writer.provider(), writer.model());
+        // Mêmes articles, même modèle : le résumé d'aujourd'hui est encore juste.
+        if lock(db)
+            .digest_fingerprint(topic.category_id, now)?
+            .as_deref()
+            == Some(&fingerprint)
+        {
+            continue;
+        }
         let read = u32::try_from(articles.len()).unwrap_or(u32::MAX);
-        match summarizer.write(writer, &prepare(&articles)).await {
-            Ok(text) => lock(db).save_digest(topic, writer.provider(), &text, read, now)?,
+        match summarizer.write(writer, &input).await {
+            Ok(text) => {
+                lock(db).save_digest(topic, writer.provider(), (&text, &fingerprint), read, now)?;
+            }
             // Propre à ces articles : les autres catégories ont leur chance.
             Err(SummaryError::Refused | SummaryError::Empty) => {
                 failed.push(topic.category.as_deref().unwrap_or("Sans catégorie"));
