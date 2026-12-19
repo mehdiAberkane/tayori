@@ -180,3 +180,31 @@ fn un_produit_touche_au_nom_trop_long_est_ignore() {
         })
     );
 }
+
+/// Les composants sont comptés pendant la lecture, imbriqués compris (TAY-48) :
+/// un fichier fait de `{}` ne prend pas la place de millions de composants.
+#[test]
+fn un_sbom_aux_composants_trop_nombreux_est_refuse_pendant_la_lecture() {
+    use super::sbom::MAX_SBOM_COMPONENTS;
+    let document = |components: Vec<serde_json::Value>| {
+        json!({ "bomFormat": "CycloneDX", "components": components }).to_string()
+    };
+    let valid = json!({ "purl": "pkg:npm/lodash@4.17.21" });
+    // À la borne : lu, les composants vides sont simplement ignorés.
+    let mut at_limit = vec![json!({}); MAX_SBOM_COMPONENTS - 1];
+    at_limit.push(valid.clone());
+    let sbom = parse(document(at_limit.clone()).as_bytes()).unwrap();
+    assert_eq!(sbom.ignored, MAX_SBOM_COMPONENTS - 1);
+
+    let too_many = format!("trop de composants dans ce SBOM ({MAX_SBOM_COMPONENTS} au plus)");
+    at_limit.push(json!({}));
+    assert_eq!(parse(document(at_limit).as_bytes()).unwrap_err(), too_many);
+    // Imbriqués : 100 composants de 500 enfants font 50 100 composants.
+    let nested = json!({ "components": vec![json!({}); 500] });
+    assert_eq!(
+        parse(document(vec![nested; 100]).as_bytes()).unwrap_err(),
+        too_many
+    );
+    // Le compte repart de zéro à chaque fichier.
+    assert!(parse(document(vec![valid]).as_bytes()).is_ok());
+}

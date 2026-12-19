@@ -2,9 +2,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::alerts::keywords::KeywordMode;
-use crate::alerts::rules::Rule;
+use super::bounded::{self, vec};
+use super::opml::MAX_OPML_FEEDS;
+use crate::agenda::MAX_REMINDERS;
+use crate::alerts::keywords::{KeywordMode, MAX_KEYWORDS};
+use crate::alerts::rules::{MAX_RULES, Rule};
 use crate::db::Database;
+use crate::products::{MAX_PACKAGES_PER_PROJECT, MAX_PRODUCTS, MAX_PROJECTS};
 
 /// Taille maximale d'un fichier de sauvegarde.
 pub const MAX_BACKUP_BYTES: usize = 50 * 1024 * 1024;
@@ -14,6 +18,10 @@ pub const BACKUP_FORMAT: &str = "tayori-backup";
 pub const BACKUP_VERSION: u32 = 3;
 /// Place prise par un contenu en plus de son texte : clé, retrait, virgule.
 const CONTENT_OVERHEAD: usize = 32;
+/// Au-delà, une sauvegarde est refusée : comme un fichier OPML pour les sources.
+/// Les autres listes ont la borne de la saisie, qu'une vraie sauvegarde respecte.
+pub const MAX_BACKUP_SOURCES: usize = MAX_OPML_FEEDS;
+pub const MAX_BACKUP_CATEGORIES: usize = 1_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,25 +119,27 @@ pub struct Backup {
     pub version: u32,
     pub exported_at: i64,
     pub settings: BackupSettings,
+    #[serde(deserialize_with = "vec::<_, _, MAX_BACKUP_CATEGORIES>")]
     pub categories: Vec<BackupCategory>,
+    #[serde(deserialize_with = "vec::<_, _, MAX_BACKUP_SOURCES>")]
     pub sources: Vec<BackupSource>,
     /// Articles lus ou gardés : leur état, et de quoi recréer les gardés.
     pub articles: Vec<BackupArticle>,
     /// Mots-clés suivis ou masqués (absents des sauvegardes plus anciennes).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "vec::<_, _, MAX_KEYWORDS>")]
     pub keywords: Vec<BackupKeyword>,
     /// Règles de tri (idem).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "vec::<_, _, MAX_RULES>")]
     pub rules: Vec<BackupRule>,
     /// Produits surveillés et dépendances des projets (idem).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "vec::<_, _, MAX_PRODUCTS>")]
     pub products: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "vec::<_, _, MAX_PROJECTS>")]
     pub projects: Vec<BackupProject>,
     #[serde(default = "default_true")]
     pub products_notify: bool,
     /// Séries de l'agenda à rappeler (idem).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "vec::<_, _, MAX_REMINDERS>")]
     pub reminders: Vec<BackupReminder>,
     /// Articles gardés écrits sans leur contenu, faute de place ; hors fichier.
     #[serde(skip)]
@@ -145,6 +155,7 @@ fn default_true() -> bool {
 pub struct BackupProject {
     pub name: String,
     pub imported_at: i64,
+    #[serde(deserialize_with = "vec::<_, _, MAX_PACKAGES_PER_PROJECT>")]
     pub packages: Vec<BackupPackage>,
 }
 
@@ -333,8 +344,14 @@ pub fn parse_backup(bytes: &[u8]) -> Result<Backup, String> {
     if bytes.len() > MAX_BACKUP_BYTES {
         return Err("fichier de sauvegarde trop gros".to_owned());
     }
-    let backup: Backup = serde_json::from_slice(bytes)
-        .map_err(|_| "ce fichier n'est pas une sauvegarde Tayori lisible".to_owned())?;
+    let backup: Backup = serde_json::from_slice(bytes).map_err(|e| {
+        let message = bounded::message(&e);
+        if message.starts_with(bounded::TOO_MANY) {
+            format!("sauvegarde refusée : {message}")
+        } else {
+            "ce fichier n'est pas une sauvegarde Tayori lisible".to_owned()
+        }
+    })?;
     if backup.format != BACKUP_FORMAT {
         return Err("ce fichier n'est pas une sauvegarde Tayori".to_owned());
     }

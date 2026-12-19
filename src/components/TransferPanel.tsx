@@ -267,6 +267,16 @@ export function TransferPanel({ onChanged }: Props) {
                 "articles gardés",
               )}
             </li>
+            {pending.preview.articlesLeftOut > 0 && (
+              <li>
+                {plural(
+                  pending.preview.articlesLeftOut,
+                  "article laissé de côté",
+                  "articles laissés de côté",
+                )}{" "}
+                : 2 000 au plus par source, les gardés d’abord.
+              </li>
+            )}
             <li>
               Les réglages de la sauvegarde remplacent les réglages actuels.
             </li>

@@ -50,6 +50,7 @@ const backup: RestorePreview = {
   newCategories: 1,
   readArticles: 10,
   keptArticles: 3,
+  articlesLeftOut: 0,
 };
 
 function routes(overrides: Record<string, unknown> = {}) {
@@ -180,10 +181,25 @@ describe("TransferPanel", () => {
     expect(
       within(region).getByText(/10 articles lus, 3 articles gardés/),
     ).toBeTruthy();
+    expect(within(region).queryByText(/laissés? de côté/)).toBeNull();
     fireEvent.click(within(region).getByRole("button", { name: "Restaurer" }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(screen.getByRole("status").textContent).toBe(
       "Sauvegarde restaurée : 2 sources ajoutées, 13 articles restaurés.",
+    );
+  });
+
+  it("annonce les articles laissés de côté par la borne par source", async () => {
+    routes({ pick_backup: { ...backup, articlesLeftOut: 15 } });
+    render(<TransferPanel onChanged={vi.fn()} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restaurer une sauvegarde…" }),
+    );
+    const region = await screen.findByRole("region", {
+      name: "Aperçu de la restauration",
+    });
+    expect(region.textContent).toContain(
+      "15 articles laissés de côté : 2 000 au plus par source, les gardés d’abord.",
     );
   });
 

@@ -1,6 +1,7 @@
 //! Lecture d'un SBOM CycloneDX (JSON). Le fichier est une donnée : seuls les noms
 //! de paquets (`purl`) et leurs versions sont gardés, bornés.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -8,8 +9,29 @@ use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 
 use super::{MAX_PACKAGES_PER_PROJECT, Package};
+use crate::transfer::bounded;
 
-pub const MAX_SBOM_BYTES: usize = 50 * 1024 * 1024;
+/// Un vrai SBOM fait moins d'un mégaoctet (celui de Tayori : 850 Ko).
+pub const MAX_SBOM_BYTES: usize = 10 * 1024 * 1024;
+/// Composants lus au plus, imbriqués compris : comptés pendant la lecture, ils
+/// ne prennent pas la place qu'un fichier fait de `{}` leur donnerait (TAY-48).
+pub const MAX_SBOM_COMPONENTS: usize = 50_000;
+
+thread_local! {
+    /// Composants qu'il reste à lire dans le SBOM en cours de lecture.
+    static COMPONENTS_LEFT: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Liste de composants, décomptée du reste permis au SBOM en cours de lecture.
+fn components<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Component>, D::Error> {
+    bounded::seq_with(d, MAX_SBOM_COMPONENTS, || {
+        COMPONENTS_LEFT.with(|left| {
+            let n = left.get();
+            left.set(n.saturating_sub(1));
+            n > 0
+        })
+    })
+}
 const MAX_PROJECT_CHARS: usize = 60;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +49,7 @@ struct Document {
     bom_format: String,
     #[serde(default)]
     metadata: Metadata,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "components")]
     components: Vec<Component>,
 }
 
@@ -41,7 +63,7 @@ struct Component {
     #[serde(default)]
     name: String,
     purl: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "components")]
     components: Vec<Component>,
 }
 
@@ -99,7 +121,14 @@ pub fn package(purl: &str) -> Option<Package> {
 
 pub fn parse(bytes: &[u8]) -> Result<Sbom, String> {
     let refused = || "ce fichier n'est pas un SBOM CycloneDX au format JSON".to_owned();
-    let document: Document = serde_json::from_slice(bytes).map_err(|_| refused())?;
+    COMPONENTS_LEFT.with(|left| left.set(MAX_SBOM_COMPONENTS));
+    let document: Document = serde_json::from_slice(bytes).map_err(|e| {
+        if bounded::message(&e).starts_with(bounded::TOO_MANY) {
+            format!("trop de composants dans ce SBOM ({MAX_SBOM_COMPONENTS} au plus)")
+        } else {
+            refused()
+        }
+    })?;
     if document.bom_format != "CycloneDX" {
         return Err(refused());
     }

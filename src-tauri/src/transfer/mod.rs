@@ -3,6 +3,7 @@
 //! interne), noms, couleurs, réglages bornés.
 
 pub mod backup;
+pub mod bounded;
 pub mod import;
 pub mod opml;
 pub mod restore;
