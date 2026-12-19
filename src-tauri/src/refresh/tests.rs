@@ -1384,3 +1384,93 @@ async fn une_actualisation_applique_les_regles() {
     assert!(!articles.is_empty());
     assert!(articles.iter().all(|a| a.is_read && a.is_kept));
 }
+
+// --- Flux en HTTP : une réponse injectée n'a pas d'effet durable (TAY-47) --------
+
+#[tokio::test]
+async fn une_redirection_injectee_une_fois_sur_un_flux_http_n_est_jamais_proposee() {
+    let feed = "http://exemple.fr/feed";
+    let pirate = "http://pirate.fr/feed";
+    let (db, ids) = db_with(&[feed]);
+    let same = || Ok(Conditional::NotModified { moved_to: None });
+    let net = FakeFeeds::default().on(
+        feed,
+        vec![
+            moved(modified(RSS, None), Some(pirate)),
+            moved(same(), None),
+            // Revue le lendemain, puis encore après : seulement alors proposée.
+            moved(same(), Some(pirate)),
+            moved(same(), Some(pirate)),
+            moved(same(), Some(pirate)),
+        ],
+    );
+    let day = crate::db::MOVE_CONFIRM_SECS;
+    let mut seen = Vec::new();
+    for at in [NOW, NOW + 60, NOW + day, NOW + day + 60, NOW + 2 * day + 60] {
+        refresh_source(&net, &db, ids[0], at).await;
+        seen.push(moved_to(&db, ids[0]));
+    }
+    let pirate = Some(pirate.to_owned());
+    assert_eq!(seen, [None, None, None, None, pirate]);
+}
+
+#[tokio::test]
+async fn le_passage_en_https_sur_le_meme_site_est_propose_tout_de_suite() {
+    let (db, ids) = db_with(&["http://exemple.fr/feed", "http://autre.fr/feed"]);
+    let net = FakeFeeds::default()
+        .on(
+            "http://exemple.fr/feed",
+            vec![moved(modified(RSS, None), Some("https://exemple.fr/feed"))],
+        )
+        .on(
+            "http://autre.fr/feed",
+            vec![moved(modified(RSS, None), Some("https://pirate.fr/feed"))],
+        );
+    refresh_all(&net, &db, NOW).await.unwrap();
+    assert_eq!(
+        moved_to(&db, ids[0]).as_deref(),
+        Some("https://exemple.fr/feed")
+    );
+    assert_eq!(moved_to(&db, ids[1]), None, "un autre site, même en HTTPS");
+}
+
+#[tokio::test]
+async fn retry_after_est_plafonne_pour_un_flux_http_et_l_actualisation_manuelle_passe_outre() {
+    let week = 7 * 24 * 3600;
+    let (db, ids) = db_with(&["http://a.fr/rss", "https://b.fr/rss"]);
+    let net = FakeFeeds::default()
+        .on(
+            "http://a.fr/rss",
+            vec![
+                Err(NetError::RetryLater { after_secs: week }),
+                modified(RSS, None),
+            ],
+        )
+        .on(
+            "https://b.fr/rss",
+            vec![Err(NetError::RetryLater { after_secs: week })],
+        );
+    refresh_all(&net, &db, NOW).await.unwrap();
+    let until = |id| {
+        lock(&db)
+            .fetch_state(id)
+            .unwrap()
+            .unwrap()
+            .retry_after_until
+    };
+    let capped = i64::try_from(MAX_INSECURE_RETRY_AFTER_SECS).unwrap();
+    assert_eq!(until(ids[0]), Some(NOW + capped));
+    assert_eq!(until(ids[1]), Some(NOW + i64::try_from(week).unwrap()));
+
+    // À la main : la source en HTTP est actualisée, celle en HTTPS attend.
+    allow_manual_refresh(&db, None);
+    let report = refresh_all(&net, &db, NOW + 60).await.unwrap();
+    assert!(matches!(
+        report.sources[0].outcome,
+        SourceOutcome::Updated { new_articles: 2 }
+    ));
+    assert!(matches!(
+        report.sources[1].outcome,
+        SourceOutcome::Postponed { .. }
+    ));
+}

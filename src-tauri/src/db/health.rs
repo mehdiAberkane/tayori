@@ -17,6 +17,9 @@ pub struct Publications {
     pub recent: u32,
 }
 
+/// Temps au bout duquel une redirection revue peut être proposée.
+pub const MOVE_CONFIRM_SECS: i64 = 24 * 3600;
+
 impl Database {
     /// Publications de toutes les sources, comptées depuis `since`.
     pub fn publications(&self, since: i64) -> DbResult<Vec<Publications>> {
@@ -40,12 +43,45 @@ impl Database {
     }
 
     /// Note l'adresse vers laquelle le site renvoie pour de bon, ou l'oublie.
-    pub fn set_moved_to(&self, source_id: i64, to: Option<&str>) -> DbResult<()> {
+    /// Une redirection `trusted` (rien n'a pu l'injecter) peut être proposée tout
+    /// de suite ; une autre seulement quand elle est revue au moins
+    /// `MOVE_CONFIRM_SECS` après la première fois (TAY-47). Une redirection
+    /// absente d'un passage, ou vers une autre adresse, repart de zéro.
+    pub fn note_move(
+        &self,
+        source_id: i64,
+        to: Option<&str>,
+        trusted: bool,
+        now: i64,
+    ) -> DbResult<()> {
+        // Les expressions lisent la ligne d'avant la mise à jour.
         self.conn
             .prepare_cached(
-                "UPDATE sources SET moved_to = ?2 WHERE id = ?1 AND moved_to IS NOT ?2",
+                "UPDATE sources SET
+                    moved_seen_at = CASE
+                        WHEN ?2 IS NULL OR ?3 THEN NULL
+                        WHEN moved_to IS NOT ?2 THEN ?4
+                        WHEN moved_seen_at IS NULL OR ?4 - moved_seen_at >= ?5 THEN NULL
+                        ELSE moved_seen_at
+                    END,
+                    moved_to = ?2
+                 WHERE id = ?1",
             )?
-            .execute(params![source_id, to])?;
+            .execute(params![source_id, to, trusted, now, MOVE_CONFIRM_SECS])?;
+        Ok(())
+    }
+
+    /// Oublie l'attente demandée par les sources en HTTP : un `Retry-After` a
+    /// pu y être injecté par le réseau. Pour une actualisation demandée à la
+    /// main ; `None` : toutes les sources.
+    pub fn forget_insecure_waits(&self, source_id: Option<i64>) -> DbResult<()> {
+        self.conn
+            .prepare_cached(
+                "UPDATE sources SET retry_after_until = NULL
+                 WHERE retry_after_until IS NOT NULL AND feed_url LIKE 'http://%'
+                   AND (?1 IS NULL OR id = ?1)",
+            )?
+            .execute(params![source_id])?;
         Ok(())
     }
 
@@ -55,7 +91,7 @@ impl Database {
         let n = self
             .conn
             .prepare_cached(
-                "UPDATE sources SET feed_url = ?2, moved_to = NULL, etag = NULL,
+                "UPDATE sources SET feed_url = ?2, moved_to = NULL, moved_seen_at = NULL, etag = NULL,
                         last_modified = NULL, retry_after_until = NULL,
                         last_error = NULL, consecutive_failures = 0
                  WHERE id = ?1",

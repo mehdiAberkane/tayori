@@ -1539,3 +1539,84 @@ fn la_version_16_reprend_la_derniere_publication_des_sources() {
         .collect();
     assert_eq!(last, [Some(40), None]);
 }
+
+// --- Redirections et attentes des flux en HTTP (TAY-47) -------------------------
+
+#[test]
+fn la_version_20_oublie_les_redirections_des_flux_en_http() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    migrations::migrate(&mut conn, &MIGRATIONS[..19]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO sources (feed_url, title, created_at, moved_to) VALUES
+            ('http://a.fr/feed', 'A', 0, 'http://pirate.fr/feed'),
+            ('https://b.fr/feed', 'B', 0, 'https://b.fr/rss');",
+    )
+    .unwrap();
+    migrations::migrate(&mut conn, MIGRATIONS).unwrap();
+    let db = Database { conn };
+    let moved: Vec<_> = db
+        .list_sources()
+        .unwrap()
+        .into_iter()
+        .map(|s| s.moved_to)
+        .collect();
+    assert_eq!(moved, [None, Some("https://b.fr/rss".to_owned())]);
+}
+
+#[test]
+fn une_redirection_douteuse_attend_d_etre_revue_un_jour_plus_tard() {
+    let db = Database::open_in_memory().unwrap();
+    let id = db.insert_source(&source("http://a.fr/feed"), NOW).unwrap();
+    let to = Some("http://b.fr/feed");
+    let proposed = |db: &Database| db.get_source(id).unwrap().unwrap().moved_to;
+    db.note_move(id, to, false, NOW).unwrap();
+    assert_eq!(proposed(&db), None, "vue une fois");
+    db.note_move(id, to, false, NOW + MOVE_CONFIRM_SECS - 1)
+        .unwrap();
+    assert_eq!(proposed(&db), None, "revue trop tôt");
+    db.note_move(id, to, false, NOW + MOVE_CONFIRM_SECS)
+        .unwrap();
+    assert_eq!(proposed(&db).as_deref(), to, "revue un jour plus tard");
+    db.note_move(id, to, false, NOW + 2 * MOVE_CONFIRM_SECS)
+        .unwrap();
+    assert_eq!(proposed(&db).as_deref(), to, "confirmée, elle le reste");
+
+    // Absente d'un passage, ou vers une autre adresse : elle repart de zéro.
+    for gap in [None, Some("http://c.fr/feed")] {
+        db.note_move(id, gap, false, NOW).unwrap();
+        db.note_move(id, to, false, NOW).unwrap();
+        assert_eq!(proposed(&db), None, "{gap:?}");
+    }
+    // Une redirection sûre est proposée tout de suite.
+    db.note_move(id, Some("https://a.fr/feed"), true, NOW)
+        .unwrap();
+    assert_eq!(proposed(&db).as_deref(), Some("https://a.fr/feed"));
+}
+
+#[test]
+fn l_attente_des_seuls_flux_en_http_peut_etre_oubliee() {
+    let db = Database::open_in_memory().unwrap();
+    let ids: Vec<i64> = ["http://a.fr/feed", "https://b.fr/feed", "http://c.fr/feed"]
+        .iter()
+        .map(|url| db.insert_source(&source(url), NOW).unwrap())
+        .collect();
+    for &id in &ids {
+        db.record_fetch_failure(id, NOW, "attendre", Some(NOW + 3600))
+            .unwrap();
+    }
+    let waiting = |db: &Database| -> Vec<bool> {
+        ids.iter()
+            .map(|&id| {
+                db.fetch_state(id)
+                    .unwrap()
+                    .unwrap()
+                    .retry_after_until
+                    .is_some()
+            })
+            .collect()
+    };
+    db.forget_insecure_waits(Some(ids[2])).unwrap();
+    assert_eq!(waiting(&db), [true, true, false]);
+    db.forget_insecure_waits(None).unwrap();
+    assert_eq!(waiting(&db), [false, true, false]);
+}

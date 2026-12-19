@@ -37,7 +37,7 @@ pub use articles::{
 pub use categories::Category;
 pub use digests::{Digest, DigestArticle, DigestTopic, KEEP_DAYS};
 pub use full_text::FullText;
-pub use health::Publications;
+pub use health::{MOVE_CONFIRM_SECS, Publications};
 pub use migrations::SCHEMA_VERSION;
 pub use releases::{AgendaStatus, DueRelease, Release, Reminder};
 pub use retention::{MAX_ARTICLES_PER_SOURCE, MAX_PURGED_PER_SOURCE, PurgeLimits};

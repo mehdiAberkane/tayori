@@ -64,7 +64,7 @@ fn adopter_une_adresse_garde_les_articles() {
             .contains("pas de nouvelle adresse")
     );
 
-    db.set_moved_to(id, Some("https://a.fr/rss")).unwrap();
+    db.note_move(id, Some("https://a.fr/rss"), true, 0).unwrap();
     let adopted = adopt(&db, id).unwrap();
     assert_eq!(adopted.feed_url, "https://a.fr/rss");
     assert_eq!(
@@ -89,7 +89,7 @@ fn une_adresse_interne_ou_deja_suivie_n_est_pas_adoptee() {
         ("http://192.168.1.1/feed", "interne"),
         ("https://b.fr/feed", "une autre source"),
     ] {
-        db.set_moved_to(id, Some(to)).unwrap();
+        db.note_move(id, Some(to), true, 0).unwrap();
         let error = adopt(&db, id).unwrap_err();
         assert!(error.contains(reason), "{error}");
         let kept = db.get_source(id).unwrap().unwrap();

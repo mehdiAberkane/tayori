@@ -33,6 +33,15 @@ pub const MAX_NEW_PER_PASS: usize = 100;
 
 /// Longueur maximale gardée pour la nouvelle adresse d'une source.
 const MAX_MOVED_URL_BYTES: usize = 2048;
+/// Attente au plus demandée par une source en HTTP : un `Retry-After` a pu y
+/// être injecté par le réseau pour la faire taire (TAY-47).
+pub const MAX_INSECURE_RETRY_AFTER_SECS: u64 = 3 * 3600;
+
+/// Vrai si rien sur le réseau n'a pu injecter cette redirection : la source est
+/// en HTTPS, ou elle passe en HTTPS sur le même site.
+fn trusted_move(from: &Url, to: &Url) -> bool {
+    from.scheme() == "https" || (to.scheme() == "https" && to.host() == from.host())
+}
 
 /// Résultat de l'actualisation d'une source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -150,8 +159,12 @@ async fn refresh_inner<F: FeedFetch>(
             .filter(|_| !fixed)
             .map(String::from)
             .filter(|to| *to != state.feed_url && to.len() <= MAX_MOVED_URL_BYTES);
+        let trusted = to
+            .as_deref()
+            .and_then(|to| Url::parse(to).ok())
+            .is_some_and(|to| trusted_move(&url, &to));
         // Un confort : son échec ne fait pas échouer le passage.
-        let _ = db.set_moved_to(source_id, to.as_deref());
+        let _ = db.note_move(source_id, to.as_deref(), trusted, now);
     };
     let url = kind.request_url(&url, now);
     if let SourceKind::Vuln(VulnFeed::Nvd { .. }) = kind {
@@ -244,6 +257,11 @@ async fn refresh_inner<F: FeedFetch>(
             }
         }
         Err(NetError::RetryLater { after_secs }) => {
+            let after_secs = if url.scheme() == "https" {
+                after_secs
+            } else {
+                after_secs.min(MAX_INSECURE_RETRY_AFTER_SECS)
+            };
             let until = now.saturating_add(i64::try_from(after_secs).unwrap_or(i64::MAX));
             fail(NetError::RetryLater { after_secs }.to_string(), Some(until))
         }
@@ -329,6 +347,13 @@ pub async fn refresh_sources<F: FeedFetch>(
 }
 
 /// Actualise toutes les sources.
+/// Actualisation demandée à la main, de toutes les sources (`None`) ou d'une
+/// seule : l'attente des sources en HTTP, qui a pu être injectée, est oubliée.
+pub fn allow_manual_refresh(db: &Mutex<Database>, source_id: Option<i64>) {
+    // Son échec laisse l'attente en place, sans plus.
+    let _ = lock(db).forget_insecure_waits(source_id);
+}
+
 pub async fn refresh_all<F: FeedFetch>(
     fetcher: &F,
     db: &Mutex<Database>,

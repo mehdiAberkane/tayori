@@ -277,6 +277,14 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE releases ADD COLUMN cover TEXT;
     "#,
+    // Version 20 : une redirection d'un flux en HTTP a pu être injectée par le
+    // réseau. `moved_seen_at` : première fois qu'elle a été vue, tant qu'elle
+    // n'est pas confirmée ; NULL quand elle peut être proposée. Celles déjà
+    // notées pour un flux en HTTP sont oubliées : elles seront revues.
+    r#"
+    ALTER TABLE sources ADD COLUMN moved_seen_at INTEGER;
+    UPDATE sources SET moved_to = NULL WHERE feed_url LIKE 'http://%';
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

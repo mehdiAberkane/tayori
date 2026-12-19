@@ -72,8 +72,8 @@ pub struct FetchState {
 
 const SOURCE_COLUMNS: &str =
     "id, feed_url, site_url, title, category_id, last_fetched_at, last_error, created_at,
-     refresh_interval_minutes, consecutive_failures, kind, link_selector, notify, moved_to,
-     load_full";
+     refresh_interval_minutes, consecutive_failures, kind, link_selector, notify,
+     CASE WHEN moved_seen_at IS NULL THEN moved_to END, load_full";
 
 fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
     let feed_url: String = row.get(1)?;
