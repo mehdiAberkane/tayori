@@ -46,9 +46,13 @@ impl Database {
     ) -> DbResult<bool> {
         let tx = self.conn.savepoint()?;
         let n = tx
-            .prepare_cached("UPDATE articles SET content = ?2, is_full = 1 WHERE id = ?1")?
-            .execute(params![article_id, content])?;
+            .prepare_cached("UPDATE articles SET is_full = 1 WHERE id = ?1")?
+            .execute(params![article_id])?;
         if n > 0 {
+            tx.prepare_cached(
+                "INSERT OR REPLACE INTO article_contents (article_id, content) VALUES (?1, ?2)",
+            )?
+            .execute(params![article_id, content])?;
             tx.execute("DELETE FROM articles_fts WHERE rowid = ?1", [article_id])?;
             tx.execute(
                 "INSERT INTO articles_fts (rowid, title, summary, body)

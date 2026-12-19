@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 
@@ -57,6 +58,7 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
         table_names(&db.conn),
         [
             "affected_products",
+            "article_contents",
             "article_cves",
             "article_summaries",
             "articles",
@@ -437,6 +439,7 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
         table_names(&db.conn),
         [
             "affected_products",
+            "article_contents",
             "article_cves",
             "article_summaries",
             "articles",
@@ -2054,4 +2057,78 @@ fn le_total_seul_des_non_lus_compte_les_doublons_une_fois() {
         plan.contains("COVERING INDEX idx_articles_unread_group"),
         "{plan}"
     );
+}
+
+#[test]
+fn le_contenu_vit_dans_sa_table_et_part_avec_l_article() {
+    let mut db = Database::open_in_memory().unwrap();
+    let a = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let with = NewArticle {
+        content: Some("<p>Contenu</p>".to_owned()),
+        ..article(Some("1"), Some("https://a.fr/1"), "Avec")
+    };
+    db.insert_articles(a, &[with, article(Some("2"), None, "Sans")], NOW)
+        .unwrap();
+    let ids: HashMap<String, i64> = db
+        .list_articles(None, 10)
+        .unwrap()
+        .into_iter()
+        .map(|x| (x.title, x.id))
+        .collect();
+    let content = |db: &Database, id| db.article_content(id).unwrap();
+    assert_eq!(
+        content(&db, ids["Avec"]),
+        Some((Some("<p>Contenu</p>".into()), Some("https://a.fr/1".into())))
+    );
+    assert_eq!(content(&db, ids["Sans"]), Some((None, None)));
+
+    // L'article entier remplace le contenu, ou le crée.
+    for id in [ids["Avec"], ids["Sans"]] {
+        assert!(db.save_full_text(id, "<p>Entier</p>", "Entier").unwrap());
+        assert_eq!(
+            content(&db, id).unwrap().0.as_deref(),
+            Some("<p>Entier</p>")
+        );
+    }
+    let count = |db: &Database| -> i64 {
+        db.conn
+            .query_row("SELECT count(*) FROM article_contents", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(count(&db), 2);
+    db.delete_source(a).unwrap();
+    assert_eq!(count(&db), 0, "le contenu part avec l'article");
+}
+
+#[test]
+fn la_migration_deplace_le_contenu_hors_de_la_table_des_articles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tayori.db");
+    {
+        let mut conn = Connection::open(&path).unwrap();
+        migrations::migrate(&mut conn, &MIGRATIONS[..24]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sources (id, feed_url, title, created_at) VALUES (1, 'https://a.fr/f', 'A', 0);
+             INSERT INTO articles (id, source_id, dedup_key, title, content, received_at, sort_at) VALUES
+                (1, 1, 'a', 'Avec', '<p>gardé</p>', 0, 0),
+                (2, 1, 'b', 'Sans', NULL, 0, 0);",
+        )
+        .unwrap();
+    }
+    let db = Database::open(&path).unwrap();
+    assert_eq!(
+        db.article_content(1).unwrap().unwrap().0.as_deref(),
+        Some("<p>gardé</p>")
+    );
+    assert_eq!(db.article_content(2).unwrap().unwrap().0, None);
+    let columns: Vec<String> = db
+        .conn
+        .prepare("SELECT name FROM pragma_table_info('articles')")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(!columns.iter().any(|c| c == "content"), "{columns:?}");
+    assert!(columns.iter().any(|c| c == "severity"));
 }
