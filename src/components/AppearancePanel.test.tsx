@@ -38,6 +38,35 @@ describe("AppearancePanel", () => {
     expect(onChange).toHaveBeenCalledWith({ ...base, palette: "papier" });
   });
 
+  it("Verre choisi après un aperçu reste affiché, même sans bureau flouté (TAY-74)", async () => {
+    let saved: Appearance = { ...base, palette: "foret" };
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+      if (cmd === "get_appearance") return saved;
+      if (cmd === "set_appearance") return (saved = args as unknown as Appearance);
+      if (cmd === "set_glass") return false;
+      if (cmd === "get_background") return null;
+      return undefined;
+    });
+    function Host() {
+      return <AppearancePanel control={useAppearance()} />;
+    }
+    render(<Host />);
+    await waitFor(() => expect(root.dataset.palette).toBe("foret"));
+    const glass = screen.getByRole("button", { name: "Verre" });
+    fireEvent.mouseEnter(glass);
+    expect(root.dataset.palette).toBe("verre");
+    fireEvent.click(glass);
+    fireEvent.mouseLeave(screen.getByRole("group", { name: "Thème" }));
+    await waitFor(() => expect(glass.getAttribute("aria-pressed")).toBe("true"));
+    expect(root.dataset.palette).toBe("verre");
+    expect(saved.palette).toBe("verre");
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_glass", { shown: true }));
+    expect(root.dataset.glass).toBeUndefined();
+    cleanup();
+    vi.mocked(invoke).mockReset();
+    localStorage.clear();
+  });
+
   it("remet le thème choisi quand le focus, la souris ou l'utilisateur s'en va", async () => {
     vi.mocked(invoke).mockRejectedValue("hors de Tayori");
     function Host() {

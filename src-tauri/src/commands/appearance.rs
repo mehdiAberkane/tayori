@@ -40,15 +40,22 @@ pub fn set_title_bar<R: Runtime>(
 }
 
 /// Vrai si le système sait dessiner le bureau, flouté, derrière la fenêtre
-/// (effet Mica : Windows 11, à partir de la version 22000).
+/// (effet Mica : Windows 11, à partir de la version 22000). La fenêtre est
+/// alors créée transparente (`window::create`) : l'effet l'exige.
 #[cfg(windows)]
-fn has_mica() -> bool {
+pub fn has_mica() -> bool {
     windows_version::OsVersion::current().build >= 22_000
 }
 
 #[cfg(not(windows))]
-fn has_mica() -> bool {
+pub fn has_mica() -> bool {
     false
+}
+
+/// L'effet n'est posé que sur une fenêtre transparente : sur une fenêtre
+/// opaque, Windows peint en noir ce que le bureau devait remplir (TAY-74).
+pub fn glass_allowed(mica: bool, transparent: bool) -> bool {
+    mica && transparent
 }
 
 /// Laisse voir le bureau derrière la fenêtre, ou la rend opaque. Rend vrai si
@@ -58,7 +65,7 @@ fn has_mica() -> bool {
 /// privée d'Apple : l'effet n'y est pas proposé.
 #[tauri::command]
 pub fn set_glass<R: Runtime>(window: WebviewWindow<R>, shown: bool) -> Result<bool, String> {
-    if !has_mica() {
+    if !glass_allowed(has_mica(), crate::window::is_transparent()) {
         return Ok(false);
     }
     let (effects, color) = if shown {
@@ -68,6 +75,7 @@ pub fn set_glass<R: Runtime>(window: WebviewWindow<R>, shown: bool) -> Result<bo
         (None, None)
     };
     window.set_effects(effects).map_err(|e| e.to_string())?;
+    // Fenêtre transparente : la page, opaque hors de « Verre », couvre le bureau.
     window
         .set_background_color(color)
         .map_err(|e| e.to_string())?;
@@ -99,4 +107,20 @@ pub fn set_background(db: State<'_, AppDb>, image: Option<&str>) -> Result<(), S
         background::check_kept(image)?;
     }
     lock(&db)?.save_background(image).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_verre_ne_peint_jamais_une_fenetre_opaque() {
+        // Le cas du bug : Mica sur une fenêtre opaque donnait une fenêtre noire.
+        assert!(!glass_allowed(true, false));
+        assert!(!glass_allowed(false, true));
+        assert!(!glass_allowed(false, false));
+        assert!(glass_allowed(true, true));
+        // La fenêtre n'est transparente que là où l'effet est proposé.
+        assert_eq!(crate::window::transparent_wanted(), has_mica());
+    }
 }

@@ -6,6 +6,7 @@
 //! La fermer la détruit, pour libérer la mémoire du moteur web ; elle est
 //! recréée à l'ouverture suivante, à la même place.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use tauri::webview::NewWindowResponse;
@@ -38,6 +39,20 @@ pub fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
     is_app || dev_url.is_some_and(|dev| dev.origin().is_tuple() && dev.origin() == url.origin())
 }
 
+/// La fenêtre a été créée transparente.
+static TRANSPARENT: AtomicBool = AtomicBool::new(false);
+
+/// Transparente seulement là où « Verre » peut laisser voir le bureau (Windows 11) :
+/// ailleurs, rien ne change.
+pub fn transparent_wanted() -> bool {
+    crate::commands::appearance::has_mica()
+}
+
+/// Vrai si la fenêtre ouverte a été créée transparente.
+pub fn is_transparent() -> bool {
+    TRANSPARENT.load(Ordering::SeqCst)
+}
+
 /// Crée la fenêtre décrite dans `tauri.conf.json` (`"create": false`), avec ses
 /// gardes de navigation, là où elle était à sa dernière fermeture.
 ///
@@ -53,11 +68,14 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>>
     let dev_url = tauri::is_dev()
         .then(|| app.config().build.dev_url.clone())
         .flatten();
+    let transparent = transparent_wanted();
     let window = WebviewWindowBuilder::from_config(app, config)?
         .visible(false)
+        .transparent(transparent)
         .on_navigation(move |url| is_app_url(url, dev_url.as_ref()))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
+    TRANSPARENT.store(transparent, Ordering::SeqCst);
     if let Some(place) = app.try_state::<LastPlace>().and_then(|last| last.get()) {
         place.restore(&window);
     }
