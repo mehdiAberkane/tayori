@@ -3,6 +3,30 @@
 Chaque section `## vX.Y.Z` est reprise telle quelle par la publication et
 affichée dans Tayori, comme du texte, avant d'installer la mise à jour.
 
+## v0.6.0
+
+À savoir avant d'installer
+- La base est convertie au premier lancement : les versions précédentes ne
+  pourront plus l'ouvrir. Faites une sauvegarde avant (Réglages,
+  « Sauvegarder… »).
+
+Lecture
+- Fil en cartes : le bouton « Cartes » montre chaque article en grande carte,
+  avec son image et son titre en gros ; « Liste » revient à la liste. Le choix
+  est retenu. En cartes, les images sont chargées depuis les sites, qui voient
+  donc votre adresse IP. Seuls les articles reçus après la mise à jour ont une
+  image.
+
+Agenda
+- « Chercher une série » filtre la semaine par titre, sans tenir compte des
+  accents. « Chercher sur AniList » trouve aussi les séries qui ne sortent rien
+  cette semaine, pour activer leur rappel.
+
+Corrections
+- Le thème Verre ne rend plus la fenêtre noire sous Windows 11.
+- La page Réglages n'a plus qu'une barre de défilement et prend toute la
+  largeur, en deux colonnes sur grand écran.
+
 ## v0.5.0
 
 À savoir avant d'installer
