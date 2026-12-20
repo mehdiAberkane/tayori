@@ -49,6 +49,7 @@
     "allow-set-article-kept",
     "allow-set-article-triage",
     "allow-cve-sheet",
+    "allow-search-series",
     "allow-feed-cards",
     "allow-set-feed-cards",
     "allow-load-article-thumbnail",

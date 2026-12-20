@@ -32,6 +32,28 @@ export interface Agenda {
   reminders: Reminder[];
 }
 
+/** Une série trouvée sur AniList (TAY-72). */
+export interface Found {
+  seriesId: number;
+  title: string;
+  altTitle: string | null;
+  episodes: number | null;
+  /** Prochain épisode annoncé, s'il y en a un. */
+  nextAirsAt: number | null;
+  nextEpisode: number | null;
+  hasCover: boolean;
+}
+
+/** Cherche une série sur AniList (une demande par recherche). */
+export function searchSeries(text: string): Promise<Found[]> {
+  return invoke<Found[]>("search_series", { text });
+}
+
+/** Texte comparé sans majuscules ni accents. */
+export function fold(text: string): string {
+  return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
 export function getAgenda(): Promise<Agenda> {
   return invoke<Agenda>("get_agenda");
 }

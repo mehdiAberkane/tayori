@@ -5,8 +5,11 @@ import {
   onAgendaEvent,
   openSeries,
   setAgendaEnabled,
+  searchSeries,
   setReminder,
+  fold,
   type Agenda,
+  type Found,
   type Release,
 } from "../services/agenda";
 import { errorMessage } from "../services/sources";
@@ -22,7 +25,13 @@ function episodeLabel({ episode, episodes }: Release): string {
  * Affiche de la série, à taille fixe pour que la ligne ne bouge pas. Les images
  * déjà reçues sont gardées dans `covers` le temps que la vue reste ouverte.
  */
-function Cover({ release, covers }: { release: Release; covers: Map<number, string> }) {
+function Cover({
+  release,
+  covers,
+}: {
+  release: Pick<Release, "seriesId" | "hasCover">;
+  covers: Map<number, string>;
+}) {
   const { seriesId, hasCover } = release;
   const [src, setSrc] = useState(() => covers.get(seriesId) ?? null);
   useEffect(() => {
@@ -54,6 +63,25 @@ export function AgendaView() {
   const [remindedOnly, setRemindedOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [covers] = useState(() => new Map<number, string>());
+  /** Série cherchée, par titre (TAY-72). */
+  const [query, setQuery] = useState("");
+  /** Résultats de la dernière recherche sur AniList ; `null` : pas de recherche. */
+  const [found, setFound] = useState<Found[] | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  async function searchAniList(event: React.FormEvent) {
+    event.preventDefault();
+    if (query.trim().length < 2 || searching) return;
+    setError(null);
+    setSearching(true);
+    try {
+      setFound(await searchSeries(query));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSearching(false);
+    }
+  }
 
   const asked = useRef(0);
   const show = useCallback(async (request: Promise<Agenda>) => {
@@ -88,7 +116,12 @@ export function AgendaView() {
 
   const reminded = new Set(agenda?.reminders.map((r) => r.seriesId));
   const onlyReminded = remindedOnly && reminded.size > 0;
-  const shown = (agenda?.releases ?? []).filter((r) => !onlyReminded || reminded.has(r.seriesId));
+  const wanted = fold(query.trim());
+  const matches = (r: Release) =>
+    !wanted || fold(r.title).includes(wanted) || (!!r.altTitle && fold(r.altTitle).includes(wanted));
+  const shown = (agenda?.releases ?? []).filter(
+    (r) => (!onlyReminded || reminded.has(r.seriesId)) && matches(r),
+  );
   const days = [...new Set(shown.map((r) => localDay(r.airsAt)))];
   // Rappels sans sortie cette semaine : sinon rien ne permettrait de les retirer.
   const absent = (agenda?.reminders ?? []).filter(
@@ -172,6 +205,85 @@ export function AgendaView() {
                 : `Données AniList, reçues ${formatRelative(agenda.fetchedAt)}.`}
             </p>
           </div>
+          <form onSubmit={searchAniList} className="flex flex-wrap items-center gap-2" role="search">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (!e.target.value.trim()) setFound(null);
+              }}
+              maxLength={100}
+              placeholder="Chercher une série"
+              aria-label="Chercher une série"
+              className="min-w-0 flex-1 rounded border border-field bg-page px-2 py-1 text-sm"
+            />
+            {query.trim().length >= 2 && (
+              <button
+                type="submit"
+                disabled={searching}
+                title="Cherche aussi les séries qui ne sortent rien cette semaine"
+                className="shrink-0 rounded px-2 py-1 text-xs text-link hover:bg-hover disabled:opacity-50"
+              >
+                {searching ? "Recherche…" : "Chercher sur AniList"}
+              </button>
+            )}
+          </form>
+          {found !== null && (
+            <section aria-label="Résultats AniList" className="space-y-1">
+              <h3 className="text-sm font-semibold">Sur AniList</h3>
+              {found.length === 0 ? (
+                <p className="text-sm text-muted">
+                  Aucune série en cours ou annoncée ne correspond.
+                </p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {found.map((f) => {
+                    const on = reminded.has(f.seriesId);
+                    return (
+                      <li key={f.seriesId} className="flex items-center gap-3 py-1.5 text-sm">
+                        <Cover release={f} covers={covers} />
+                        <div className="min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setError(null);
+                              openSeries(f.seriesId).catch((err) => setError(errorMessage(err)));
+                            }}
+                            title="Ouvrir la page AniList dans le navigateur"
+                            className="block max-w-full truncate text-left hover:underline"
+                          >
+                            {f.title}
+                          </button>
+                          <p className="truncate text-xs text-muted">
+                            {[
+                              f.nextAirsAt === null
+                                ? "Pas de prochain épisode annoncé"
+                                : `${f.nextEpisode === null ? "Prochain épisode" : `Épisode ${f.nextEpisode}`} le ${formatDay(localDay(f.nextAirsAt))} à ${formatTime(f.nextAirsAt)}`,
+                              f.altTitle,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-pressed={on}
+                          aria-label={`Me prévenir des sorties de ${f.title}`}
+                          onClick={() => void show(setReminder(f.seriesId, !on))}
+                          className={`shrink-0 rounded px-2 py-0.5 text-xs hover:bg-hover ${
+                            on ? "font-medium text-warn" : "text-muted"
+                          }`}
+                        >
+                          {on ? "★ Rappel" : "☆ Me prévenir"}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
           {reminded.size > 0 && (
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -183,7 +295,11 @@ export function AgendaView() {
             </label>
           )}
           {agenda.fetchedAt !== null && shown.length === 0 && (
-            <p className="text-sm text-muted">Aucune sortie cette semaine.</p>
+            <p className="text-sm text-muted">
+              {wanted
+                ? "Aucune sortie de cette semaine ne correspond : essayez « Chercher sur AniList »."
+                : "Aucune sortie cette semaine."}
+            </p>
           )}
           {days.map((day) => (
             <section key={day} aria-label={formatDay(day)}>

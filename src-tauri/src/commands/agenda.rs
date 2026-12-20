@@ -6,6 +6,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use super::{AppDb, AppNet, lock, now};
 use crate::agenda::covers::Covers;
+use crate::agenda::search::{self, Found, MAX_SEARCH_CHARS, MIN_SEARCH_CHARS};
 use crate::agenda::{Agenda, DAYS, MAX_REMINDERS, NOTIFY_FROM_HOUR, anilist};
 use crate::db::{Database, Release, Reminder};
 
@@ -62,7 +63,13 @@ pub fn set_reminder(
 ) -> Result<AgendaView, String> {
     let db = lock(&db)?;
     if remind {
-        let title = db.series_title(series_id)?.ok_or_else(unknown)?;
+        let title = match db.series_title(series_id)? {
+            Some(title) => title,
+            None => agenda
+                .found(series_id)
+                .map(|f| f.title)
+                .ok_or_else(unknown)?,
+        };
         let now = now();
         if !db.add_reminder(&Reminder { series_id, title }, now)? {
             return Err(format!("{MAX_REMINDERS} rappels au plus"));
@@ -72,6 +79,28 @@ pub fn set_reminder(
         db.delete_reminder(series_id)?;
     }
     view(&db, &agenda)
+}
+
+/// Cherche une série sur AniList, à la demande de l'utilisateur (TAY-72).
+/// Seulement agenda activé : sinon rien n'est demandé à AniList.
+#[tauri::command]
+pub async fn search_series(
+    db: State<'_, AppDb>,
+    net: State<'_, AppNet>,
+    agenda: State<'_, Agenda>,
+    text: String,
+) -> Result<Vec<Found>, String> {
+    let text = search::valid_search(&text).ok_or_else(|| {
+        format!("de {MIN_SEARCH_CHARS} à {MAX_SEARCH_CHARS} caractères pour chercher une série")
+    })?;
+    if !lock(&db)?.agenda_status()?.enabled {
+        return Err("l'agenda est coupé".to_owned());
+    }
+    let found = search::search(&net.0, text)
+        .await
+        .map_err(|e| format!("recherche sur AniList impossible : {e}"))?;
+    agenda.remember_found(&found);
+    Ok(found)
 }
 
 fn unknown() -> String {
@@ -86,11 +115,14 @@ pub async fn load_series_cover(
     db: State<'_, AppDb>,
     net: State<'_, AppNet>,
     covers: State<'_, Covers>,
+    agenda: State<'_, Agenda>,
     series_id: i64,
 ) -> Result<String, String> {
-    let cover = lock(&db)?
-        .series_cover(series_id)?
-        .ok_or_else(|| "pas d'affiche pour cette série".to_owned())?;
+    let cover = match lock(&db)?.series_cover(series_id)? {
+        Some(cover) => Some(cover),
+        None => agenda.found(series_id).and_then(|f| f.cover),
+    }
+    .ok_or_else(|| "pas d'affiche pour cette série".to_owned())?;
     covers.load(&net.0, &cover).await
 }
 
@@ -100,9 +132,12 @@ pub async fn load_series_cover(
 pub fn open_series<R: Runtime>(
     app: AppHandle<R>,
     db: State<'_, AppDb>,
+    agenda: State<'_, Agenda>,
     series_id: i64,
 ) -> Result<(), String> {
-    lock(&db)?.series_title(series_id)?.ok_or_else(unknown)?;
+    if lock(&db)?.series_title(series_id)?.is_none() && agenda.found(series_id).is_none() {
+        return Err(unknown());
+    }
     app.opener()
         .open_url(anilist::series_url(series_id), None::<&str>)
         .map_err(|_| "impossible d'ouvrir le navigateur".to_owned())

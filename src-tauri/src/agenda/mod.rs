@@ -6,6 +6,7 @@
 
 pub mod anilist;
 pub mod covers;
+pub mod search;
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -35,6 +36,8 @@ struct State {
     /// Pas de nouvelle demande avant cette date, après un échec.
     wait_until: Option<i64>,
     error: Option<String>,
+    /// Dernière recherche sur AniList, le temps de choisir un rappel (TAY-72).
+    found: Vec<search::Found>,
 }
 
 #[derive(Debug, Default)]
@@ -52,6 +55,22 @@ impl Agenda {
 
     pub fn error(&self) -> Option<String> {
         self.state().error.clone()
+    }
+
+    /// Garde les résultats de la dernière recherche, à la place des précédents.
+    pub fn remember_found(&self, found: &[search::Found]) {
+        let mut kept = found.to_vec();
+        kept.truncate(search::MAX_FOUND);
+        self.state().found = kept;
+    }
+
+    /// Une série de la dernière recherche.
+    pub fn found(&self, series_id: i64) -> Option<search::Found> {
+        self.state()
+            .found
+            .iter()
+            .find(|f| f.series_id == series_id)
+            .cloned()
     }
 
     /// L'agenda vient d'être activé ou coupé : repart de zéro, sans attendre.
@@ -126,11 +145,18 @@ pub async fn refresh<N: PostJson>(
         db.save_releases(&releases, now)
             .map_err(|e| (e.to_string(), RETRY_AFTER_SECS))
     });
-    *agenda.state() = match result {
-        Ok(()) => State::default(),
+    let mut state = agenda.state();
+    // La dernière recherche reste : l'utilisateur est peut-être en train de choisir.
+    let found = std::mem::take(&mut state.found);
+    *state = match result {
+        Ok(()) => State {
+            found,
+            ..State::default()
+        },
         Err((error, wait)) => State {
             wait_until: Some(now.saturating_add(wait)),
             error: Some(error),
+            found,
         },
     };
     true

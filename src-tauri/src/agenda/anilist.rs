@@ -12,12 +12,12 @@ use crate::db::Release;
 use crate::feeds::clean_text_max;
 use crate::net::{NetError, PostJson};
 
-const API: &str = "https://graphql.anilist.co/";
+pub(super) const API: &str = "https://graphql.anilist.co/";
 const PER_PAGE: u32 = 50;
 /// Une semaine tient en trois pages ; la limite de débit est de 30 demandes par minute.
 pub(super) const MAX_PAGES: u32 = 6;
 const MAX_BYTES: usize = 512 * 1024;
-const MAX_TITLE_CHARS: usize = 200;
+pub(super) const MAX_TITLE_CHARS: usize = 200;
 
 const QUERY: &str = "query ($page: Int, $perPage: Int, $from: Int, $to: Int) {
   Page(page: $page, perPage: $perPage) {

@@ -94,6 +94,7 @@ macro_rules! app_handler {
             commands::articles::set_article_kept,
             commands::articles::set_article_triage,
             commands::cves::cve_sheet,
+            commands::agenda::search_series,
             commands::cards::feed_cards,
             commands::cards::set_feed_cards,
             commands::cards::load_article_thumbnail,

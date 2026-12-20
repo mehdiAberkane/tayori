@@ -60,6 +60,93 @@ describe("AgendaView", () => {
     expect(screen.getByText("Un titre")).toBeTruthy();
   });
 
+  it("filtre la semaine par titre, sans majuscules ni accents", async () => {
+    agenda.releases = [
+      release({ id: 1, seriesId: 10, title: "Sousou no Frieren", altTitle: "Frieren: Beyond Journey's End" }),
+      release({ id: 2, seriesId: 20, title: "Dan Da Dan", altTitle: null }),
+      release({ id: 3, seriesId: 30, title: "Pokémon", altTitle: null }),
+    ];
+    render(<AgendaView />);
+    const box = await screen.findByRole("searchbox", { name: "Chercher une série" });
+    fireEvent.change(box, { target: { value: "BEYOND" } });
+    expect(screen.getByText("Sousou no Frieren")).toBeTruthy();
+    expect(screen.queryByText("Dan Da Dan")).toBeNull();
+    fireEvent.change(box, { target: { value: "pokemon" } });
+    expect(screen.getByText("Pokémon")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "inconnue" } });
+    expect(screen.getByText(/Aucune sortie de cette semaine ne correspond/)).toBeTruthy();
+    fireEvent.change(box, { target: { value: "" } });
+    expect(screen.getByText("Dan Da Dan")).toBeTruthy();
+    expect(invokeMock).not.toHaveBeenCalledWith("search_series", expect.anything());
+  });
+
+  it("cherche sur AniList à la demande et active le rappel d'une série trouvée", async () => {
+    const found = [
+      {
+        seriesId: 99,
+        title: "One Piece",
+        altTitle: null,
+        episodes: null,
+        nextAirsAt: at(20, 17),
+        nextEpisode: 1150,
+        hasCover: false,
+      },
+      {
+        seriesId: 98,
+        title: "One Punch Man",
+        altTitle: null,
+        episodes: 12,
+        nextAirsAt: null,
+        nextEpisode: null,
+        hasCover: false,
+      },
+    ];
+    invokeMock.mockImplementation(async (cmd, args) => {
+      if (cmd === "search_series") return found;
+      if (cmd === "set_reminder") {
+        const { seriesId } = args as { seriesId: number };
+        agenda = { ...agenda, reminders: [{ seriesId, title: "One Piece" }] };
+      }
+      return agenda;
+    });
+    render(<AgendaView />);
+    const box = await screen.findByRole("searchbox", { name: "Chercher une série" });
+    expect(screen.queryByRole("button", { name: "Chercher sur AniList" })).toBeNull();
+    fireEvent.change(box, { target: { value: "one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Chercher sur AniList" }));
+    const results = await screen.findByRole("region", { name: "Résultats AniList" });
+    expect(invokeMock).toHaveBeenCalledWith("search_series", { text: "one" });
+    expect(results.textContent).toContain("Épisode 1150 le");
+    expect(results.textContent).toContain("Pas de prochain épisode annoncé");
+    fireEvent.click(screen.getByRole("button", { name: "Me prévenir des sorties de One Piece" }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Me prévenir des sorties de One Piece" })
+          .getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    expect(invokeMock).toHaveBeenCalledWith("set_reminder", { seriesId: 99, remind: true });
+    // Vider la recherche efface les résultats.
+    fireEvent.change(box, { target: { value: "" } });
+    expect(screen.queryByRole("region", { name: "Résultats AniList" })).toBeNull();
+  });
+
+  it("dit quand AniList ne trouve rien ou refuse", async () => {
+    let answer: () => unknown = () => [];
+    invokeMock.mockImplementation(async (cmd) => (cmd === "search_series" ? answer() : agenda));
+    render(<AgendaView />);
+    const box = await screen.findByRole("searchbox", { name: "Chercher une série" });
+    fireEvent.change(box, { target: { value: "zzz" } });
+    fireEvent.submit(box.closest("form")!);
+    expect(await screen.findByText("Aucune série en cours ou annoncée ne correspond.")).toBeTruthy();
+    answer = () => {
+      throw "recherche sur AniList impossible : trop de demandes";
+    };
+    fireEvent.submit(box.closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toContain("trop de demandes");
+  });
+
   it("range les sorties par jour, avec l'heure et l'épisode", async () => {
     agenda.releases = [
       release(),

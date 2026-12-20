@@ -442,3 +442,75 @@ fn les_rappels_sont_bornes_et_oublies_sans_sortie() {
     let left = lock(&db).list_reminders().unwrap();
     assert_eq!(left.iter().map(|r| r.series_id).collect::<Vec<_>>(), [7]);
 }
+
+// --- Recherche d'une série (TAY-72) -------------------------------------------------
+
+#[tokio::test]
+async fn la_recherche_rend_les_series_en_cours_sans_les_oeuvres_pour_adultes() {
+    let media = |id: i64, adult: Option<bool>, romaji: &str| {
+        json!({ "id": id, "episodes": 12, "isAdult": adult,
+                "title": { "romaji": romaji, "english": "Frieren", "native": null },
+                "coverImage": { "medium": "https://s4.anilist.co/file/c.jpg" },
+                "nextAiringEpisode": { "airingAt": 1_800_000_000, "episode": 5 } })
+    };
+    let answer = json!({ "data": { "Page": { "media": [
+        media(1, Some(false), "Sousou no Frieren"),
+        media(2, Some(true), "Pour adultes"),
+        media(3, None, "On ne sait pas"),
+        null,
+        { "id": 4, "isAdult": false, "title": { "romaji": "<b>Sans</b> date" },
+          "coverImage": { "medium": "https://ailleurs.fr/c.jpg" }, "nextAiringEpisode": null },
+    ] } } });
+    let net = Fake::new(vec![Ok(answer)]);
+    let found = search::search(&net, "frieren").await.unwrap();
+    let ids: Vec<i64> = found.iter().map(|f| f.series_id).collect();
+    assert_eq!(ids, [1, 4]);
+    assert_eq!(found[0].title, "Sousou no Frieren");
+    assert_eq!(found[0].alt_title.as_deref(), Some("Frieren"));
+    assert_eq!(
+        (found[0].next_airs_at, found[0].next_episode),
+        (Some(1_800_000_000), Some(5))
+    );
+    assert!(found[0].cover.is_some());
+    assert_eq!(found[1].title, "Sans date", "texte nettoyé");
+    assert_eq!(found[1].cover, None, "affiche hors d'AniList ignorée");
+    assert_eq!(found[1].next_airs_at, None);
+
+    {
+        let asked = net.asked.lock().unwrap();
+        assert_eq!(asked.len(), 1, "une seule demande par recherche");
+        assert_eq!(asked[0].1["variables"]["search"], "frieren");
+        assert_eq!(asked[0].1["variables"]["perPage"], search::MAX_FOUND);
+    }
+
+    let broken = Fake::new(vec![Ok(json!({ "errors": [{ "message": "x" }] }))]);
+    assert!(search::search(&broken, "frieren").await.is_err());
+}
+
+#[test]
+fn une_recherche_trop_courte_ou_trop_longue_est_refusee_et_les_resultats_sont_bornes() {
+    assert_eq!(search::valid_search("  one piece "), Some("one piece"));
+    assert_eq!(search::valid_search(" a "), None);
+    assert_eq!(
+        search::valid_search(&"x".repeat(search::MAX_SEARCH_CHARS + 1)),
+        None
+    );
+
+    let agenda = Agenda::default();
+    let one = |id: i64| search::Found {
+        series_id: id,
+        title: format!("Série {id}"),
+        alt_title: None,
+        episodes: None,
+        next_airs_at: None,
+        next_episode: None,
+        cover: None,
+    };
+    let many: Vec<_> = (1..=20).map(one).collect();
+    agenda.remember_found(&many);
+    assert!(agenda.found(10).is_some());
+    assert!(agenda.found(11).is_none(), "au plus MAX_FOUND gardés");
+    agenda.remember_found(&[one(42)]);
+    assert!(agenda.found(1).is_none(), "la recherche suivante remplace");
+    assert_eq!(agenda.found(42).unwrap().title, "Série 42");
+}
