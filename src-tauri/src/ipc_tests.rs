@@ -1127,3 +1127,25 @@ fn les_surlignages_passent_par_la_fenetre() {
             .is_err()
     );
 }
+
+#[test]
+fn les_vignettes_ne_se_chargent_qu_en_cartes_et_pour_un_article_qui_a_une_image() {
+    let w = Window::open();
+    w.seed();
+    assert_eq!(w.ok("feed_cards", json!({})), false);
+    let refused = w.err("load_article_thumbnail", json!({ "id": 1 }));
+    assert!(refused.contains("cartes"), "{refused}");
+    assert_eq!(
+        w.ok("set_feed_cards", json!({ "cards": true })),
+        Value::Null
+    );
+    assert_eq!(w.ok("feed_cards", json!({})), true);
+    let list = w.ok(
+        "list_articles",
+        json!({ "scope": { "kind": "all" }, "unreadOnly": false, "before": null, "limit": 10,
+                "search": null, "since": null, "exploitedOnly": false, "productsOnly": false }),
+    );
+    assert_eq!(list[0]["hasImage"], false);
+    let none = w.err("load_article_thumbnail", json!({ "id": 1 }));
+    assert!(none.contains("pas d'image"), "{none}");
+}

@@ -525,6 +525,12 @@
           "markdownDescription": "Enables the export_opml command without any pre-configured scope."
         },
         {
+          "description": "Enables the feed_cards command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-feed-cards",
+          "markdownDescription": "Enables the feed_cards command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_agenda command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-agenda",
@@ -649,6 +655,12 @@
           "type": "string",
           "const": "allow-load-article-image",
           "markdownDescription": "Enables the load_article_image command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the load_article_thumbnail command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-load-article-thumbnail",
+          "markdownDescription": "Enables the load_article_thumbnail command without any pre-configured scope."
         },
         {
           "description": "Enables the load_full_article command without any pre-configured scope.",
@@ -811,6 +823,12 @@
           "type": "string",
           "const": "allow-set-claude-key",
           "markdownDescription": "Enables the set_claude_key command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_feed_cards command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-feed-cards",
+          "markdownDescription": "Enables the set_feed_cards command without any pre-configured scope."
         },
         {
           "description": "Enables the set_glass command without any pre-configured scope.",
@@ -1089,6 +1107,12 @@
           "markdownDescription": "Denies the export_opml command without any pre-configured scope."
         },
         {
+          "description": "Denies the feed_cards command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-feed-cards",
+          "markdownDescription": "Denies the feed_cards command without any pre-configured scope."
+        },
+        {
           "description": "Denies the get_agenda command without any pre-configured scope.",
           "type": "string",
           "const": "deny-get-agenda",
@@ -1213,6 +1237,12 @@
           "type": "string",
           "const": "deny-load-article-image",
           "markdownDescription": "Denies the load_article_image command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the load_article_thumbnail command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-load-article-thumbnail",
+          "markdownDescription": "Denies the load_article_thumbnail command without any pre-configured scope."
         },
         {
           "description": "Denies the load_full_article command without any pre-configured scope.",
@@ -1375,6 +1405,12 @@
           "type": "string",
           "const": "deny-set-claude-key",
           "markdownDescription": "Denies the set_claude_key command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_feed_cards command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-feed-cards",
+          "markdownDescription": "Denies the set_feed_cards command without any pre-configured scope."
         },
         {
           "description": "Denies the set_glass command without any pre-configured scope.",

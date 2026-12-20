@@ -86,6 +86,7 @@ pub(super) fn kev_articles(body: &[u8], now: i64) -> Result<Vec<NewArticle>, Str
                 content: Some(content.0),
                 // La CISA ne note pas la sévérité : être dans ce catalogue
                 // suffit à dire que la faille est exploitée.
+                image: None,
                 advisory: None,
                 affected: [&v.vendor_project, &v.product]
                     .into_iter()

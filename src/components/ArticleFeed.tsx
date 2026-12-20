@@ -16,6 +16,7 @@ import { exportArticles } from "../services/export";
 import { errorMessage, type Source } from "../services/sources";
 import { ArticleList } from "./ArticleList";
 import { CveSheetView } from "./CveSheetView";
+import { feedCards, setFeedCards } from "../services/cards";
 import { Reader } from "./Reader";
 import { isVulnSource } from "../services/vulns";
 import { readArticle, type ArticleView } from "../services/reader";
@@ -91,6 +92,31 @@ export function ArticleFeed({
   const [exporting, setExporting] = useState(false);
   /** Article affiché dans le lecteur. */
   const [view, setView] = useState<ArticleView | null>(null);
+  /** Affichage en cartes, retenu dans les réglages (TAY-73). */
+  const [cards, setCards] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    feedCards()
+      .then((on) => {
+        if (!cancelled) setCards(on);
+      })
+      .catch(() => {
+        // Sans réponse, la liste reste affichée.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function toggleCards() {
+    try {
+      await setFeedCards(!cards);
+      setCards(!cards);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   /** Fiche de CVE ouverte depuis le lecteur, à la place de l'article. */
   const [cve, setCve] = useState<string | null>(null);
   /** Nouveaux articles arrivés en arrière-plan, pas encore affichés. */
@@ -499,6 +525,19 @@ export function ArticleFeed({
           >
             Exporter
           </button>
+          <button
+            type="button"
+            onClick={() => void toggleCards()}
+            aria-pressed={cards}
+            title={
+              cards
+                ? "Revenir à la liste"
+                : "Grandes cartes avec l'image de chaque article. Les sites qui hébergent les images verront votre adresse IP."
+            }
+            className="shrink-0 rounded px-2 py-1 text-xs text-link hover:bg-hover"
+          >
+            {cards ? "Liste" : "Cartes"}
+          </button>
           {searching && naming === null && (
             <button
               type="button"
@@ -615,6 +654,7 @@ export function ArticleFeed({
               readingId={view?.article.id ?? null}
               showSource={scope.kind !== "source"}
               compact={compact}
+              cards={cards}
             />
           )}
         </div>

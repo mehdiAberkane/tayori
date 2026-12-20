@@ -50,6 +50,7 @@ fn article(guid: &str) -> NewArticle {
         author: None,
         published_at: Some(NOW - 100),
         content: Some("<p>contenu</p>".to_owned()),
+        image: None,
         advisory: None,
         affected: Vec::new(),
     }

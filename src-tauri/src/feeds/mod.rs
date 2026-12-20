@@ -420,6 +420,11 @@ pub fn parse_articles(body: &[u8], feed_url: &Url) -> Result<Vec<NewArticle>, Fe
                 .or_else(|| entry.summary.as_ref().map(|t| t.content.clone()))
                 .map(|c| truncate_bytes(c, MAX_CONTENT_BYTES))
                 .and_then(non_empty);
+            let image = image::entry_image(
+                &entry,
+                content.as_deref(),
+                link.as_ref().unwrap_or(feed_url),
+            );
             NewArticle {
                 guid: non_empty(entry.id.trim().to_owned()),
                 url: link.map(String::from),
@@ -439,12 +444,16 @@ pub fn parse_articles(body: &[u8], feed_url: &Url) -> Result<Vec<NewArticle>, Fe
                     .or(entry.updated.as_ref())
                     .map(|d| d.timestamp().as_second()),
                 content,
+                image,
                 advisory: None,
                 affected: Vec::new(),
             }
         })
         .collect())
 }
+
+mod image;
+pub use image::MAX_IMAGE_URL_BYTES;
 
 #[cfg(test)]
 mod tests;

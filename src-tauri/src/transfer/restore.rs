@@ -278,6 +278,7 @@ fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreRe
                 .clone()
                 .filter(|_| a.kept)
                 .map(|c| truncate_bytes(c, MAX_CONTENT_BYTES)),
+            image: None,
             advisory: None,
             affected: Vec::new(),
         };

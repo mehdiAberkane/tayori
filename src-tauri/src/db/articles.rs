@@ -21,6 +21,9 @@ pub struct NewArticle {
     pub published_at: Option<i64>,
     /// Contenu HTML du flux, gardé brut : jamais affiché sans nettoyage.
     pub content: Option<String>,
+    /// Image de l'article, en https (TAY-73) : jamais chargée sans l'affichage
+    /// en cartes.
+    pub image: Option<String>,
     /// Sévérité et scores donnés par une base de vulnérabilités.
     pub advisory: Option<Advisory>,
     /// Produits touchés, nommés par une base de vulnérabilités.
@@ -64,6 +67,8 @@ pub struct Article {
     pub muted_by: Option<String>,
     /// Suivi de l'avis s'il touche un produit surveillé ; `None` : à traiter.
     pub triage: Option<super::Triage>,
+    /// Le flux donne une image : la carte peut la montrer (TAY-73).
+    pub has_image: bool,
 }
 
 /// Nombre de non lus d'une source.
@@ -150,7 +155,7 @@ pub(super) const ARTICLE_COLUMNS: &str = "id, source_id, guid, url, title, summa
      EXISTS (SELECT 1 FROM article_cves c JOIN exploited_cves e ON e.cve = c.cve
              WHERE c.article_id = articles.id),
      group_id, max(1, (SELECT COUNT(*) FROM articles g WHERE g.group_id = articles.group_id)),
-     url_key, triage";
+     url_key, triage, image_url IS NOT NULL";
 
 pub(super) fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
     Ok(Article {
@@ -181,6 +186,7 @@ pub(super) fn article_from_row(row: &Row<'_>) -> rusqlite::Result<Article> {
         triage: row
             .get::<_, Option<String>>(19)?
             .and_then(|s| super::Triage::parse(&s)),
+        has_image: row.get(20)?,
     })
 }
 
@@ -262,8 +268,8 @@ impl Database {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO articles
                     (source_id, dedup_key, guid, url, title, summary, author,
-                     published_at, received_at, sort_at, severity, cvss, epss)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13
+                     published_at, received_at, sort_at, severity, cvss, epss, image_url)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
                  WHERE NOT EXISTS (
                      SELECT 1 FROM purged_articles WHERE source_id = ?1 AND dedup_key = ?2
                  )
@@ -312,6 +318,9 @@ impl Database {
                     severity,
                     advisory.cvss,
                     advisory.epss,
+                    article.image.as_deref().filter(|u| {
+                        u.len() <= crate::feeds::MAX_IMAGE_URL_BYTES && u.starts_with("https://")
+                    }),
                 ])?;
                 if written == 0 {
                     report.already_known += 1;

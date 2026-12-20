@@ -2366,3 +2366,58 @@ fn les_surlignages_sont_bornes_et_protegent_leur_article_du_nettoyage() {
     db.delete_source(id).unwrap();
     assert!(db.all_highlights().unwrap().is_empty());
 }
+
+// --- Cartes du fil (TAY-73) --------------------------------------------------------
+
+#[test]
+fn l_image_d_un_article_est_gardee_en_https_seulement() {
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let post = |n: i64, image: Option<&str>| NewArticle {
+        guid: Some(n.to_string()),
+        title: format!("Billet {n}"),
+        published_at: Some(NOW - n),
+        image: image.map(str::to_owned),
+        ..NewArticle::default()
+    };
+    db.insert_articles(
+        id,
+        &[
+            post(1, Some("https://cdn.a.fr/1.jpg")),
+            post(2, Some("http://cdn.a.fr/2.jpg")),
+            post(3, None),
+        ],
+        NOW,
+    )
+    .unwrap();
+    let list = db
+        .list_articles_page(&ArticleQuery {
+            limit: 10,
+            ..ArticleQuery::default()
+        })
+        .unwrap();
+    let with_image: Vec<(&str, bool)> = list
+        .iter()
+        .map(|a| (a.title.as_str(), a.has_image))
+        .collect();
+    assert_eq!(
+        with_image,
+        [("Billet 1", true), ("Billet 2", false), ("Billet 3", false)]
+    );
+    assert_eq!(
+        db.article_image_url(list[0].id).unwrap().as_deref(),
+        Some("https://cdn.a.fr/1.jpg")
+    );
+    assert_eq!(db.article_image_url(list[1].id).unwrap(), None);
+    assert_eq!(db.article_image_url(9999).unwrap(), None);
+    // La base refuse toute autre adresse.
+    assert!(
+        db.conn
+            .execute("UPDATE articles SET image_url = 'javascript:x'", [])
+            .is_err()
+    );
+
+    assert!(!db.feed_cards().unwrap(), "la liste par défaut");
+    db.set_feed_cards(true).unwrap();
+    assert!(db.feed_cards().unwrap());
+}

@@ -162,6 +162,7 @@ fn l_export_dit_ou_en_est_un_avis_qui_touche_mes_produits() {
         watched: Vec::new(),
         muted_by: None,
         triage: None,
+        has_image: false,
     };
     let empty = sanitize("", None);
     let clock = Clock::new(NOW, 0);

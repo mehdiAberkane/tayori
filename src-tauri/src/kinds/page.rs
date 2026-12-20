@@ -228,6 +228,7 @@ pub fn parse_articles(
             author: None,
             published_at: None,
             content: None,
+            image: None,
             advisory: None,
             affected: Vec::new(),
         })

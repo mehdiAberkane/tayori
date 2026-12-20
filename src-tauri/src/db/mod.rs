@@ -9,6 +9,7 @@ mod alerts;
 mod appearance;
 mod article_filter;
 mod articles;
+mod cards;
 mod categories;
 mod cves;
 mod digests;
