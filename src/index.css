@@ -78,6 +78,25 @@ body {
   @apply antialiased;
 }
 
+/* La fenêtre ne défile jamais : seule la zone de contenu a sa barre (TAY-75).
+   Sous Windows, une hauteur qui dépasse d'un pixel donnait une seconde barre. */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Barres de défilement aux couleurs du thème, et place gardée pour la barre :
+   le contenu ne se décale pas quand elle apparaît. */
+:root {
+  scrollbar-color: color-mix(in srgb, var(--text) 30%, transparent) transparent;
+}
+.scroll-area {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
 :where(h1, h2, h3) {
   font-family: var(--font-heading);
 }

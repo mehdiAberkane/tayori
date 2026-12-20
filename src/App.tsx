@@ -237,7 +237,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen">
+    <div className="flex h-full">
       {appearance.background && (
         <div
           className="backdrop-image"
@@ -330,11 +330,11 @@ export default function App() {
       </aside>
       <main className="min-w-0 flex-1 overflow-hidden">
         {view === "settings" ? (
-          <div className="h-full overflow-y-auto">
+          <div className="scroll-area h-full">
             <SettingsPanel sources={sources} onChanged={refresh} appearance={appearance} />
           </div>
         ) : showAdd ? (
-          <div className="h-full overflow-y-auto">
+          <div className="scroll-area h-full">
             {sources.length === 0 && (
               <p className="px-6 pt-6 text-sm text-muted">
                 Aucune source suivie : ajoutez l'adresse d'un site ou d'un flux
@@ -359,15 +359,15 @@ export default function App() {
             />
           </div>
         ) : view === "highlights" ? (
-          <div className="h-full overflow-y-auto">
+          <div className="scroll-area h-full">
             <HighlightsView sources={sources} />
           </div>
         ) : view === "agenda" ? (
-          <div className="h-full overflow-y-auto">
+          <div className="scroll-area h-full">
             <AgendaView />
           </div>
         ) : view === "health" ? (
-          <div className="h-full overflow-y-auto">
+          <div className="scroll-area h-full">
             <HealthView
               sources={sources}
               onOpenSource={(id) => open({ kind: "source", id })}
@@ -378,7 +378,7 @@ export default function App() {
             />
           </div>
         ) : view === "digest" ? (
-          <div className="h-full overflow-y-auto">
+          <div className="scroll-area h-full">
             <DigestView
               categories={categories}
               onOpenCategory={open}
