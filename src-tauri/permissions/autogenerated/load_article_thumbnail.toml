@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-article-thumbnail"
+description = "Enables the load_article_thumbnail command without any pre-configured scope."
+commands.allow = ["load_article_thumbnail"]
+
+[[permission]]
+identifier = "deny-load-article-thumbnail"
+description = "Denies the load_article_thumbnail command without any pre-configured scope."
+commands.deny = ["load_article_thumbnail"]

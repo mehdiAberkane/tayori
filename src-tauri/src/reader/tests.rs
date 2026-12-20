@@ -457,3 +457,38 @@ async fn les_images_en_attente_d_un_article_quitte_ne_sont_pas_demandees() {
     assert_eq!(results.last(), Some(&Err(ImageError::NotOpen)));
     assert!(images.load(&net, 2, 0).await.is_ok());
 }
+
+/// Vignette d'une carte (TAY-73) : https seulement, format reconnu.
+#[tokio::test]
+async fn une_vignette_est_verifiee_comme_une_image_du_lecteur() {
+    let png = b"\x89PNG\r\n\x1a\n1234".to_vec();
+    let net = FakeImages {
+        body: png.clone(),
+        calls: Mutex::default(),
+    };
+    let packed = load_thumbnail(&net, &Url::parse("https://exemple.fr/v.png").unwrap())
+        .await
+        .unwrap();
+    assert!(packed.ends_with(&png));
+    assert_eq!(
+        load_thumbnail(&net, &Url::parse("http://exemple.fr/v.png").unwrap()).await,
+        Err(ImageError::NotHttps)
+    );
+    assert!(matches!(
+        load_thumbnail(&net, &Url::parse("https://127.0.0.1/v.png").unwrap()).await,
+        Err(ImageError::Net(_))
+    ));
+    let svg = FakeImages {
+        body: b"<svg onload=alert(1)>".to_vec(),
+        calls: Mutex::default(),
+    };
+    assert_eq!(
+        load_thumbnail(&svg, &Url::parse("https://exemple.fr/v.svg").unwrap()).await,
+        Err(ImageError::NotAnImage)
+    );
+    assert_eq!(
+        net.calls.lock().unwrap().len(),
+        1,
+        "rien demandé pour les refus"
+    );
+}

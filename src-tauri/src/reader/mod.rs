@@ -342,6 +342,23 @@ async fn fetch_image<F: Fetch>(fetcher: &F, url: &Url) -> Result<Vec<u8>, ImageE
     Ok(fetched.body)
 }
 
+/// Octets d'une vignette de carte, au plus (TAY-73).
+pub const MAX_THUMBNAIL_BYTES: usize = 3 * 1024 * 1024;
+
+/// Vignette d'une carte du fil : https seulement, même contrôle réseau que les
+/// flux, format reconnu à ses premiers octets, puis prête à partir en binaire.
+pub async fn load_thumbnail<F: Fetch>(fetcher: &F, url: &Url) -> Result<Vec<u8>, ImageError> {
+    if url.scheme() != "https" {
+        return Err(ImageError::NotHttps);
+    }
+    check_url(url, AddressPolicy::default()).map_err(ImageError::Net)?;
+    let fetched = fetcher
+        .fetch(url, MAX_THUMBNAIL_BYTES)
+        .await
+        .map_err(ImageError::Net)?;
+    pack_image(fetched.body)
+}
+
 /// Une image reconnue, prête à partir en binaire vers la fenêtre : la longueur
 /// de son type (un octet), son type, puis ses octets. La fenêtre en fait une
 /// adresse `blob:` ; une adresse `data:` en base64 prenait jusqu'à 40 Mo de

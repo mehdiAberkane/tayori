@@ -5,6 +5,7 @@ pub mod agenda;
 pub mod alerts;
 pub mod appearance;
 pub mod articles;
+pub mod cards;
 pub mod categories;
 pub mod cves;
 pub mod export;

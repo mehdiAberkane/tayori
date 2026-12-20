@@ -219,6 +219,7 @@ pub(super) fn nvd_articles(body: &[u8]) -> Result<Vec<NewArticle>, String> {
                 author: None,
                 published_at: cve.published.as_deref().and_then(date),
                 content: Some(content.0),
+                image: None,
                 advisory: Some(cve.metrics.advisory()),
                 affected: cve.affected(),
                 guid: Some(id),

@@ -2,13 +2,22 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Article } from "../services/articles";
 import { formatRelative } from "../utils/format";
 import { VulnBadges } from "./VulnBadges";
+import { Thumbnail } from "./Thumbnail";
 
 /** Hauteur fixe d'une ligne : la liste n'affiche que les lignes visibles. */
 export const ROW_HEIGHT = 88;
 /** Liste compacte : le titre et la source, sans résumé. */
 export const COMPACT_ROW_HEIGHT = 52;
+/** Carte avec image (TAY-73) : vignette, titre sur deux lignes, source et date. */
+export const CARD_IMAGE_HEIGHT = 316;
+/** Carte sans image : le titre seul, sans case vide. */
+export const CARD_TEXT_HEIGHT = 108;
+/** Hauteur de la vignette d'une carte. */
+const THUMBNAIL_HEIGHT = 200;
 /** Lignes rendues en plus au-dessus et au-dessous de la zone visible. */
 const OVERSCAN = 8;
+/** Cartes rendues en plus : chacune demande sa vignette, seulement près de l'écran. */
+const CARD_OVERSCAN = 2;
 /** Hauteur supposée quand la fenêtre ne la donne pas encore (premier rendu, tests). */
 const FALLBACK_VIEWPORT = 720;
 /** On demande la page suivante quand il reste moins de lignes que ça à afficher. */
@@ -34,6 +43,8 @@ interface Props {
   /** Affiche le nom de la source sur chaque ligne (vue « Tous »). */
   showSource: boolean;
   compact?: boolean;
+  /** Affichage en cartes : grande image et titre en gros (TAY-73). */
+  cards?: boolean;
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -67,8 +78,10 @@ export function ArticleList({
   readingId = null,
   showSource,
   compact = false,
+  cards = false,
 }: Props) {
   const rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
+  const overscan = cards ? CARD_OVERSCAN : OVERSCAN;
   /** Les lignes : chaque article, suivi de ses doublons s'ils sont dépliés. */
   const articles = useMemo(
     () => (twins?.size ? groups.flatMap((a) => [a, ...(twins.get(a.id) ?? [])]) : groups),
@@ -78,6 +91,30 @@ export function ArticleList({
     () => new Set([...(twins?.values() ?? [])].flatMap((list) => list.map((a) => a.id))),
     [twins],
   );
+  /** Haut de chaque ligne, et la hauteur totale en dernier. */
+  const offsets = useMemo(() => {
+    const tops = [0];
+    for (const a of articles) {
+      const height = !cards
+        ? rowHeight
+        : a.hasImage && !a.mutedBy
+          ? CARD_IMAGE_HEIGHT
+          : CARD_TEXT_HEIGHT;
+      tops.push(tops[tops.length - 1] + height);
+    }
+    return tops;
+  }, [articles, cards, rowHeight]);
+  /** Ligne qui occupe la hauteur `y` de la liste. */
+  const indexAt = (y: number) => {
+    let low = 0;
+    let high = Math.max(articles.length - 1, 0);
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (offsets[mid] <= y) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(FALLBACK_VIEWPORT);
@@ -93,8 +130,8 @@ export function ArticleList({
     return () => window.removeEventListener("resize", measure);
   }, []);
 
-  const first = Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN);
-  const last = Math.min(articles.length, Math.ceil((scrollTop + viewport) / rowHeight) + OVERSCAN);
+  const first = Math.max(0, indexAt(scrollTop) - overscan);
+  const last = Math.min(articles.length, indexAt(scrollTop + viewport) + 1 + overscan);
 
   useEffect(() => {
     if (hasMore && articles.length - last < LOAD_AHEAD) onLoadMore();
@@ -104,10 +141,11 @@ export function ArticleList({
   function reveal(index: number) {
     const el = scroller.current;
     if (!el) return;
-    const top = index * rowHeight;
+    const top = offsets[index];
+    const bottom = offsets[index + 1];
     const height = el.clientHeight || viewport;
     if (top < el.scrollTop) el.scrollTop = top;
-    else if (top + rowHeight > el.scrollTop + height) el.scrollTop = top + rowHeight - height;
+    else if (bottom > el.scrollTop + height) el.scrollTop = bottom - height;
     setScrollTop(el.scrollTop);
   }
 
@@ -176,7 +214,7 @@ export function ArticleList({
       onScroll={(e) => {
         // Un nouveau rendu seulement quand la première ligne change (TAY-61).
         const top = e.currentTarget.scrollTop;
-        if (Math.floor(top / rowHeight) !== Math.floor(scrollTop / rowHeight)) setScrollTop(top);
+        if (indexAt(top) !== indexAt(scrollTop)) setScrollTop(top);
       }}
       className="relative h-full overflow-y-auto"
       role="listbox"
@@ -184,7 +222,7 @@ export function ArticleList({
       aria-activedescendant={activeId}
       tabIndex={0}
     >
-      <div style={{ height: articles.length * rowHeight }} className="relative">
+      <div style={{ height: offsets[articles.length] }} className="relative">
         {articles.slice(first, last).map((article, offset) => {
           const index = first + offset;
           const isSelected = index === current;
@@ -221,11 +259,11 @@ export function ArticleList({
                 setSelected(index);
                 onOpen(article);
               }}
-              style={{ top: index * rowHeight, height: rowHeight }}
+              style={{ top: offsets[index], height: offsets[index + 1] - offsets[index] }}
               data-watched={watched.length > 0 || undefined}
               data-muted={muted || undefined}
               data-twin={isTwin || undefined}
-              className={`absolute inset-x-0 cursor-pointer overflow-hidden border-b border-l-4 border-b-line py-2 pr-4 ${isTwin ? "pl-10" : "pl-4"} ${
+              className={`absolute inset-x-0 cursor-pointer overflow-hidden border-b border-l-4 border-b-line ${cards ? "py-3" : "py-2"} pr-4 ${isTwin ? "pl-10" : "pl-4"} ${
                 watched.length > 0 && !muted ? "border-l-warn" : "border-l-transparent"
               } ${
                 isSelected ? "bg-soft" : "hover:bg-hover"
@@ -238,6 +276,45 @@ export function ArticleList({
                     Masqué (« {article.mutedBy} »){source ? ` · ${source}` : ""}
                   </p>
                   {others}
+                </div>
+              ) : cards ? (
+                <div className="flex h-full flex-col gap-2">
+                  {article.hasImage && (
+                    <div className="shrink-0" style={{ height: THUMBNAIL_HEIGHT }}>
+                      <Thumbnail articleId={article.id} />
+                    </div>
+                  )}
+                  <p
+                    className={`line-clamp-2 text-lg leading-snug ${
+                      article.isRead ? "text-muted" : "font-semibold"
+                    }`}
+                  >
+                    {article.title || "(sans titre)"}
+                  </p>
+                  <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
+                    {!article.isRead && (
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full bg-accent"
+                        aria-label="non lu"
+                      />
+                    )}
+                    {source && <span className="truncate text-link">{source}</span>}
+                    <span className="shrink-0">
+                      {formatRelative(article.publishedAt ?? article.receivedAt)}
+                    </span>
+                    <VulnBadges article={article} />
+                    {article.isKept && (
+                      <span className="shrink-0 text-warn" aria-label="à lire plus tard">
+                        ★
+                      </span>
+                    )}
+                    {watched.length > 0 && (
+                      <span className="truncate text-warn">
+                        {watched.map((k) => `« ${k} »`).join(" ")}
+                      </span>
+                    )}
+                    {others}
+                  </div>
                 </div>
               ) : (
                 <>

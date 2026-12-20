@@ -122,6 +122,7 @@ pub(super) fn github_articles(body: &[u8]) -> Result<Vec<NewArticle>, String> {
                 author: None,
                 published_at: a.published_at.as_deref().and_then(date),
                 content: Some(content.0),
+                image: None,
                 advisory: Some(Advisory {
                     severity: a.severity.as_deref().and_then(Severity::parse),
                     cvss: score(v4, 10.0).or(score(v3, 10.0)),

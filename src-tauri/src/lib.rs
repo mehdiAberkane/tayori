@@ -94,6 +94,9 @@ macro_rules! app_handler {
             commands::articles::set_article_kept,
             commands::articles::set_article_triage,
             commands::cves::cve_sheet,
+            commands::cards::feed_cards,
+            commands::cards::set_feed_cards,
+            commands::cards::load_article_thumbnail,
             commands::highlights::add_highlight,
             commands::highlights::set_highlight_note,
             commands::highlights::delete_highlight,
@@ -163,6 +166,7 @@ fn manage_states<R: Runtime>(
     app.manage(AppNet(fetcher));
     app.manage(AppScheduler(Arc::new(Scheduler::new(net::has_route))));
     app.manage(reader::images::ArticleImages::default());
+    app.manage(commands::cards::Thumbnails::default());
     app.manage(commands::AppPending::default());
     app.manage(update::AppUpdate::default());
     app.manage(window::LastPlace::default());

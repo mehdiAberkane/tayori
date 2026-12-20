@@ -39,6 +39,8 @@ export interface Article {
   mutedBy?: string | null;
   /** Suivi d'un avis qui touche un produit surveillé ; `null` : à traiter. */
   triage?: Triage | null;
+  /** Le flux donne une image : la carte peut la montrer. */
+  hasImage?: boolean;
 }
 
 export interface UnreadCounts {

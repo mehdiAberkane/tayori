@@ -472,3 +472,54 @@ fn un_message_sans_titre_prend_le_debut_de_son_texte() {
     let glued = title(&"é".repeat(400));
     assert_eq!(glued.chars().count(), MAX_EXCERPT_CHARS + 1);
 }
+
+// --- Image d'un article, pour les cartes (TAY-73) ---------------------------------
+
+#[test]
+fn l_image_d_un_article_vient_du_flux_sinon_du_contenu_et_reste_en_https() {
+    let rss = r#"<?xml version="1.0"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+<channel><title>Blog</title>
+<item><title>Vignette</title><link>https://a.fr/1</link><guid>1</guid>
+  <media:thumbnail url="https://cdn.a.fr/v1.jpg"/>
+  <description><![CDATA[<p><img src="https://cdn.a.fr/autre.jpg"></p>]]></description></item>
+<item><title>Pièce jointe</title><link>https://a.fr/2</link><guid>2</guid>
+  <enclosure url="https://cdn.a.fr/e2.png" type="image/png" length="10"/></item>
+<item><title>Son</title><link>https://a.fr/3</link><guid>3</guid>
+  <enclosure url="https://cdn.a.fr/e3.mp3" type="audio/mpeg" length="10"/></item>
+<item><title>Contenu</title><link>https://a.fr/billets/4</link><guid>4</guid>
+  <description><![CDATA[<p>Texte <img src="http://a.fr/clair.jpg"> <img src="/img/4.webp"></p>]]></description></item>
+<item><title>Rien</title><link>https://a.fr/5</link><guid>5</guid>
+  <description>Pas d'image.</description></item>
+<item><title>Trop long</title><link>https://a.fr/6</link><guid>6</guid>
+  <media:thumbnail url="https://cdn.a.fr/"#.to_owned()
+        + &"x".repeat(MAX_IMAGE_URL_BYTES)
+        + r#".jpg"/></item>
+</channel></rss>"#;
+    let articles = parse_articles(rss.as_bytes(), &url("https://a.fr/feed")).unwrap();
+    let images: Vec<Option<&str>> = articles.iter().map(|a| a.image.as_deref()).collect();
+    assert_eq!(
+        images,
+        [
+            Some("https://cdn.a.fr/v1.jpg"),
+            Some("https://cdn.a.fr/e2.png"),
+            None,
+            // L'image en http est écartée ; la relative suit l'adresse de l'article.
+            Some("https://a.fr/img/4.webp"),
+            None,
+            None,
+        ]
+    );
+}
+
+#[test]
+fn une_piece_jointe_atom_image_sert_d_image() {
+    let atom = r#"<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title><id>t</id><updated>2026-12-01T00:00:00Z</updated>
+<entry><title>A</title><id>a</id><updated>2026-12-01T00:00:00Z</updated>
+  <link rel="alternate" href="https://a.fr/a"/>
+  <link rel="enclosure" type="image/jpeg" href="https://cdn.a.fr/a.jpg"/></entry>
+</feed>"#;
+    let articles = parse_articles(atom.as_bytes(), &url("https://a.fr/feed")).unwrap();
+    assert_eq!(articles[0].image.as_deref(), Some("https://cdn.a.fr/a.jpg"));
+}

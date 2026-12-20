@@ -373,6 +373,12 @@ pub(super) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_highlights_article ON highlights(article_id, id);
     "#,
+    // Version 30 : image de l'article pour l'affichage en cartes (TAY-73),
+    // une adresse https seulement ; remplie pour les articles reçus ensuite.
+    r#"
+    ALTER TABLE articles ADD COLUMN image_url TEXT
+        CHECK (image_url IS NULL OR (length(image_url) <= 2048 AND image_url LIKE 'https://%'));
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

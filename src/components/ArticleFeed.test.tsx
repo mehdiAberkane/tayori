@@ -49,6 +49,8 @@ function routes(articles: Article[]) {
     }
     if (cmd === "mark_all_read") return articles.length;
     if (cmd === "set_article_kept" || cmd === "set_article_triage") return true;
+    if (cmd === "feed_cards") return false;
+    if (cmd === "set_feed_cards") return null;
     throw new Error(`commande inattendue : ${cmd}`);
   });
 }
@@ -154,6 +156,24 @@ describe("ArticleFeed", () => {
     expect(screen.queryByRole("article", { name: "Lecteur" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "← Retour à l'article" }));
     expect(screen.getByRole("article", { name: "Lecteur" })).toBeTruthy();
+  });
+
+  it("passe en cartes et revient à la liste, en retenant le choix", async () => {
+    routes([art(7)]);
+    setup();
+    await screen.findByText("Article 7");
+    const button = screen.getByRole("button", { name: "Cartes" });
+    expect(button.getAttribute("title")).toContain("adresse IP");
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("set_feed_cards", { cards: true }),
+    );
+    const back = await screen.findByRole("button", { name: "Liste" });
+    expect(back.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(back);
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("set_feed_cards", { cards: false }),
+    );
   });
 
   it("v ouvre l'article d'origine dans le navigateur du système", async () => {
