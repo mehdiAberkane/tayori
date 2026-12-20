@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { SettingsPanel } from "./SettingsPanel";
@@ -47,6 +47,19 @@ describe("SettingsPanel", () => {
   afterEach(() => {
     cleanup();
     invokeMock.mockReset();
+  });
+
+  it("occupe la largeur et passe en deux colonnes sur grand écran", async () => {
+    routes();
+    render(<SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} />);
+    const page = screen.getByRole("region", { name: "Réglages" });
+    expect(page.className).not.toContain("max-w-2xl");
+    expect(page.className).toContain("max-w-screen-2xl");
+    const columns = screen.getByTestId("settings-columns");
+    expect(columns.className).toContain("xl:columns-2");
+    expect(columns.className).toContain("break-inside-avoid");
+    expect(within(columns).getByRole("region", { name: "Apparence" })).toBeTruthy();
+    await screen.findByLabelText("Actualiser les sources toutes les");
   });
 
   it("affiche les réglages et enregistre un nouvel intervalle", async () => {

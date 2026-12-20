@@ -65,141 +65,147 @@ export function SettingsPanel({ sources, onChanged, appearance }: Props) {
   }
 
   return (
-    <section className="mx-auto w-full max-w-2xl space-y-6 p-6" aria-label="Réglages">
+    <section className="mx-auto w-full max-w-screen-2xl space-y-6 p-6" aria-label="Réglages">
       <h2 className="text-lg font-semibold">Réglages</h2>
-      <AppearancePanel control={appearance} />
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
-      {settings && (
-        <div className="space-y-3">
-          <label className="flex items-center justify-between gap-4 text-sm">
-            Actualiser les sources toutes les
-            <select
-              value={settings.refreshIntervalMinutes}
-              onChange={(e) =>
-                save({ ...settings, refreshIntervalMinutes: Number(e.target.value) })
-              }
-              className="rounded border border-field bg-panel px-2 py-1"
-            >
-              {INTERVAL_CHOICES.some((c) => c.minutes === settings.refreshIntervalMinutes) ? null : (
-                <option value={settings.refreshIntervalMinutes}>
-                  {intervalLabel(settings.refreshIntervalMinutes)}
-                </option>
-              )}
-              {INTERVAL_CHOICES.map((c) => (
-                <option key={c.minutes} value={c.minutes}>
-                  {c.label}
-                </option>
+      {/* Deux colonnes sur grand écran : chaque bloc reste entier dans la sienne. */}
+      <div
+        data-testid="settings-columns"
+        className="gap-12 xl:columns-2 [&>*]:mb-8 [&>*]:break-inside-avoid"
+      >
+        <AppearancePanel control={appearance} />
+        {settings && (
+          <div className="space-y-3">
+            <label className="flex items-center justify-between gap-4 text-sm">
+              Actualiser les sources toutes les
+              <select
+                value={settings.refreshIntervalMinutes}
+                onChange={(e) =>
+                  save({ ...settings, refreshIntervalMinutes: Number(e.target.value) })
+                }
+                className="rounded border border-field bg-panel px-2 py-1"
+              >
+                {INTERVAL_CHOICES.some((c) => c.minutes === settings.refreshIntervalMinutes) ? null : (
+                  <option value={settings.refreshIntervalMinutes}>
+                    {intervalLabel(settings.refreshIntervalMinutes)}
+                  </option>
+                )}
+                {INTERVAL_CHOICES.map((c) => (
+                  <option key={c.minutes} value={c.minutes}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center justify-between gap-4 text-sm">
+              Garder les articles lus
+              <select
+                value={settings.keepReadDays}
+                onChange={(e) => save({ ...settings, keepReadDays: Number(e.target.value) })}
+                className="rounded border border-field bg-panel px-2 py-1"
+              >
+                {KEEP_READ_CHOICES.some((c) => c.days === settings.keepReadDays) ? null : (
+                  <option value={settings.keepReadDays}>{settings.keepReadDays} jours</option>
+                )}
+                {KEEP_READ_CHOICES.map((c) => (
+                  <option key={c.days} value={c.days}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="text-xs text-muted">
+              Les articles gardés « à lire plus tard » ne sont jamais supprimés. Pour les autres,
+              Tayori garde les 2 000 plus récents de chaque source, et les non lus pendant 180 jours
+              au moins (« Toujours » les garde aussi sans limite d'âge).
+            </p>
+            {size !== null && (
+              <p className="text-xs text-muted">Taille de la base : {formatBytes(size)}.</p>
+            )}
+            <label className="flex items-center justify-between gap-4 text-sm">
+              Toujours charger les images des articles
+              <input
+                type="checkbox"
+                checked={settings.loadImages}
+                onChange={(e) => save({ ...settings, loadImages: e.target.checked })}
+              />
+            </label>
+            <p className="text-xs text-muted">
+              Désactivé, les images d'un article ne sont demandées qu'avec le bouton « Charger les
+              images » : sinon, les sites voient votre adresse IP et l'heure de lecture.
+            </p>
+            <label className="flex items-center justify-between gap-4 text-sm">
+              Ne pas se présenter aux sites comme Tayori
+              <input
+                type="checkbox"
+                checked={settings.genericUserAgent}
+                onChange={(e) => save({ ...settings, genericUserAgent: e.target.checked })}
+              />
+            </label>
+            <p className="text-xs text-muted">
+              Les sites reçoivent un nom générique, plus difficile à recouper d'un site à l'autre. Ils
+              voient toujours votre adresse IP, et certains peuvent refuser de répondre.
+            </p>
+            <p role="status" className="text-xs text-ok">
+              {saved ? "Réglages enregistrés." : ""}
+            </p>
+          </div>
+        )}
+
+        {sources.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">Intervalle par source</h3>
+            <ul className="space-y-1">
+              {sources.map((s) => (
+                <li key={s.id} className="flex items-center justify-between gap-4 text-sm">
+                  <span className="truncate">{s.title}</span>
+                  <select
+                    aria-label={`Intervalle de ${s.title}`}
+                    value={s.refreshIntervalMinutes ?? ""}
+                    onChange={(e) =>
+                      saveSource(s.id, e.target.value ? Number(e.target.value) : null)
+                    }
+                    className="rounded border border-field bg-panel px-2 py-0.5 text-xs"
+                  >
+                    <option value="">Réglage général</option>
+                    {INTERVAL_CHOICES.map((c) => (
+                      <option key={c.minutes} value={c.minutes}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </li>
               ))}
-            </select>
-          </label>
-          <label className="flex items-center justify-between gap-4 text-sm">
-            Garder les articles lus
-            <select
-              value={settings.keepReadDays}
-              onChange={(e) => save({ ...settings, keepReadDays: Number(e.target.value) })}
-              className="rounded border border-field bg-panel px-2 py-1"
-            >
-              {KEEP_READ_CHOICES.some((c) => c.days === settings.keepReadDays) ? null : (
-                <option value={settings.keepReadDays}>{settings.keepReadDays} jours</option>
-              )}
-              {KEEP_READ_CHOICES.map((c) => (
-                <option key={c.days} value={c.days}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="text-xs text-muted">
-            Les articles gardés « à lire plus tard » ne sont jamais supprimés. Pour les autres,
-            Tayori garde les 2 000 plus récents de chaque source, et les non lus pendant 180 jours
-            au moins (« Toujours » les garde aussi sans limite d'âge).
-          </p>
-          {size !== null && (
-            <p className="text-xs text-muted">Taille de la base : {formatBytes(size)}.</p>
-          )}
-          <label className="flex items-center justify-between gap-4 text-sm">
-            Toujours charger les images des articles
-            <input
-              type="checkbox"
-              checked={settings.loadImages}
-              onChange={(e) => save({ ...settings, loadImages: e.target.checked })}
-            />
-          </label>
-          <p className="text-xs text-muted">
-            Désactivé, les images d'un article ne sont demandées qu'avec le bouton « Charger les
-            images » : sinon, les sites voient votre adresse IP et l'heure de lecture.
-          </p>
-          <label className="flex items-center justify-between gap-4 text-sm">
-            Ne pas se présenter aux sites comme Tayori
-            <input
-              type="checkbox"
-              checked={settings.genericUserAgent}
-              onChange={(e) => save({ ...settings, genericUserAgent: e.target.checked })}
-            />
-          </label>
-          <p className="text-xs text-muted">
-            Les sites reçoivent un nom générique, plus difficile à recouper d'un site à l'autre. Ils
-            voient toujours votre adresse IP, et certains peuvent refuser de répondre.
-          </p>
-          <p role="status" className="text-xs text-ok">
-            {saved ? "Réglages enregistrés." : ""}
-          </p>
-        </div>
-      )}
+            </ul>
+          </div>
+        )}
 
-      {sources.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-semibold">Intervalle par source</h3>
-          <ul className="space-y-1">
-            {sources.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-4 text-sm">
-                <span className="truncate">{s.title}</span>
-                <select
-                  aria-label={`Intervalle de ${s.title}`}
-                  value={s.refreshIntervalMinutes ?? ""}
-                  onChange={(e) =>
-                    saveSource(s.id, e.target.value ? Number(e.target.value) : null)
-                  }
-                  className="rounded border border-field bg-panel px-2 py-0.5 text-xs"
-                >
-                  <option value="">Réglage général</option>
-                  {INTERVAL_CHOICES.map((c) => (
-                    <option key={c.minutes} value={c.minutes}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+        <AiPanel />
 
-      <AiPanel />
+        <ProductsPanel onChanged={onChanged} />
 
-      <ProductsPanel onChanged={onChanged} />
+        <AlertsPanel sources={sources} onChanged={onChanged} />
 
-      <AlertsPanel sources={sources} onChanged={onChanged} />
+        <RulesPanel sources={sources} />
 
-      <RulesPanel sources={sources} />
+        <TransferPanel
+          onChanged={() => {
+            onChanged();
+            appearance.reload();
+            getSettings()
+              .then(setSettings)
+              .catch(() => {
+                // Les réglages affichés seront rechargés à la prochaine ouverture.
+              });
+          }}
+        />
 
-      <TransferPanel
-        onChanged={() => {
-          onChanged();
-          appearance.reload();
-          getSettings()
-            .then(setSettings)
-            .catch(() => {
-              // Les réglages affichés seront rechargés à la prochaine ouverture.
-            });
-        }}
-      />
-
-      <UpdatePanel />
+        <UpdatePanel />
+      </div>
     </section>
   );
 }
