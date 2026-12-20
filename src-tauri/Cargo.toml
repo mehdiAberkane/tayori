@@ -1,6 +1,6 @@
 [package]
 name = "tayori"
-version = "0.5.0"
+version = "0.6.0"
 description = "Tayori — lecteur de flux d'actualité de bureau"
 authors = ["mehdiAberkane"]
 edition = "2024"
