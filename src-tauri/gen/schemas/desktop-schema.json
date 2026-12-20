@@ -765,6 +765,12 @@
           "markdownDescription": "Enables the saved_searches command without any pre-configured scope."
         },
         {
+          "description": "Enables the search_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-series",
+          "markdownDescription": "Enables the search_series command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_agenda_enabled command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-agenda-enabled",
@@ -1345,6 +1351,12 @@
           "type": "string",
           "const": "deny-saved-searches",
           "markdownDescription": "Denies the saved_searches command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the search_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-series",
+          "markdownDescription": "Denies the search_series command without any pre-configured scope."
         },
         {
           "description": "Denies the set_agenda_enabled command without any pre-configured scope.",

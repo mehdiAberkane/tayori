@@ -1149,3 +1149,33 @@ fn les_vignettes_ne_se_chargent_qu_en_cartes_et_pour_un_article_qui_a_une_image(
     let none = w.err("load_article_thumbnail", json!({ "id": 1 }));
     assert!(none.contains("pas d'image"), "{none}");
 }
+
+#[test]
+fn une_serie_trouvee_sur_anilist_peut_avoir_son_rappel() {
+    use crate::agenda::{Agenda, search::Found};
+    let w = Window::open();
+    let short = w.err("search_series", json!({ "text": "a" }));
+    assert!(short.contains("caractères"), "{short}");
+    let off = w.err("search_series", json!({ "text": "frieren" }));
+    assert!(off.contains("coupé"), "{off}");
+
+    // Inconnue de l'agenda et de la recherche : refusée.
+    w.err("set_reminder", json!({ "seriesId": 77, "remind": true }));
+    w.err("open_series", json!({ "seriesId": 77 }));
+    w.app.state::<Agenda>().remember_found(&[Found {
+        series_id: 77,
+        title: "Sousou no Frieren".into(),
+        alt_title: None,
+        episodes: None,
+        next_airs_at: None,
+        next_episode: None,
+        cover: None,
+    }]);
+    let view = w.ok("set_reminder", json!({ "seriesId": 77, "remind": true }));
+    assert_eq!(
+        view["reminders"],
+        json!([{ "seriesId": 77, "title": "Sousou no Frieren" }])
+    );
+    let none = w.err("load_series_cover", json!({ "seriesId": 77 }));
+    assert!(none.contains("affiche"), "{none}");
+}

@@ -43,6 +43,7 @@ fn main() {
         "set_article_kept",
         "set_article_triage",
         "cve_sheet",
+        "search_series",
         "feed_cards",
         "set_feed_cards",
         "load_article_thumbnail",
