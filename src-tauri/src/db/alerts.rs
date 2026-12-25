@@ -64,7 +64,7 @@ impl Database {
             .execute(params![word, mode.as_db(), whole_word, notify])
             .map_err(|e| match &e {
                 rusqlite::Error::SqliteFailure(err, _)
-                    if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+                    if err.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
                 {
                     DbError::KeywordAlreadyExists
                 }

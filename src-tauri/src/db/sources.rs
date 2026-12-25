@@ -110,7 +110,7 @@ pub(super) fn already_exists(e: rusqlite::Error) -> DbError {
         // Seule l'unicité de feed_url : une catégorie inconnue (clé étrangère)
         // reste une erreur SQLite ordinaire.
         rusqlite::Error::SqliteFailure(err, _)
-            if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+            if err.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
         {
             DbError::SourceAlreadyExists
         }
