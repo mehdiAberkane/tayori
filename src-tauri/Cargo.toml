@@ -45,7 +45,7 @@ percent-encoding = "2"
 
 # Déjà tiré par Tauri : reconnaître Windows 11 (effet « Verre » de la fenêtre).
 [target.'cfg(windows)'.dependencies]
-windows-version = "0.1"
+windows-version = "0.101"
 
 [profile.release]
 codegen-units = 1
