@@ -18,7 +18,7 @@ pub struct Category {
 fn unique_to_exists(e: rusqlite::Error) -> DbError {
     match &e {
         rusqlite::Error::SqliteFailure(err, _)
-            if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+            if err.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
         {
             DbError::CategoryAlreadyExists
         }
