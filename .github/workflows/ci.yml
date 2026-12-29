@@ -66,7 +66,7 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Installer cargo-llvm-cov et cargo-audit (binaires précompilés)
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           # Version exacte de cargo-llvm-cov : la monter ici (Dependabot ne la voit pas).
           tool: cargo-llvm-cov@0.9.4,cargo-audit
