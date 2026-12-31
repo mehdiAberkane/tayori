@@ -396,6 +396,7 @@ export default function App() {
             onReadChanged={loadCounts}
             preset={preset}
             onSearchSaved={loadCounts}
+            onSourcesChanged={refresh}
           />
         )}
       </main>
