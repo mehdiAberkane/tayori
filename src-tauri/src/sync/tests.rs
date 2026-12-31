@@ -10,37 +10,37 @@ use super::file::{FORMAT, VERSION, file_name};
 use super::*;
 use crate::db::NewSource;
 
-const NOW: i64 = 1_800_000_000_000;
+pub const NOW: i64 = 1_800_000_000_000;
 
-struct Pc {
-    db: Mutex<Database>,
-    name: &'static str,
+pub struct Pc {
+    pub db: Mutex<Database>,
+    pub name: &'static str,
 }
 
 impl Pc {
-    fn new(name: &'static str) -> Self {
+    pub fn new(name: &'static str) -> Self {
         Self {
             db: Mutex::new(Database::open_in_memory().unwrap()),
             name,
         }
     }
 
-    fn joined(name: &'static str, folder: &Path, at: i64) -> Self {
+    pub fn joined(name: &'static str, folder: &Path, at: i64) -> Self {
         let pc = Self::new(name);
         enable(&pc.db, folder).unwrap();
         pc.pass(at);
         pc
     }
 
-    fn pass(&self, at: i64) -> Outcome {
+    pub fn pass(&self, at: i64) -> Outcome {
         pass(&self.db, self.name, NOW + at, true).unwrap()
     }
 
-    fn db(&self) -> MutexGuard<'_, Database> {
+    pub fn db(&self) -> MutexGuard<'_, Database> {
         lock(&self.db)
     }
 
-    fn add(&self, url: &str, category: Option<&str>) -> i64 {
+    pub fn add(&self, url: &str, category: Option<&str>) -> i64 {
         let db = self.db();
         let category_id = category.map(|c| db.find_or_create_category(c, None).unwrap().0);
         db.insert_source(
@@ -56,17 +56,17 @@ impl Pc {
         .unwrap()
     }
 
-    fn id(&self, url: &str) -> Option<i64> {
+    pub fn id(&self, url: &str) -> Option<i64> {
         self.db().source_id_by_feed_url(url).unwrap()
     }
 
-    fn title(&self, url: &str) -> String {
+    pub fn title(&self, url: &str) -> String {
         let id = self.id(url).unwrap();
         self.db().get_source(id).unwrap().unwrap().title
     }
 
     /// (adresse, titre, catégorie), pour comparer deux ordinateurs.
-    fn view(&self) -> Vec<(String, String, Option<String>)> {
+    pub fn view(&self) -> Vec<(String, String, Option<String>)> {
         let db = self.db();
         let categories = db.list_categories().unwrap();
         let mut list: Vec<_> = db
@@ -82,26 +82,26 @@ impl Pc {
         list
     }
 
-    fn categories(&self) -> Vec<String> {
+    pub fn categories(&self) -> Vec<String> {
         let list = self.db().list_categories().unwrap();
         list.into_iter().map(|c| c.name).collect()
     }
 
-    fn own_file(&self, folder: &Path) -> PathBuf {
+    pub fn own_file(&self, folder: &Path) -> PathBuf {
         let device = self.db().sync_get(SyncKey::Device).unwrap().unwrap();
         folder.join(file_name(&device))
     }
 
-    fn errors(&self) -> Vec<String> {
+    pub fn errors(&self) -> Vec<String> {
         let peers = self.db().sync_peers().unwrap();
         peers.into_iter().filter_map(|p| p.error).collect()
     }
 }
 
-const A: &str = "https://a.example.com/feed";
-const B: &str = "https://b.example.com/feed";
+pub const A: &str = "https://a.example.com/feed";
+pub const B: &str = "https://b.example.com/feed";
 
-fn two() -> (TempDir, Pc, Pc) {
+pub fn two() -> (TempDir, Pc, Pc) {
     let dir = tempfile::tempdir().unwrap();
     let (mac, win) = (Pc::new("Mac"), Pc::new("Windows"));
     mac.add(A, Some("IA"));

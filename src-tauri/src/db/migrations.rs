@@ -419,6 +419,44 @@ pub(super) const MIGRATIONS: &[&str] = &[
         error      TEXT
     ) WITHOUT ROWID;
     "#,
+    // Version 33 : lu et gardé partagés entre ordinateurs (TAY-80). Les
+    // déclencheurs notent ce qui change ici, seulement une fois la première
+    // fusion faite (`sync_joined`).
+    r#"
+    CREATE TABLE sync_marks (
+        source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+        key       TEXT    NOT NULL,
+        kept      INTEGER NOT NULL CHECK (kept IN (0, 1)),
+        value     INTEGER NOT NULL CHECK (value IN (0, 1)),
+        clock     INTEGER NOT NULL,
+        device    TEXT    NOT NULL,
+        PRIMARY KEY (source_id, key, kept)
+    ) WITHOUT ROWID;
+    CREATE TABLE sync_touched (
+        source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+        dedup_key TEXT    NOT NULL,
+        kept      INTEGER NOT NULL,
+        value     INTEGER NOT NULL,
+        at        INTEGER NOT NULL,
+        PRIMARY KEY (source_id, dedup_key, kept)
+    ) WITHOUT ROWID;
+    CREATE TRIGGER sync_touch_read AFTER UPDATE OF is_read ON articles
+    WHEN old.is_read <> new.is_read
+        AND (SELECT value FROM settings WHERE key = 'sync_joined') = '1'
+    BEGIN
+        INSERT OR REPLACE INTO sync_touched (source_id, dedup_key, kept, value, at)
+        VALUES (new.source_id, new.dedup_key, 0, new.is_read,
+                CAST(unixepoch('subsec') * 1000 AS INTEGER));
+    END;
+    CREATE TRIGGER sync_touch_kept AFTER UPDATE OF is_kept ON articles
+    WHEN old.is_kept <> new.is_kept
+        AND (SELECT value FROM settings WHERE key = 'sync_joined') = '1'
+    BEGIN
+        INSERT OR REPLACE INTO sync_touched (source_id, dedup_key, kept, value, at)
+        VALUES (new.source_id, new.dedup_key, 1, new.is_kept,
+                CAST(unixepoch('subsec') * 1000 AS INTEGER));
+    END;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

@@ -581,6 +581,29 @@ describe("ArticleFeed", () => {
       expect(await screen.findByText("Article 1")).toBeTruthy();
     });
 
+    it("montre ce qui a été lu sur un autre ordinateur, sans recharger", async () => {
+      let served = [art(1), art(2)];
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "list_articles") return served;
+        throw new Error(cmd);
+      });
+      const props = {
+        scope: { kind: "all" } as const,
+        title: "Tous",
+        sources: [source],
+        reloadKey: 0,
+        onReadChanged: vi.fn(),
+      };
+      const { rerender } = render(<ArticleFeed {...props} arrivalsKey={0} />);
+      const list = await screen.findByRole("listbox", { name: "Articles" });
+      const row = () => document.getElementById("article-2")!.outerHTML;
+      const before = row();
+      served = [art(1), { ...art(2), isRead: true }];
+      rerender(<ArticleFeed {...props} arrivalsKey={1} />);
+      await waitFor(() => expect(row()).not.toBe(before));
+      expect(screen.getByRole("listbox", { name: "Articles" })).toBe(list);
+    });
+
     it("compte au plus une page", async () => {
       let served = [art(1000)];
       invokeMock.mockImplementation(async (cmd: string) => {

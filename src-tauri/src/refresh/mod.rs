@@ -267,11 +267,16 @@ async fn refresh_inner<F: FeedFetch>(
             let written = guard
                 .prepare_rules(source_id)
                 .and_then(|rules| {
+                    let last_id = guard.last_article_id()?;
                     let report =
                         guard.insert_indexed(source_id, &articles, &texts, now, max_new)?;
                     // Avant le plafond : un article gardé par une règle y échappe.
                     if let Some(rules) = rules {
                         guard.apply_rules(source_id, &rules)?;
+                    }
+                    // Après les règles : le choix fait sur un autre ordinateur prime.
+                    if report.inserted > 0 {
+                        guard.apply_sync_marks(source_id, last_id)?;
                     }
                     Ok(report)
                 })

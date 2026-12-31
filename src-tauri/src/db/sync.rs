@@ -50,12 +50,14 @@ pub enum SyncKey {
     /// Empreinte des données de notre fichier, et sa date.
     OwnContent,
     OwnWrittenAt,
+    /// Empreinte de notre fichier d'articles gardés.
+    KeptContent,
     LastAt,
     LastError,
 }
 
 impl SyncKey {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Folder,
         Self::Device,
         Self::Joined,
@@ -63,6 +65,7 @@ impl SyncKey {
         Self::OwnStamp,
         Self::OwnContent,
         Self::OwnWrittenAt,
+        Self::KeptContent,
         Self::LastAt,
         Self::LastError,
     ];
@@ -76,6 +79,7 @@ impl SyncKey {
             Self::OwnStamp => "sync_own_stamp",
             Self::OwnContent => "sync_own_content",
             Self::OwnWrittenAt => "sync_own_written_at",
+            Self::KeptContent => "sync_kept_content",
             Self::LastAt => "sync_last_at",
             Self::LastError => "sync_last_error",
         }
@@ -100,8 +104,10 @@ impl Database {
                 self.sync_set(key, "")?;
             }
         }
-        self.conn
-            .execute_batch("DELETE FROM sync_items; DELETE FROM sync_peers;")?;
+        self.conn.execute_batch(
+            "DELETE FROM sync_items; DELETE FROM sync_peers;
+             DELETE FROM sync_marks; DELETE FROM sync_touched;",
+        )?;
         Ok(())
     }
 
@@ -130,6 +136,16 @@ impl Database {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Cet élément est-il connu, même supprimé ?
+    pub fn has_sync_item(&self, kind: &str, key: &str) -> DbResult<bool> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM sync_items WHERE kind = ?1 AND key = ?2)",
+            )?
+            .query_row([kind, key], |r| r.get(0))?)
     }
 
     pub fn save_sync_item(&self, item: &SyncItem) -> DbResult<()> {

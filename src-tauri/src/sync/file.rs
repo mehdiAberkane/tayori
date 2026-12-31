@@ -7,10 +7,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::items::KINDS;
+use super::marks::{FeedMarks, KeptFile, MAX_KEPT_FILE_BYTES};
 use crate::transfer::{bounded, read_capped};
 
 pub const FORMAT: &str = "tayori-sync";
@@ -18,10 +20,11 @@ pub const FORMAT: &str = "tayori-sync";
 /// fichier : elle ignore déjà les types et les champs qu'elle ne connaît pas.
 pub const VERSION: u32 = 1;
 const PREFIX: &str = "tayori-sync-";
+const KEPT_PREFIX: &str = "tayori-gardes-";
 const SUFFIX: &str = ".json";
 /// Taille d'un fichier et nombre d'ordinateurs.
 pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
-pub const MAX_FILES: usize = 50;
+pub const MAX_FILES: usize = 100;
 pub const MAX_ITEMS: usize = 40_000;
 /// Clé et valeur d'un élément.
 pub const MAX_KEY_BYTES: usize = 4096;
@@ -63,6 +66,9 @@ pub struct SyncFile {
     pub written_at: i64,
     #[serde(deserialize_with = "bounded::vec::<_, _, MAX_ITEMS>")]
     pub items: Vec<FileItem>,
+    /// Articles lus et gardés, par source.
+    #[serde(default, deserialize_with = "bounded::vec::<_, _, MAX_ITEMS>")]
+    pub articles: Vec<FeedMarks>,
 }
 
 /// Le peu qu'on lit d'abord : un format plus récent peut avoir changé le reste.
@@ -83,6 +89,15 @@ pub fn is_device_id(id: &str) -> bool {
 
 pub fn file_name(device: &str) -> String {
     format!("{PREFIX}{device}{SUFFIX}")
+}
+
+/// Fichier des articles gardés par un ordinateur.
+pub fn kept_name(device: &str) -> String {
+    format!("{KEPT_PREFIX}{device}{SUFFIX}")
+}
+
+pub fn is_kept_file(name: &str) -> bool {
+    name.starts_with(KEPT_PREFIX)
 }
 
 /// Nom d'ordinateur : une ligne de texte brut, courte.
@@ -126,7 +141,7 @@ pub fn list(folder: &Path) -> Result<Vec<(String, PathBuf)>, String> {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let ours = name.starts_with(PREFIX) && name.ends_with(SUFFIX);
+            let ours = (name.starts_with(PREFIX) || is_kept_file(&name)) && name.ends_with(SUFFIX);
             // `file_type` ne suit pas les liens : un lien n'est pas un fichier.
             let plain = entry.file_type().is_ok_and(|t| t.is_file());
             (ours && plain).then(|| (name, entry.path()))
@@ -140,7 +155,21 @@ pub fn list(folder: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 /// Lit le fichier d'un autre ordinateur. L'erreur est destinée à l'utilisateur,
 /// avec le nom de l'ordinateur s'il est lisible.
 pub fn read(path: &Path) -> Result<SyncFile, (Option<String>, String)> {
-    let bytes = read_capped(path, MAX_FILE_BYTES).map_err(|e| (None, e))?;
+    let mut file: SyncFile = read_as(path, MAX_FILE_BYTES)?;
+    file.name = clean_name(&file.name);
+    file.items.retain(FileItem::is_valid);
+    Ok(file)
+}
+
+/// Lit les articles gardés d'un autre ordinateur.
+pub fn read_kept(path: &Path) -> Result<KeptFile, (Option<String>, String)> {
+    let mut file: KeptFile = read_as(path, MAX_KEPT_FILE_BYTES)?;
+    file.name = clean_name(&file.name);
+    Ok(file)
+}
+
+fn read_as<T: DeserializeOwned>(path: &Path, max: usize) -> Result<T, (Option<String>, String)> {
+    let bytes = read_capped(path, max).map_err(|e| (None, e))?;
     let broken = "fichier incomplet ou illisible : nouvel essai au prochain passage";
     let header: Header = serde_json::from_slice(&bytes).map_err(|_| (None, broken.to_owned()))?;
     let name = Some(clean_name(&header.name));
@@ -154,18 +183,15 @@ pub fn read(path: &Path) -> Result<SyncFile, (Option<String>, String)> {
                 .to_owned(),
         ));
     }
-    let mut file: SyncFile = serde_json::from_slice(&bytes).map_err(|e| {
+    serde_json::from_slice(&bytes).map_err(|e| {
         let message = bounded::message(&e);
         let text = if message.starts_with(bounded::TOO_MANY) {
             message
         } else {
             broken.to_owned()
         };
-        (name.clone(), text)
-    })?;
-    file.name = clean_name(&file.name);
-    file.items.retain(FileItem::is_valid);
-    Ok(file)
+        (name, text)
+    })
 }
 
 /// Écrit d'un bloc : un autre ordinateur ne voit jamais un fichier à moitié fait.

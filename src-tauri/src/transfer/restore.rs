@@ -259,29 +259,7 @@ fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreRe
         let Some(source_id) = db.source_id_by_feed_url(feed.as_str()).map_err(e)? else {
             continue;
         };
-        // Même filtrage qu'à la lecture d'un flux : texte brut, liens http(s).
-        let article = NewArticle {
-            guid: a.guid.as_deref().map(|g| clean_text_max(g, 2048)),
-            url: a
-                .url
-                .as_deref()
-                .and_then(|u| url::Url::parse(u).ok())
-                .filter(|u| matches!(u.scheme(), "http" | "https"))
-                .map(String::from),
-            title: clean_text_max(&a.title, 500),
-            summary: a.summary.as_deref().map(|s| clean_text_max(s, 500)),
-            author: None,
-            published_at: a.published_at,
-            // Borné comme celui d'un flux ; nettoyé, comme lui, à l'ouverture.
-            content: a
-                .content
-                .clone()
-                .filter(|_| a.kept)
-                .map(|c| truncate_bytes(c, MAX_CONTENT_BYTES)),
-            image: None,
-            advisory: None,
-            affected: Vec::new(),
-        };
+        let article = saved_article(a);
         if db
             .restore_article(source_id, &article, a.received_at.min(now), a.read, a.kept)
             .map_err(e)?
@@ -290,6 +268,33 @@ fn restore_all(db: &mut Database, backup: &Backup, now: i64) -> Result<RestoreRe
         }
     }
     Ok(result)
+}
+
+/// Article d'un fichier, prêt à être inséré.
+pub(crate) fn saved_article(a: &BackupArticle) -> NewArticle {
+    // Même filtrage qu'à la lecture d'un flux : texte brut, liens http(s).
+    NewArticle {
+        guid: a.guid.as_deref().map(|g| clean_text_max(g, 2048)),
+        url: a
+            .url
+            .as_deref()
+            .and_then(|u| url::Url::parse(u).ok())
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+            .map(String::from),
+        title: clean_text_max(&a.title, 500),
+        summary: a.summary.as_deref().map(|s| clean_text_max(s, 500)),
+        author: None,
+        published_at: a.published_at,
+        // Borné comme celui d'un flux ; nettoyé, comme lui, à l'ouverture.
+        content: a
+            .content
+            .clone()
+            .filter(|_| a.kept)
+            .map(|c| truncate_bytes(c, MAX_CONTENT_BYTES)),
+        image: None,
+        advisory: None,
+        affected: Vec::new(),
+    }
 }
 
 /// Règles de tri : validées comme une saisie. Une règle dont la source ou la

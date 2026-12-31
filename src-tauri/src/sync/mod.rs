@@ -13,6 +13,7 @@
 
 mod file;
 mod items;
+mod marks;
 pub mod service;
 mod state;
 
@@ -24,8 +25,10 @@ use serde::Serialize;
 
 use crate::db::{Database, DbError, SyncItem, SyncKey, SyncPeer};
 use crate::fingerprint::fnv1a;
+pub use file::is_kept_file;
 use file::{FileItem, SyncFile};
 use items::{Id, LocalItem};
+use marks::{FeedMarks, KeptRecord};
 use state::{State, as_map};
 
 /// Traces de suppression gardées par type : une source supprimée ne revient pas
@@ -47,6 +50,19 @@ fn lock(db: &Mutex<Database>) -> MutexGuard<'_, Database> {
 struct Read {
     peer: SyncPeer,
     items: Vec<FileItem>,
+    marks: Vec<FeedMarks>,
+    kept: Vec<KeptRecord>,
+}
+
+impl Read {
+    fn empty(peer: SyncPeer) -> Self {
+        Self {
+            peer,
+            items: Vec::new(),
+            marks: Vec::new(),
+            kept: Vec::new(),
+        }
+    }
 }
 
 /// Ce qu'un passage a changé dans la base.
@@ -68,10 +84,11 @@ pub struct SyncPreview {
 }
 
 /// Lit les fichiers des autres, sauf ceux qui n'ont pas changé depuis `known`.
-fn read_peers(folder: &Path, own: &str, known: &[SyncPeer]) -> Result<Vec<Read>, String> {
+fn read_peers(folder: &Path, device: &str, known: &[SyncPeer]) -> Result<Vec<Read>, String> {
+    let own = [file::file_name(device), file::kept_name(device)];
     let mut found = Vec::new();
     for (name, path) in file::list(folder)? {
-        if name == own {
+        if own.contains(&name) {
             continue;
         }
         let stamp = file::stamp(&path);
@@ -80,37 +97,41 @@ fn read_peers(folder: &Path, own: &str, known: &[SyncPeer]) -> Result<Vec<Read>,
             && stamp.is_some()
             && before.stamp == stamp
         {
-            found.push(Read {
-                peer: before.clone(),
-                items: Vec::new(),
-            });
+            found.push(Read::empty(before.clone()));
             continue;
         }
-        found.push(match file::read(&path) {
-            Ok(file) => Read {
-                peer: SyncPeer {
-                    file: name,
-                    name: file.name,
-                    written_at: Some(file.written_at),
-                    stamp,
-                    error: None,
-                },
+        let peer = |name_: String, written_at: Option<i64>| SyncPeer {
+            file: name.clone(),
+            name: name_,
+            written_at,
+            stamp: stamp.clone(),
+            error: None,
+        };
+        let read = if file::is_kept_file(&name) {
+            file::read_kept(&path).map(|file| Read {
+                marks: marks::of_kept(&file.articles, &file.device),
+                kept: file.articles,
+                ..Read::empty(peer(file.name, None))
+            })
+        } else {
+            file::read(&path).map(|file| Read {
                 items: file.items,
-            },
+                marks: file.articles,
+                ..Read::empty(peer(file.name, Some(file.written_at)))
+            })
+        };
+        found.push(read.unwrap_or_else(|(computer, error)| {
             // Sans `stamp`, il sera relu au prochain passage.
-            Err((computer, error)) => Read {
-                peer: SyncPeer {
-                    file: name,
-                    name: computer
-                        .or_else(|| before.map(|p| p.name.clone()))
-                        .unwrap_or_else(|| file::clean_name("")),
-                    written_at: before.and_then(|p| p.written_at),
-                    stamp: None,
-                    error: Some(error),
-                },
-                items: Vec::new(),
-            },
-        });
+            Read::empty(SyncPeer {
+                name: computer
+                    .or_else(|| before.map(|p| p.name.clone()))
+                    .unwrap_or_else(|| file::clean_name("")),
+                written_at: before.and_then(|p| p.written_at),
+                stamp: None,
+                error: Some(error),
+                file: name.clone(),
+            })
+        }));
     }
     Ok(found)
 }
@@ -119,7 +140,7 @@ fn read_peers(folder: &Path, own: &str, known: &[SyncPeer]) -> Result<Vec<Read>,
 /// n'est supprimé : ce qui existe ici prime sur une suppression faite ailleurs, et
 /// ce qui existe des deux côtés prend la valeur du dossier.
 fn merge(
-    db: &Database,
+    db: &mut Database,
     device: &str,
     read: Vec<Read>,
     joining: bool,
@@ -129,12 +150,18 @@ fn merge(
     let before = items::collect(db)?;
     if !joining {
         state.add_local_changes(&before);
+        marks::fold(db, device)?;
     }
-    let mut received = Vec::new();
+    let (mut received, mut read_marks) = (Vec::new(), Vec::new());
+    let mut kept = Vec::new();
     let seen: BTreeSet<String> = read.iter().map(|r| r.peer.file.clone()).collect();
-    for Read { peer, items } in read {
-        db.save_sync_peer(&peer).map_err(text)?;
-        received.extend(items);
+    for r in read {
+        db.save_sync_peer(&r.peer).map_err(text)?;
+        received.extend(r.items);
+        read_marks.extend(r.marks);
+        if !r.kept.is_empty() {
+            kept.push((r.peer, r.kept));
+        }
     }
     for gone in db.sync_peers().map_err(text)? {
         if !seen.contains(&gone.file) {
@@ -159,8 +186,20 @@ fn merge(
     }
     state.note_local(&after);
     state.save(db)?;
+    let mut articles = marks::merge(db, read_marks, device, joining, now_ms)?;
+    for (mut peer, records) in kept {
+        let (added, complete) = marks::add_kept(db, &records, now_ms / 1000)?;
+        articles += added;
+        if !complete {
+            // À relire : une de ses sources n'est pas encore arrivée.
+            peer.stamp = None;
+            db.save_sync_peer(&peer).map_err(text)?;
+        }
+    }
+    // Ce que la fusion vient de changer n'est pas un choix fait ici.
+    db.clear_sync_touched().map_err(text)?;
     Ok(Outcome {
-        changed: after != before,
+        changed: after != before || articles > 0,
     })
 }
 
@@ -192,7 +231,8 @@ fn prepare(
         })
         .collect();
     let name = file::file_name(device);
-    let content = serde_json::to_vec(&items).map_err(|e| e.to_string())?;
+    let articles = marks::collect(db)?;
+    let content = serde_json::to_vec(&(&items, &articles)).map_err(|e| e.to_string())?;
     let hash = fnv1a([computer.as_bytes(), &content]);
     let written_at = db
         .sync_get(SyncKey::OwnWrittenAt)
@@ -214,6 +254,7 @@ fn prepare(
         name: file::clean_name(computer),
         written_at: now,
         items,
+        articles,
     })
     .map_err(|e| e.to_string())?;
     if bytes.len() > file::MAX_FILE_BYTES {
@@ -294,10 +335,16 @@ pub fn pass(
     read_others: bool,
 ) -> Result<Outcome, String> {
     let (folder, known) = {
-        let db = lock(db);
+        let mut db = lock(db);
         let Some(folder) = folder(&db)? else {
             return Ok(Outcome::default());
         };
+        // Même si le dossier manque : ces notes ne s'accumulent pas.
+        if db.sync_get(SyncKey::Joined).map_err(text)?.is_some()
+            && let Some(device) = db.sync_get(SyncKey::Device).map_err(text)?
+        {
+            db.atomically(|db| marks::fold(db, &device))?;
+        }
         (folder, db.sync_peers().map_err(text)?)
     };
     if !folder.is_dir() {
@@ -305,11 +352,11 @@ pub fn pass(
     }
     let device = own_device(db, &folder)?;
     let read = if read_others {
-        Some(read_peers(&folder, &file::file_name(&device), &known)?)
+        Some(read_peers(&folder, &device, &known)?)
     } else {
         None
     };
-    let (outcome, write) = lock(db).atomically(|db| {
+    let (outcome, write, kept) = lock(db).atomically(|db| {
         let joining = db.sync_get(SyncKey::Joined).map_err(text)?.is_none();
         let outcome = match read {
             Some(read) => {
@@ -318,18 +365,28 @@ pub fn pass(
                 outcome
             }
             // La première fusion ne se fait pas sans avoir lu les autres.
-            None if joining => return Ok((Outcome::default(), None)),
+            None if joining => return Ok((Outcome::default(), None, None)),
             None => {
                 let mut state = State::load(db, &device, now_ms)?;
                 let current = items::collect(db)?;
                 state.add_local_changes(&current);
                 state.save(db)?;
+                marks::fold(db, &device)?;
                 Outcome::default()
             }
         };
         let write = prepare(db, &folder, &device, computer, now_ms / 1000)?;
-        Ok::<_, String>((outcome, write))
+        let kept = marks::prepare_kept(db, &folder, &device, computer)?;
+        Ok::<_, String>((outcome, write, kept))
     })?;
+    if let Some(ToWrite { name, bytes }) = kept
+        && let Err(e) = file::write(&folder, &name, &bytes)
+    {
+        let db = lock(db);
+        db.sync_set(SyncKey::KeptContent, "").map_err(text)?;
+        db.sync_set(SyncKey::OwnContent, "").map_err(text)?;
+        return Err(e);
+    }
     if let Some(ToWrite { name, bytes }) = write {
         let written = file::write(&folder, &name, &bytes);
         let db = lock(db);
@@ -351,7 +408,7 @@ pub fn pass(
 /// Montre ce que donnerait la première fusion avec ce dossier ; rien n'est gardé.
 pub fn preview(db: &Mutex<Database>, folder: &Path, now_ms: i64) -> Result<SyncPreview, String> {
     let own = lock(db).sync_get(SyncKey::Device).map_err(text)?;
-    let read = read_peers(folder, &file::file_name(own.as_deref().unwrap_or("")), &[])?;
+    let read = read_peers(folder, own.as_deref().unwrap_or(""), &[])?;
     // Une fusion pour de vrai, annulée à la fin.
     let mut found = Err("aperçu impossible".to_owned());
     let undone: Result<(), String> = lock(db).atomically(|db| {
@@ -363,7 +420,7 @@ pub fn preview(db: &Mutex<Database>, folder: &Path, now_ms: i64) -> Result<SyncP
 }
 
 fn preview_in(
-    db: &Database,
+    db: &mut Database,
     folder: &Path,
     read: Vec<Read>,
     now_ms: i64,
@@ -372,7 +429,11 @@ fn preview_in(
         let sources = db.source_ids().map_err(text)?.len();
         Ok((sources, db.list_categories().map_err(text)?.len()))
     };
-    let mut computers: Vec<String> = read.iter().map(|r| r.peer.name.clone()).collect();
+    let mut computers: Vec<String> = read
+        .iter()
+        .filter(|r| !is_kept_file(&r.peer.file))
+        .map(|r| r.peer.name.clone())
+        .collect();
     computers.sort();
     computers.dedup();
     let before = count(db)?;
@@ -418,5 +479,7 @@ pub fn disable(db: &Mutex<Database>) -> Result<(), String> {
     })
 }
 
+#[cfg(test)]
+mod marks_tests;
 #[cfg(test)]
 mod tests;

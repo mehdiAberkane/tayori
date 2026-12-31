@@ -7,7 +7,7 @@ use super::opml::MAX_OPML_FEEDS;
 use crate::agenda::MAX_REMINDERS;
 use crate::alerts::keywords::{KeywordMode, MAX_KEYWORDS};
 use crate::alerts::rules::{MAX_RULES, Rule};
-use crate::db::Database;
+use crate::db::{Database, SavedArticle};
 use crate::products::{MAX_PACKAGES_PER_PROJECT, MAX_PRODUCTS, MAX_PROJECTS};
 
 /// Taille maximale d'un fichier de sauvegarde.
@@ -84,6 +84,23 @@ pub struct BackupArticle {
     /// Contenu HTML brut, non fiable, des seuls articles gardés (version 3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+}
+
+impl From<SavedArticle> for BackupArticle {
+    fn from(a: SavedArticle) -> Self {
+        Self {
+            feed_url: a.feed_url,
+            guid: a.guid,
+            url: a.url,
+            title: a.title,
+            summary: a.summary,
+            published_at: a.published_at,
+            received_at: a.received_at,
+            read: a.is_read,
+            kept: a.is_kept,
+            content: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,21 +267,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
         .collect();
     let saved = db.saved_articles().map_err(e)?;
     let ids: Vec<i64> = saved.iter().map(|a| a.id).collect();
-    let articles = saved
-        .into_iter()
-        .map(|a| BackupArticle {
-            feed_url: a.feed_url,
-            guid: a.guid,
-            url: a.url,
-            title: a.title,
-            summary: a.summary,
-            published_at: a.published_at,
-            received_at: a.received_at,
-            read: a.is_read,
-            kept: a.is_kept,
-            content: None,
-        })
-        .collect();
+    let articles = saved.into_iter().map(BackupArticle::from).collect();
     let watchlist = db.watchlist().map_err(e)?;
     let mut projects = Vec::new();
     for p in watchlist.projects {
