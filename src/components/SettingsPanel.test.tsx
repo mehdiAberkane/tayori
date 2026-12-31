@@ -28,6 +28,8 @@ function routes() {
     if (cmd === "get_watchlist") return { products: [], projects: [], notify: true, missingEcosystems: [] };
     if (cmd === "get_ai_settings") return { provider: "off", ollamaModel: "", hasClaudeKey: false };
     if (cmd === "get_database_size") return 12_582_912;
+    if (cmd === "sync_status")
+      return { folder: null, computer: "Mac", lastAt: null, lastError: null, computers: [] };
     if (cmd === "update_settings") return args;
     if (cmd === "set_source_interval") return true;
     throw new Error(cmd);
@@ -122,6 +124,8 @@ describe("SettingsPanel", () => {
       if (cmd === "get_watchlist") return { products: [], projects: [], notify: true, missingEcosystems: [] };
     if (cmd === "get_ai_settings") return { provider: "off", ollamaModel: "", hasClaudeKey: false };
       if (cmd === "list_rules" || cmd === "list_categories") return [];
+      if (cmd === "sync_status")
+        return { folder: null, computer: "Mac", lastAt: null, lastError: null, computers: [] };
       throw "intervalle hors limites (5 minutes à 7 jours)";
     });
     render(<SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} />);

@@ -6,8 +6,16 @@ import type { RefreshEvent } from "./services/settings";
 
 // Événements « refresh » envoyés par Rust : le test les déclenche lui-même.
 const listeners: ((e: { payload: RefreshEvent }) => void)[] = [];
+// Changements reçus d'un autre ordinateur.
+const synced: (() => void)[] = [];
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async (_name: string, handler: (e: { payload: RefreshEvent }) => void) => {
+  listen: vi.fn(async (name: string, handler: (e: { payload: RefreshEvent }) => void) => {
+    if (name === "synced") {
+      synced.push(handler as () => void);
+      return () => {
+        synced.splice(synced.indexOf(handler as () => void), 1);
+      };
+    }
     listeners.push(handler);
     return () => {
       listeners.splice(listeners.indexOf(handler), 1);
@@ -76,6 +84,7 @@ describe("App", () => {
   afterEach(() => {
     cleanup();
     listeners.length = 0;
+    synced.length = 0;
     vi.clearAllMocks();
   });
 
@@ -135,6 +144,17 @@ describe("App", () => {
       }),
     );
     expect(screen.queryByText("Actualisation en cours…")).toBeNull();
+    await waitFor(() => expect(appels()).toBeGreaterThan(avant));
+  });
+
+  it("recharge les sources quand un autre ordinateur les a changées", async () => {
+    render(<App />);
+    await screen.findByText("Exemple");
+    await waitFor(() => expect(synced.length).toBe(1));
+    const appels = () =>
+      vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "list_sources").length;
+    const avant = appels();
+    act(() => synced[0]());
     await waitFor(() => expect(appels()).toBeGreaterThan(avant));
   });
 

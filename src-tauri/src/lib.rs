@@ -14,6 +14,7 @@ pub mod reader;
 pub mod refresh;
 pub mod startup;
 pub mod summary;
+pub mod sync;
 pub mod transfer;
 pub mod tray;
 pub mod update;
@@ -149,6 +150,11 @@ macro_rules! app_handler {
             commands::agenda::set_reminder,
             commands::agenda::open_series,
             commands::agenda::load_series_cover,
+            commands::sync::sync_status,
+            commands::sync::pick_sync_folder,
+            commands::sync::confirm_sync,
+            commands::sync::sync_now,
+            commands::sync::stop_sync,
             update::check_update,
             update::install_update,
         ]
@@ -172,6 +178,7 @@ fn manage_states<R: Runtime>(
     app.manage(commands::AppPending::default());
     app.manage(update::AppUpdate::default());
     app.manage(place);
+    app.manage(sync::service::AppSync::default());
     app.manage(summary::Summarizer::new()?);
     app.manage(summary::digest::DigestRun::default());
     app.manage(agenda::Agenda::default());
@@ -268,6 +275,7 @@ pub fn run() {
                 scheduler::run_forever(&scheduler, &fetcher, &db.0, commands::now, &emit).await;
             });
             tauri::async_runtime::spawn(watch_agenda(app.handle().clone()));
+            tauri::async_runtime::spawn(sync::service::run_forever(app.handle().clone()));
             Ok(())
         })
         .on_window_event(window::on_event)
@@ -286,7 +294,10 @@ pub fn run() {
                 has_visible_windows: false,
                 ..
             } => window::show(app),
-            RunEvent::Exit => window::on_exit(app),
+            RunEvent::Exit => {
+                window::on_exit(app);
+                sync::service::on_exit(app);
+            }
             _ => {}
         });
 }

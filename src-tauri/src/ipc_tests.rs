@@ -1207,3 +1207,52 @@ fn une_serie_trouvee_sur_anilist_peut_avoir_son_rappel() {
     let none = w.err("load_series_cover", json!({ "seriesId": 77 }));
     assert!(none.contains("affiche"), "{none}");
 }
+
+#[test]
+fn la_synchronisation_se_regle_depuis_la_fenetre() {
+    use crate::commands::sync::{copy_database, stage_folder};
+    let w = Window::open();
+    w.seed();
+    let status = w.ok("sync_status", json!({}));
+    assert_eq!(status["folder"], Value::Null);
+    assert_eq!(status["computers"], json!([]));
+    assert_eq!(w.err("confirm_sync", json!({})), "aucun dossier choisi");
+    // Arrêtée, un passage ne fait rien.
+    assert_eq!(w.ok("sync_now", json!({}))["lastAt"], Value::Null);
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = w.app.state::<AppDb>();
+    let sync = w.app.state::<crate::sync::service::AppSync>();
+    let preview = stage_folder(dir.path(), &db, &sync).unwrap();
+    assert_eq!(preview.sources_sent, 1);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+    // `confirm_sync` copierait la base dans le vrai dossier de l'application.
+    let copies = tempfile::tempdir().unwrap();
+    copy_database(&db, copies.path()).unwrap();
+    copy_database(&db, copies.path()).unwrap();
+    let copy = Database::open(&copies.path().join("tayori-avant-synchronisation.db")).unwrap();
+    assert_eq!(copy.list_sources().unwrap().len(), 1);
+
+    crate::sync::enable(&db.0, dir.path()).unwrap();
+    let status = w.ok("sync_now", json!({}));
+    assert!(status["lastAt"].is_i64());
+    assert_eq!(status["lastError"], Value::Null);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+
+    let folder = dir.path().to_owned();
+    dir.close().unwrap();
+    let status = w.ok("sync_now", json!({}));
+    assert!(
+        status["lastError"]
+            .as_str()
+            .unwrap()
+            .contains("introuvable")
+    );
+    assert!(!folder.exists());
+    crate::sync::service::on_exit(w.app.handle());
+
+    let status = w.ok("stop_sync", json!({}));
+    assert_eq!(status["folder"], Value::Null);
+    assert_eq!(w.db().list_sources().unwrap().len(), 1);
+}

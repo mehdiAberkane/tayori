@@ -75,6 +75,8 @@ fn une_base_neuve_est_creee_a_la_derniere_version() {
             "saved_searches",
             "settings",
             "sources",
+            "sync_items",
+            "sync_peers",
             "watched_products",
             "watched_projects"
         ]
@@ -458,6 +460,8 @@ fn les_textes_pieges_sont_stockes_tels_quels_sans_etre_interpretes() {
             "saved_searches",
             "settings",
             "sources",
+            "sync_items",
+            "sync_peers",
             "watched_products",
             "watched_projects"
         ]

@@ -33,6 +33,7 @@ import {
   refreshSource,
   type Source,
 } from "./services/sources";
+import { onSynced } from "./services/sync";
 
 export default function App() {
   const appearance = useAppearance();
@@ -152,6 +153,27 @@ export default function App() {
       .then(setInfo)
       .catch(() => setInfo(null));
     refresh();
+  }, [refresh]);
+
+  // Changements reçus d'un autre ordinateur.
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    onSynced(() => {
+      setArrivalsKey((k) => k + 1);
+      refresh();
+    })
+      .then((stop) => {
+        if (cancelled) stop();
+        else unlisten = stop;
+      })
+      .catch(() => {
+        // Pas d'événements : la liste se met à jour à la prochaine actualisation.
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, [refresh]);
 
   // Rust ne lance rien hors ligne : la fenêtre lui dit quand le réseau va et vient.
