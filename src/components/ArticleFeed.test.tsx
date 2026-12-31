@@ -696,4 +696,46 @@ describe("ArticleFeed", () => {
     await screen.findByText(/Aucun article pour l'instant/);
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Exporter" }).disabled).toBe(true);
   });
+
+  it("active « Articles entiers » depuis un article vide, au clic seulement (TAY-76)", async () => {
+    const empty = { ...art(1), summary: null };
+    routes([empty]);
+    const others = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd, args) => {
+      if (cmd === "read_article")
+        return { article: empty, content: [], loadImages: true, summarizer: null, fullText: "available" };
+      if (cmd === "set_source_load_full") return true;
+      if (cmd === "load_full_article")
+        return {
+          article: empty,
+          content: [{ type: "text", text: "Tout le texte" }],
+          loadImages: true,
+          summarizer: null,
+          fullText: "loaded",
+        };
+      return others(cmd, args);
+    });
+    const onSourcesChanged = vi.fn();
+    render(
+      <ArticleFeed
+        scope={{ kind: "all" }}
+        title="Tous"
+        sources={[{ ...source, kind: "page" }]}
+        reloadKey={0}
+        onReadChanged={vi.fn()}
+        onSourcesChanged={onSourcesChanged}
+      />,
+    );
+    fireEvent.click(await screen.findByText("Article 1"));
+    const always = await screen.findByRole("button", { name: /Toujours charger/ });
+    expect(screen.getByText(/page suivie/)).toBeTruthy();
+    const sent = () => invokeMock.mock.calls.map(([cmd]) => cmd);
+    expect(sent()).not.toContain("set_source_load_full");
+    expect(sent()).not.toContain("load_full_article");
+
+    fireEvent.click(always);
+    expect(await screen.findByText("Tout le texte")).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledWith("set_source_load_full", { id: 1, load: true });
+    expect(onSourcesChanged).toHaveBeenCalledTimes(1);
+  });
 });

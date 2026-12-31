@@ -54,4 +54,17 @@ describe("FullArticle", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(onLoaded).toHaveBeenCalledTimes(1);
   });
+
+  it("n'envoie qu'une demande si la source passe en automatique pendant le chargement", async () => {
+    let answer = (_: unknown) => {};
+    invokeMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const onLoaded = vi.fn();
+    const { rerender } = render(<FullArticle articleId={9} automatic={false} onLoaded={onLoaded} />);
+    fireEvent.click(screen.getByRole("button"));
+    rerender(<FullArticle articleId={9} automatic onLoaded={onLoaded} />);
+    await wait();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    await act(async () => answer(view));
+    expect(onLoaded).toHaveBeenCalledTimes(1);
+  });
 });

@@ -13,9 +13,10 @@ import {
   type ArticleView,
   type ReaderNode,
 } from "../services/reader";
-import { errorMessage } from "../services/sources";
+import { errorMessage, type Source } from "../services/sources";
 import { formatRelative } from "../utils/format";
 import { ArticleSummary } from "./ArticleSummary";
+import { EmptyArticle } from "./EmptyArticle";
 import { FullArticle } from "./FullArticle";
 import { VulnBadges } from "./VulnBadges";
 import { ReaderHighlights } from "./ReaderHighlights";
@@ -241,11 +242,15 @@ function render(
 interface Props {
   view: ArticleView;
   sourceName: string | undefined;
+  /** Page suivie ou flux : un article vide ne s'explique pas de la même façon. */
+  sourceKind?: Source["kind"];
   onClose: () => void;
   /** Garde / retire « à lire plus tard ». */
   onToggleKept?: () => void;
   /** L'article vient d'être chargé en entier. */
   onFullArticle?: (view: ArticleView) => void;
+  /** Charge en entier tous les articles de la source, à partir de maintenant. */
+  onAlwaysFull?: () => Promise<void>;
   /** Ouvre la fiche d'une CVE citée (TAY-67). */
   onOpenCve?: (cve: string) => void;
   /** Note où en est un avis qui touche un produit surveillé (TAY-68). */
@@ -256,13 +261,17 @@ interface Props {
 export function Reader({
   view,
   sourceName,
+  sourceKind,
   onClose,
   onToggleKept,
   onFullArticle,
+  onAlwaysFull,
   onOpenCve,
   onTriage,
 }: Props) {
   const { article } = view;
+  /** Rien à lire : le bouton « Charger l'article entier » passe dans le corps. */
+  const empty = view.content.length === 0 && !article.summary;
   const [error, setError] = useState<string | null>(null);
   /** Article dont les images ont été demandées : la demande ne vaut que pour lui. */
   const [requestedFor, setRequestedFor] = useState<number | null>(null);
@@ -428,7 +437,7 @@ export function Reader({
             Charger les images
           </button>
         )}
-        {onFullArticle && (view.fullText === "available" || view.fullText === "automatic") && (
+        {onFullArticle && !empty && (view.fullText === "available" || view.fullText === "automatic") && (
           <FullArticle
             key={article.id}
             articleId={article.id}
@@ -459,11 +468,16 @@ export function Reader({
             onLinkError: setError,
             marks: highlights.map((h) => h.quote),
           })
+        ) : empty ? (
+          <EmptyArticle
+            key={`empty-${article.id}`}
+            view={view}
+            sourceKind={sourceKind}
+            onFullArticle={onFullArticle}
+            onAlwaysFull={onAlwaysFull}
+          />
         ) : (
-          <p className="text-muted">
-            {article.summary ??
-              "Le flux ne donne pas le contenu de cet article."}
-          </p>
+          <p className="text-muted">{article.summary}</p>
         )}
         <ReaderHighlights
           key={article.id}
