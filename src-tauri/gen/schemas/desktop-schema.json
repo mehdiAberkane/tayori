@@ -423,6 +423,12 @@
           "markdownDescription": "Enables the confirm_restore command without any pre-configured scope."
         },
         {
+          "description": "Enables the confirm_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-confirm-sync",
+          "markdownDescription": "Enables the confirm_sync command without any pre-configured scope."
+        },
+        {
           "description": "Enables the create_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-create-category",
@@ -717,6 +723,12 @@
           "markdownDescription": "Enables the pick_opml command without any pre-configured scope."
         },
         {
+          "description": "Enables the pick_sync_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick-sync-folder",
+          "markdownDescription": "Enables the pick_sync_folder command without any pre-configured scope."
+        },
+        {
           "description": "Enables the preview_page command without any pre-configured scope.",
           "type": "string",
           "const": "allow-preview-page",
@@ -909,10 +921,28 @@
           "markdownDescription": "Enables the start_digest command without any pre-configured scope."
         },
         {
+          "description": "Enables the stop_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-stop-sync",
+          "markdownDescription": "Enables the stop_sync command without any pre-configured scope."
+        },
+        {
           "description": "Enables the summarize_article command without any pre-configured scope.",
           "type": "string",
           "const": "allow-summarize-article",
           "markdownDescription": "Enables the summarize_article command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sync_now command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sync-now",
+          "markdownDescription": "Enables the sync_now command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sync_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sync-status",
+          "markdownDescription": "Enables the sync_status command without any pre-configured scope."
         },
         {
           "description": "Enables the unread_counts command without any pre-configured scope.",
@@ -1009,6 +1039,12 @@
           "type": "string",
           "const": "deny-confirm-restore",
           "markdownDescription": "Denies the confirm_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the confirm_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-confirm-sync",
+          "markdownDescription": "Denies the confirm_sync command without any pre-configured scope."
         },
         {
           "description": "Denies the create_category command without any pre-configured scope.",
@@ -1305,6 +1341,12 @@
           "markdownDescription": "Denies the pick_opml command without any pre-configured scope."
         },
         {
+          "description": "Denies the pick_sync_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick-sync-folder",
+          "markdownDescription": "Denies the pick_sync_folder command without any pre-configured scope."
+        },
+        {
           "description": "Denies the preview_page command without any pre-configured scope.",
           "type": "string",
           "const": "deny-preview-page",
@@ -1497,10 +1539,28 @@
           "markdownDescription": "Denies the start_digest command without any pre-configured scope."
         },
         {
+          "description": "Denies the stop_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-stop-sync",
+          "markdownDescription": "Denies the stop_sync command without any pre-configured scope."
+        },
+        {
           "description": "Denies the summarize_article command without any pre-configured scope.",
           "type": "string",
           "const": "deny-summarize-article",
           "markdownDescription": "Denies the summarize_article command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sync_now command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sync-now",
+          "markdownDescription": "Denies the sync_now command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sync_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sync-status",
+          "markdownDescription": "Denies the sync_status command without any pre-configured scope."
         },
         {
           "description": "Denies the unread_counts command without any pre-configured scope.",

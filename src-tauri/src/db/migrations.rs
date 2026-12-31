@@ -396,6 +396,29 @@ pub(super) const MIGRATIONS: &[&str] = &[
     UPDATE sources SET body_hash = NULL, etag = NULL, last_modified = NULL
         WHERE feed_url LIKE 'https://www.youtube.com/feeds/%';
     "#,
+    // Version 32 : synchronisation entre ordinateurs par un dossier partagé
+    // (TAY-79) : l'état commun, et les fichiers des autres déjà lus. Vides tant
+    // qu'elle n'est pas activée ; hors de la sauvegarde.
+    r#"
+    CREATE TABLE sync_items (
+        kind     TEXT    NOT NULL,
+        key      TEXT    NOT NULL,
+        value    TEXT    NOT NULL,
+        deleted  INTEGER NOT NULL CHECK (deleted IN (0, 1)),
+        clock    INTEGER NOT NULL,
+        device   TEXT    NOT NULL,
+        local    TEXT,
+        local_id TEXT,
+        PRIMARY KEY (kind, key)
+    ) WITHOUT ROWID;
+    CREATE TABLE sync_peers (
+        file       TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        written_at INTEGER,
+        stamp      TEXT,
+        error      TEXT
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

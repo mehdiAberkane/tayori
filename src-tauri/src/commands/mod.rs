@@ -19,6 +19,7 @@ pub mod rules;
 pub mod searches;
 pub mod settings;
 pub mod sources;
+pub mod sync;
 pub mod transfer;
 
 use std::sync::{Mutex, MutexGuard};
