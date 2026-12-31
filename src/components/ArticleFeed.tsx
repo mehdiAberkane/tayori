@@ -13,7 +13,7 @@ import {
   type Triage,
 } from "../services/articles";
 import { exportArticles } from "../services/export";
-import { errorMessage, type Source } from "../services/sources";
+import { errorMessage, setSourceLoadFull, type Source } from "../services/sources";
 import { ArticleList } from "./ArticleList";
 import { CveSheetView } from "./CveSheetView";
 import { feedCards, setFeedCards } from "../services/cards";
@@ -49,6 +49,8 @@ interface Props {
   preset?: SearchPreset | null;
   /** Une recherche vient d'être enregistrée. */
   onSearchSaved?: () => void;
+  /** Un réglage de source a changé depuis le lecteur. */
+  onSourcesChanged?: () => void;
 }
 
 /** Le fil de lecture : charge les articles page par page et gère lu / non lu. */
@@ -62,6 +64,7 @@ export function ArticleFeed({
   onReadChanged,
   preset = null,
   onSearchSaved,
+  onSourcesChanged,
 }: Props) {
   const [unreadOnly, setUnreadOnly] = useState(false);
   /** Saisie de recherche, et sa valeur après l'anti-rebond. */
@@ -115,6 +118,15 @@ export function ArticleFeed({
     } catch (err) {
       setError(errorMessage(err));
     }
+  }
+
+  /** « Articles entiers » pour la source de l'article ouvert, qui se charge aussitôt. */
+  async function alwaysFull({ id, sourceId }: Article) {
+    await setSourceLoadFull(sourceId, true);
+    onSourcesChanged?.();
+    setView((v) =>
+      v?.article.id === id && v.fullText === "available" ? { ...v, fullText: "automatic" } : v,
+    );
   }
 
   /** Fiche de CVE ouverte depuis le lecteur, à la place de l'article. */
@@ -678,12 +690,14 @@ export function ArticleFeed({
           <Reader
             view={view}
             sourceName={sourceNames.get(view.article.sourceId)}
+            sourceKind={sources.find((s) => s.id === view.article.sourceId)?.kind}
             onClose={() => setView(null)}
             onToggleKept={() => toggleKept(view.article)}
             onFullArticle={(full) =>
               // Un autre article a pu être ouvert entre-temps.
               setView((v) => (v?.article.id === full.article.id ? full : v))
             }
+            onAlwaysFull={() => alwaysFull(view.article)}
             onOpenCve={setCve}
             onTriage={(triage) => void changeTriage(view.article, triage)}
           />
