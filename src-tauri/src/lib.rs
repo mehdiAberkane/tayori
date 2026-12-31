@@ -163,6 +163,7 @@ fn manage_states<R: Runtime>(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let fetcher = net::Fetcher::new()?;
     fetcher.set_generic_user_agent(database.settings()?.generic_user_agent);
+    let place = window::LastPlace::from_saved(database.window_place()?.as_deref());
     app.manage(AppDb(Mutex::new(database), reader.map(Mutex::new)));
     app.manage(AppNet(fetcher));
     app.manage(AppScheduler(Arc::new(Scheduler::new(net::has_route))));
@@ -170,7 +171,7 @@ fn manage_states<R: Runtime>(
     app.manage(commands::cards::Thumbnails::default());
     app.manage(commands::AppPending::default());
     app.manage(update::AppUpdate::default());
-    app.manage(window::LastPlace::default());
+    app.manage(place);
     app.manage(summary::Summarizer::new()?);
     app.manage(summary::digest::DigestRun::default());
     app.manage(agenda::Agenda::default());
@@ -273,7 +274,7 @@ pub fn run() {
         .invoke_handler(app_handler!())
         .build(tauri::generate_context!())
         .expect("erreur au lancement de Tayori")
-        .run(|_app, event| match event {
+        .run(|app, event| match event {
             // Plus de fenêtre : Tayori reste dans la zone de notification et
             // continue d'actualiser. « Quitter » et une mise à jour donnent un code.
             RunEvent::ExitRequested {
@@ -284,7 +285,8 @@ pub fn run() {
             RunEvent::Reopen {
                 has_visible_windows: false,
                 ..
-            } => window::show(_app),
+            } => window::show(app),
+            RunEvent::Exit => window::on_exit(app),
             _ => {}
         });
 }
