@@ -118,7 +118,7 @@ fn identity(value: Option<&str>) -> Option<&str> {
 /// Clé qui reconnaît un article d'une même source : son identifiant de flux,
 /// ou à défaut son adresse. Les deux espaces de noms sont séparés par un préfixe
 /// pour qu'un guid ne puisse pas se confondre avec une adresse.
-pub(super) fn dedup_key(article: &NewArticle) -> Option<String> {
+pub(crate) fn dedup_key(article: &NewArticle) -> Option<String> {
     if let Some(guid) = identity(article.guid.as_deref()) {
         return Some(format!("guid:{guid}"));
     }

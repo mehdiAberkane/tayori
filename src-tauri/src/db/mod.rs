@@ -27,6 +27,7 @@ mod settings;
 mod sources;
 mod summaries;
 mod sync;
+mod sync_marks;
 mod transfer;
 mod triage;
 mod unread;
@@ -39,6 +40,7 @@ use rusqlite::{Connection, OpenFlags};
 
 pub use appearance::{Appearance, FULL_STRENGTH, ThemeMode};
 pub use article_filter::{ArticleFilter, ArticleQuery, ArticleScope, fts_query};
+pub(crate) use articles::dedup_key;
 pub use articles::{
     Article, InsertReport, MAX_INDEXED_CHARS, NewArticle, UnreadCount, UnreadCounts, index_text,
     index_texts,
@@ -59,6 +61,7 @@ pub use settings::{AiProvider, AiSettings, ScheduleState, Settings};
 pub use sources::{FetchState, NewSource, Source};
 pub use summaries::{MAX_ARTICLE_SUMMARIES, StoredSummary};
 pub use sync::{SyncItem, SyncKey, SyncPeer};
+pub use sync_marks::{KeptArticle, MarkId, MarkKind, MarkValue, MarkedArticle, mark_key};
 pub use transfer::SavedArticle;
 pub use triage::Triage;
 pub use vulns::ExploitedState;

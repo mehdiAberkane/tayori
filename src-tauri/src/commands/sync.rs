@@ -47,6 +47,8 @@ fn status_of(db: &Database, computer: &str) -> Result<SyncStatus, String> {
             .sync_peers()
             .map_err(|e| e.to_string())?
             .into_iter()
+            // Le second fichier d'un ordinateur n'est montré que s'il pose problème.
+            .filter(|p| p.error.is_some() || !sync::is_kept_file(&p.file))
             .map(|p| SyncComputer {
                 name: p.name,
                 written_at: p.written_at,

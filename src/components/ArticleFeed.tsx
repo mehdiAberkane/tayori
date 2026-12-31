@@ -263,6 +263,16 @@ export function ArticleFeed({
       .then((page) => {
         if (gen !== generation.current) return;
         const shown = new Set(articlesRef.current.map((a) => a.id));
+        // Lu ou gardé sur un autre ordinateur : l'état affiché suit.
+        const states = new Map(page.map((a) => [a.id, a]));
+        setArticles((prev) =>
+          prev.map((a) => {
+            const now = states.get(a.id);
+            return now && (now.isRead !== a.isRead || now.isKept !== a.isKept)
+              ? { ...a, isRead: now.isRead, isKept: now.isKept }
+              : a;
+          }),
+        );
         const fresh = page.filter((a) => !shown.has(a.id)).length;
         if (fresh === 0) return;
         if (articlesRef.current.length === 0) {

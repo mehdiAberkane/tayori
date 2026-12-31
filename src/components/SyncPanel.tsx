@@ -76,9 +76,10 @@ export function SyncPanel({ onChanged }: Props) {
         Synchronisation entre ordinateurs
       </h3>
       <p className="text-xs text-muted">
-        Tayori peut partager vos sources et vos catégories entre plusieurs
-        ordinateurs par un dossier commun, par exemple dans Google Drive. Chaque
-        ordinateur garde ses données et dépose un fichier dans ce dossier.
+        Tayori peut partager vos sources, vos catégories et vos articles lus et
+        gardés entre plusieurs ordinateurs par un dossier commun, par exemple
+        dans Google Drive. Chaque ordinateur garde ses données et dépose un
+        fichier dans ce dossier.
       </p>
 
       {status?.folder && (
@@ -177,9 +178,10 @@ export function SyncPanel({ onChanged }: Props) {
             ordinateur l'est sur tous, avec ses articles.
           </p>
           <p className="text-sm text-warn">
-            La liste de vos sources sera lisible par le service qui héberge ce
-            dossier et par toute personne qui y a accès. L'adresse d'un flux
-            privé peut contenir un code d'accès.
+            La liste de vos sources, vos lectures et vos articles gardés seront
+            lisibles par le service qui héberge ce dossier et par toute personne
+            qui y a accès. L'adresse d'un flux privé peut contenir un code
+            d'accès.
           </p>
           <div className="flex gap-2">
             <button
