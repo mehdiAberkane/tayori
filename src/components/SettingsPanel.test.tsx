@@ -82,6 +82,24 @@ describe("SettingsPanel", () => {
     expect(await screen.findByText("Réglages enregistrés.")).toBeTruthy();
   });
 
+  it("se relit quand un autre ordinateur a changé les réglages", async () => {
+    routes();
+    const panel = (syncedKey: number) => (
+      <SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} syncedKey={syncedKey} />
+    );
+    const { rerender } = render(panel(0));
+    await screen.findByLabelText("Actualiser les sources toutes les");
+    const calls = (name: string) => invokeMock.mock.calls.filter(([cmd]) => cmd === name).length;
+    const before = ["get_settings", "get_watchlist", "sync_status"].map(calls);
+    rerender(panel(0));
+    expect(["get_settings", "get_watchlist", "sync_status"].map(calls)).toEqual(before);
+    rerender(panel(1));
+    // Le panneau de synchronisation, lui, reste ouvert où il en est.
+    await waitFor(() =>
+      expect(["get_settings", "get_watchlist", "sync_status"].map(calls)).toEqual([before[0] + 1, before[1] + 1, before[2]]),
+    );
+  });
+
   it("garde les articles lus pour toujours si on le choisit", async () => {
     routes();
     render(<SettingsPanel appearance={appearance} sources={[]} onChanged={vi.fn()} />);

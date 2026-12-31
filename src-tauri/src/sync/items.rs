@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::personal;
 use crate::commands::categories::{validate_category_name, validate_color};
 use crate::commands::settings::validate_interval;
 use crate::commands::sources::{
@@ -21,7 +22,17 @@ use crate::transfer::backup::{MAX_BACKUP_CATEGORIES, MAX_BACKUP_SOURCES};
 pub const CATEGORY: &str = "category";
 pub const SOURCE: &str = "source";
 /// Types que cette version partage ; les autres sont laissés de côté.
-pub const KINDS: [&str; 2] = [CATEGORY, SOURCE];
+pub const KINDS: [&str; 9] = [
+    CATEGORY,
+    SOURCE,
+    personal::SETTING,
+    personal::KEYWORD,
+    personal::RULE,
+    personal::REMINDER,
+    personal::PRODUCT,
+    personal::PROJECT,
+    personal::HIGHLIGHT,
+];
 /// Renommages suivis de suite pour retrouver une catégorie.
 const MAX_RENAMES: usize = 10;
 
@@ -82,15 +93,17 @@ pub fn parse<T: DeserializeOwned>(json: &str) -> Option<T> {
 
 /// Même règle que l'unicité des noms dans la base : la casse des lettres sans
 /// accent ne compte pas.
-fn category_key(name: &str) -> String {
+pub fn category_key(name: &str) -> String {
     name.to_ascii_lowercase()
 }
 
 /// Tout ce que cet ordinateur partage, tel que dans sa base.
 pub fn collect(db: &Database) -> Result<BTreeMap<Id, LocalItem>, String> {
     let categories = db.list_categories().map_err(text)?;
+    let sources = db.list_sources().map_err(text)?;
     let mut items = BTreeMap::new();
-    for s in db.list_sources().map_err(text)? {
+    personal::collect(db, &sources, &categories, &mut items)?;
+    for s in sources {
         let category = categories.iter().find(|c| Some(c.id) == s.category_id);
         let value = SourceValue {
             category: category.map(|c| c.name.clone()),
@@ -132,7 +145,7 @@ fn interval_of(source: &Source) -> Option<u32> {
 /// Écrit dans la base les éléments changés ailleurs. `all` : tout l'état commun,
 /// pour suivre les renommages. Une valeur refusée est laissée de côté.
 pub fn apply(
-    db: &Database,
+    db: &mut Database,
     changed: &[SyncItem],
     all: &BTreeMap<Id, SyncItem>,
     now: i64,
@@ -165,6 +178,12 @@ pub fn apply(
         if let Some(id) = db.category_id_by_name(&item.key).map_err(text)? {
             db.delete_category(id).map_err(text)?;
         }
+    }
+    if changed
+        .iter()
+        .any(|i| i.kind != CATEGORY && i.kind != SOURCE)
+    {
+        personal::apply(db, changed, &collect(db)?, now)?;
     }
     Ok(())
 }

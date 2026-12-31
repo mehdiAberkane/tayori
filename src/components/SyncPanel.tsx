@@ -76,10 +76,11 @@ export function SyncPanel({ onChanged }: Props) {
         Synchronisation entre ordinateurs
       </h3>
       <p className="text-xs text-muted">
-        Tayori peut partager vos sources, vos catégories et vos articles lus et
-        gardés entre plusieurs ordinateurs par un dossier commun, par exemple
-        dans Google Drive. Chaque ordinateur garde ses données et dépose un
-        fichier dans ce dossier.
+        Tayori peut partager vos sources, articles lus et gardés, surlignages,
+        règles, mots-clés, rappels, produits et réglages généraux entre
+        plusieurs ordinateurs par un dossier commun, par exemple dans Google
+        Drive. Chaque ordinateur garde ses données et dépose un fichier dans ce
+        dossier.
       </p>
 
       {status?.folder && (
@@ -174,14 +175,17 @@ export function SyncPanel({ onChanged }: Props) {
           <p className="text-xs text-muted">
             Rien n'est supprimé à l'activation, et une copie de la base est
             faite avant. Une source présente des deux côtés prend le titre et
-            les options du dossier. Ensuite, une source supprimée sur un
-            ordinateur l'est sur tous, avec ses articles.
+            les options du dossier, et un article lu ou gardé d'un côté l'est
+            des deux. Les réglages généraux du dossier remplacent ceux d'ici. Le
+            thème, l'image de fond et les clés restent propres à chaque
+            ordinateur. Ensuite, une source supprimée sur un ordinateur l'est
+            sur tous, avec ses articles.
           </p>
           <p className="text-sm text-warn">
-            La liste de vos sources, vos lectures et vos articles gardés seront
-            lisibles par le service qui héberge ce dossier et par toute personne
-            qui y a accès. L'adresse d'un flux privé peut contenir un code
-            d'accès.
+            Vos sources, vos lectures, vos articles gardés, vos notes et la
+            liste de vos produits seront lisibles par le service qui héberge ce
+            dossier et par toute personne qui y a accès. L'adresse d'un flux
+            privé peut contenir un code d'accès.
           </p>
           <div className="flex gap-2">
             <button

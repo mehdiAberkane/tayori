@@ -50,8 +50,8 @@ pub enum SyncKey {
     /// Empreinte des données de notre fichier, et sa date.
     OwnContent,
     OwnWrittenAt,
-    /// Empreinte de notre fichier d'articles gardés.
-    KeptContent,
+    /// Empreinte de notre second fichier.
+    OwnContents,
     LastAt,
     LastError,
 }
@@ -65,7 +65,7 @@ impl SyncKey {
         Self::OwnStamp,
         Self::OwnContent,
         Self::OwnWrittenAt,
-        Self::KeptContent,
+        Self::OwnContents,
         Self::LastAt,
         Self::LastError,
     ];
@@ -79,7 +79,7 @@ impl SyncKey {
             Self::OwnStamp => "sync_own_stamp",
             Self::OwnContent => "sync_own_content",
             Self::OwnWrittenAt => "sync_own_written_at",
-            Self::KeptContent => "sync_kept_content",
+            Self::OwnContents => "sync_own_contents",
             Self::LastAt => "sync_last_at",
             Self::LastError => "sync_last_error",
         }
@@ -136,16 +136,6 @@ impl Database {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    /// Cet élément est-il connu, même supprimé ?
-    pub fn has_sync_item(&self, kind: &str, key: &str) -> DbResult<bool> {
-        Ok(self
-            .conn
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM sync_items WHERE kind = ?1 AND key = ?2)",
-            )?
-            .query_row([kind, key], |r| r.get(0))?)
     }
 
     pub fn save_sync_item(&self, item: &SyncItem) -> DbResult<()> {
@@ -231,10 +221,13 @@ impl Database {
             .optional()?)
     }
 
-    /// Range dans `to` les sources de la catégorie `from`.
+    /// Range dans `to` les sources et les règles de la catégorie `from`.
     pub fn move_category_sources(&self, from: i64, to: i64) -> DbResult<()> {
         self.conn
             .prepare_cached("UPDATE sources SET category_id = ?2 WHERE category_id = ?1")?
+            .execute([from, to])?;
+        self.conn
+            .prepare_cached("UPDATE rules SET category_id = ?2 WHERE category_id = ?1")?
             .execute([from, to])?;
         Ok(())
     }

@@ -8,6 +8,7 @@ use crate::agenda::MAX_REMINDERS;
 use crate::alerts::keywords::{KeywordMode, MAX_KEYWORDS};
 use crate::alerts::rules::{MAX_RULES, Rule};
 use crate::db::{Database, SavedArticle};
+use crate::products::Package;
 use crate::products::{MAX_PACKAGES_PER_PROJECT, MAX_PRODUCTS, MAX_PROJECTS};
 
 /// Taille maximale d'un fichier de sauvegarde.
@@ -190,6 +191,16 @@ pub struct BackupPackage {
     pub version: String,
 }
 
+impl From<Package> for BackupPackage {
+    fn from(p: Package) -> Self {
+        Self {
+            ecosystem: p.ecosystem,
+            name: p.name,
+            version: p.version,
+        }
+    }
+}
+
 /// Ajoute le contenu des articles gardés, les plus récents d'abord, tant que le
 /// fichier reste sous `max_bytes` : au-delà, il ne pourrait plus être restauré.
 /// `ids` suit l'ordre des articles de la sauvegarde.
@@ -275,14 +286,7 @@ pub fn build_backup(db: &Database, now: i64) -> Result<Backup, String> {
         projects.push(BackupProject {
             name: p.name,
             imported_at: p.imported_at,
-            packages: packages
-                .into_iter()
-                .map(|p| BackupPackage {
-                    ecosystem: p.ecosystem,
-                    name: p.name,
-                    version: p.version,
-                })
-                .collect(),
+            packages: packages.into_iter().map(BackupPackage::from).collect(),
         });
     }
     let appearance = db.appearance().map_err(e)?;

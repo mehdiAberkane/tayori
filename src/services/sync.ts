@@ -51,7 +51,9 @@ export function stopSync(): Promise<SyncStatus> {
   return invoke<SyncStatus>("stop_sync");
 }
 
-/** Des changements d'un autre ordinateur viennent d'arriver. */
-export function onSynced(handler: () => void): Promise<UnlistenFn> {
-  return listen("synced", handler);
+/** Des changements d'un autre ordinateur viennent d'arriver ; `items` : autre chose que des articles. */
+export function onSynced(
+  handler: (items: boolean) => void,
+): Promise<UnlistenFn> {
+  return listen<boolean>("synced", (event) => handler(event.payload));
 }

@@ -8,7 +8,7 @@ use crate::db::{Database, Highlight, HighlightEntry, MAX_HIGHLIGHT_CHARS};
 use crate::markdown::{self, Clock};
 
 /// Passage tel que sélectionné, sans les blancs du début et de la fin.
-fn validate_quote(quote: &str) -> Result<&str, String> {
+pub(crate) fn validate_quote(quote: &str) -> Result<&str, String> {
     let quote = quote.trim();
     if quote.is_empty() {
         return Err("sélectionnez d'abord un passage du texte".to_owned());
@@ -21,7 +21,7 @@ fn validate_quote(quote: &str) -> Result<&str, String> {
     Ok(quote)
 }
 
-fn validate_note(note: &str) -> Result<&str, String> {
+pub(crate) fn validate_note(note: &str) -> Result<&str, String> {
     let note = note.trim();
     if note.chars().count() > MAX_HIGHLIGHT_CHARS {
         return Err(format!(

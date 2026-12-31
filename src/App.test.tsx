@@ -7,13 +7,13 @@ import type { RefreshEvent } from "./services/settings";
 // Événements « refresh » envoyés par Rust : le test les déclenche lui-même.
 const listeners: ((e: { payload: RefreshEvent }) => void)[] = [];
 // Changements reçus d'un autre ordinateur.
-const synced: (() => void)[] = [];
+const synced: ((e: { payload: boolean }) => void)[] = [];
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async (name: string, handler: (e: { payload: RefreshEvent }) => void) => {
     if (name === "synced") {
-      synced.push(handler as () => void);
+      synced.push(handler as unknown as (e: { payload: boolean }) => void);
       return () => {
-        synced.splice(synced.indexOf(handler as () => void), 1);
+        synced.splice(synced.indexOf(handler as unknown as (e: { payload: boolean }) => void), 1);
       };
     }
     listeners.push(handler);
@@ -154,7 +154,7 @@ describe("App", () => {
     const appels = () =>
       vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "list_sources").length;
     const avant = appels();
-    act(() => synced[0]());
+    act(() => synced[0]({ payload: true }));
     await waitFor(() => expect(appels()).toBeGreaterThan(avant));
   });
 

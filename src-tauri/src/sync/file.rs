@@ -11,8 +11,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::contents::{ContentsFile, MAX_CONTENTS_BYTES};
 use super::items::KINDS;
-use super::marks::{FeedMarks, KeptFile, MAX_KEPT_FILE_BYTES};
+use super::marks::FeedMarks;
 use crate::transfer::{bounded, read_capped};
 
 pub const FORMAT: &str = "tayori-sync";
@@ -20,15 +21,15 @@ pub const FORMAT: &str = "tayori-sync";
 /// fichier : elle ignore déjà les types et les champs qu'elle ne connaît pas.
 pub const VERSION: u32 = 1;
 const PREFIX: &str = "tayori-sync-";
-const KEPT_PREFIX: &str = "tayori-gardes-";
+const CONTENTS_PREFIX: &str = "tayori-contenus-";
 const SUFFIX: &str = ".json";
 /// Taille d'un fichier et nombre d'ordinateurs.
-pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_FILE_BYTES: usize = 30 * 1024 * 1024;
 pub const MAX_FILES: usize = 100;
 pub const MAX_ITEMS: usize = 40_000;
 /// Clé et valeur d'un élément.
 pub const MAX_KEY_BYTES: usize = 4096;
-pub const MAX_VALUE_BYTES: usize = 16 * 1024;
+pub const MAX_VALUE_BYTES: usize = 64 * 1024;
 const MAX_NAME_CHARS: usize = 60;
 /// Fin de l'an 2100, en millisecondes : au-delà, l'horloge est fausse.
 pub const MAX_CLOCK: i64 = 4_133_980_800_000;
@@ -66,7 +67,7 @@ pub struct SyncFile {
     pub written_at: i64,
     #[serde(deserialize_with = "bounded::vec::<_, _, MAX_ITEMS>")]
     pub items: Vec<FileItem>,
-    /// Articles lus et gardés, par source.
+    /// Articles lus, gardés et avis suivis, par source.
     #[serde(default, deserialize_with = "bounded::vec::<_, _, MAX_ITEMS>")]
     pub articles: Vec<FeedMarks>,
 }
@@ -91,13 +92,13 @@ pub fn file_name(device: &str) -> String {
     format!("{PREFIX}{device}{SUFFIX}")
 }
 
-/// Fichier des articles gardés par un ordinateur.
-pub fn kept_name(device: &str) -> String {
-    format!("{KEPT_PREFIX}{device}{SUFFIX}")
+/// Second fichier d'un ordinateur (voir `contents`).
+pub fn contents_name(device: &str) -> String {
+    format!("{CONTENTS_PREFIX}{device}{SUFFIX}")
 }
 
-pub fn is_kept_file(name: &str) -> bool {
-    name.starts_with(KEPT_PREFIX)
+pub fn is_contents_file(name: &str) -> bool {
+    name.starts_with(CONTENTS_PREFIX)
 }
 
 /// Nom d'ordinateur : une ligne de texte brut, courte.
@@ -141,7 +142,8 @@ pub fn list(folder: &Path) -> Result<Vec<(String, PathBuf)>, String> {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let ours = (name.starts_with(PREFIX) || is_kept_file(&name)) && name.ends_with(SUFFIX);
+            let ours =
+                (name.starts_with(PREFIX) || is_contents_file(&name)) && name.ends_with(SUFFIX);
             // `file_type` ne suit pas les liens : un lien n'est pas un fichier.
             let plain = entry.file_type().is_ok_and(|t| t.is_file());
             (ours && plain).then(|| (name, entry.path()))
@@ -161,9 +163,9 @@ pub fn read(path: &Path) -> Result<SyncFile, (Option<String>, String)> {
     Ok(file)
 }
 
-/// Lit les articles gardés d'un autre ordinateur.
-pub fn read_kept(path: &Path) -> Result<KeptFile, (Option<String>, String)> {
-    let mut file: KeptFile = read_as(path, MAX_KEPT_FILE_BYTES)?;
+/// Lit le second fichier d'un autre ordinateur.
+pub fn read_contents(path: &Path) -> Result<ContentsFile, (Option<String>, String)> {
+    let mut file: ContentsFile = read_as(path, MAX_CONTENTS_BYTES)?;
     file.name = clean_name(&file.name);
     Ok(file)
 }
