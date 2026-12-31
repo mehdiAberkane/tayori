@@ -59,6 +59,8 @@ export default function App() {
   const [reloadKey, setReloadKey] = useState(0);
   /** Change quand un passage en arrière-plan a apporté des articles. */
   const [arrivalsKey, setArrivalsKey] = useState(0);
+  /** Changements reçus d'un autre ordinateur : les Réglages se relisent. */
+  const [syncedKey, setSyncedKey] = useState(0);
 
   /** Recherches enregistrées, et celle à remettre dans le fil (TAY-66). */
   const [searches, setSearches] = useState<SavedSearch[]>([]);
@@ -159,7 +161,8 @@ export default function App() {
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     let cancelled = false;
-    onSynced(() => {
+    onSynced((items) => {
+      if (items) setSyncedKey((k) => k + 1);
       setArrivalsKey((k) => k + 1);
       refresh();
     })
@@ -353,7 +356,7 @@ export default function App() {
       <main className="min-w-0 flex-1 overflow-hidden">
         {view === "settings" ? (
           <div className="scroll-area h-full">
-            <SettingsPanel sources={sources} onChanged={refresh} appearance={appearance} />
+            <SettingsPanel syncedKey={syncedKey} sources={sources} onChanged={refresh} appearance={appearance} />
           </div>
         ) : showAdd ? (
           <div className="scroll-area h-full">

@@ -3,12 +3,12 @@
 use std::fs;
 use std::path::Path;
 
-use super::file::{file_name, kept_name};
+use super::file::{contents_name, file_name};
 use super::tests::{A, B, NOW, Pc, two};
 use super::*;
 use crate::db::{ArticleFilter, ArticleScope, NewArticle, PurgeLimits};
 
-fn article(n: usize) -> NewArticle {
+pub fn article(n: usize) -> NewArticle {
     NewArticle {
         guid: Some(format!("g{n}")),
         url: Some(format!("https://a.example.com/{n}")),
@@ -20,7 +20,7 @@ fn article(n: usize) -> NewArticle {
 
 impl Pc {
     /// Comme une actualisation : les articles, puis les marques déjà reçues.
-    fn receive(&self, url: &str, articles: &[NewArticle]) {
+    pub fn receive(&self, url: &str, articles: &[NewArticle]) {
         let id = self.id(url).unwrap();
         let mut db = self.db();
         let last = db.last_article_id().unwrap();
@@ -28,39 +28,39 @@ impl Pc {
         db.apply_sync_marks(id, last).unwrap();
     }
 
-    fn article(&self, title: &str) -> Option<crate::db::Article> {
+    pub fn article(&self, title: &str) -> Option<crate::db::Article> {
         let list = self.db().list_articles(None, 5000).unwrap();
         list.into_iter().find(|a| a.title == title)
     }
 
-    fn article_id(&self, title: &str) -> i64 {
+    pub fn article_id(&self, title: &str) -> i64 {
         self.article(title).unwrap().id
     }
 
-    fn read(&self, title: &str, read: bool) {
+    pub fn read(&self, title: &str, read: bool) {
         let id = self.article_id(title);
         self.db().set_read(id, read, NOW / 1000).unwrap();
     }
 
-    fn keep(&self, title: &str, kept: bool) {
+    pub fn keep(&self, title: &str, kept: bool) {
         let id = self.article_id(title);
         self.db().set_kept(id, kept).unwrap();
     }
 
     /// (lu, gardé)
-    fn state(&self, title: &str) -> (bool, bool) {
+    pub fn state(&self, title: &str) -> (bool, bool) {
         let a = self.article(title).unwrap();
         (a.is_read, a.is_kept)
     }
 
-    fn kept_file(&self, folder: &Path) -> std::path::PathBuf {
+    pub fn kept_file(&self, folder: &Path) -> std::path::PathBuf {
         let device = self.db().sync_get(SyncKey::Device).unwrap().unwrap();
-        folder.join(kept_name(&device))
+        folder.join(contents_name(&device))
     }
 }
 
 /// Deux ordinateurs qui suivent les mêmes sources et ont les mêmes articles.
-fn two_with(n: usize) -> (tempfile::TempDir, Pc, Pc) {
+pub fn two_with(n: usize) -> (tempfile::TempDir, Pc, Pc) {
     let (dir, mac, win) = two();
     let articles: Vec<_> = (0..n).map(article).collect();
     mac.receive(A, &articles);
@@ -283,7 +283,7 @@ fn les_marques_et_articles_abimes_sont_ecartes() {
     .unwrap();
     let record = |feed: &str, key: &str, url: &str| {
         format!(
-            r#"{{"key":"{key}","clock":1900000000000,"article":{{"feedUrl":"{feed}","guid":null,
+            r#"{{"key":"{key}","kept":1900000000000,"article":{{"feedUrl":"{feed}","guid":null,
             "url":"{url}","title":"<b>Piège</b>","summary":null,"publishedAt":null,
             "receivedAt":99999999999,"read":false,"kept":true,"content":"<script>x</script>"}}}}"#
         )
@@ -296,7 +296,7 @@ fn les_marques_et_articles_abimes_sont_ecartes() {
         record(A, &good, "javascript:alert(1)"),
     ];
     fs::write(
-        dir.path().join(kept_name(device)),
+        dir.path().join(contents_name(device)),
         format!(
             r#"{{"format":"tayori-sync","version":1,"device":"{device}","name":"x","articles":[{}]}}"#,
             records.join(",")

@@ -6,7 +6,7 @@
 
 use rusqlite::Connection;
 
-use super::{DbError, DbResult};
+use super::{DbError, DbResult, sync_migrations};
 
 /// Migrations dans l'ordre : l'élément `i` fait passer la base de la version `i`
 /// à la version `i + 1`.
@@ -396,67 +396,10 @@ pub(super) const MIGRATIONS: &[&str] = &[
     UPDATE sources SET body_hash = NULL, etag = NULL, last_modified = NULL
         WHERE feed_url LIKE 'https://www.youtube.com/feeds/%';
     "#,
-    // Version 32 : synchronisation entre ordinateurs par un dossier partagé
-    // (TAY-79) : l'état commun, et les fichiers des autres déjà lus. Vides tant
-    // qu'elle n'est pas activée ; hors de la sauvegarde.
-    r#"
-    CREATE TABLE sync_items (
-        kind     TEXT    NOT NULL,
-        key      TEXT    NOT NULL,
-        value    TEXT    NOT NULL,
-        deleted  INTEGER NOT NULL CHECK (deleted IN (0, 1)),
-        clock    INTEGER NOT NULL,
-        device   TEXT    NOT NULL,
-        local    TEXT,
-        local_id TEXT,
-        PRIMARY KEY (kind, key)
-    ) WITHOUT ROWID;
-    CREATE TABLE sync_peers (
-        file       TEXT PRIMARY KEY,
-        name       TEXT NOT NULL,
-        written_at INTEGER,
-        stamp      TEXT,
-        error      TEXT
-    ) WITHOUT ROWID;
-    "#,
-    // Version 33 : lu et gardé partagés entre ordinateurs (TAY-80). Les
-    // déclencheurs notent ce qui change ici, seulement une fois la première
-    // fusion faite (`sync_joined`).
-    r#"
-    CREATE TABLE sync_marks (
-        source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-        key       TEXT    NOT NULL,
-        kept      INTEGER NOT NULL CHECK (kept IN (0, 1)),
-        value     INTEGER NOT NULL CHECK (value IN (0, 1)),
-        clock     INTEGER NOT NULL,
-        device    TEXT    NOT NULL,
-        PRIMARY KEY (source_id, key, kept)
-    ) WITHOUT ROWID;
-    CREATE TABLE sync_touched (
-        source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-        dedup_key TEXT    NOT NULL,
-        kept      INTEGER NOT NULL,
-        value     INTEGER NOT NULL,
-        at        INTEGER NOT NULL,
-        PRIMARY KEY (source_id, dedup_key, kept)
-    ) WITHOUT ROWID;
-    CREATE TRIGGER sync_touch_read AFTER UPDATE OF is_read ON articles
-    WHEN old.is_read <> new.is_read
-        AND (SELECT value FROM settings WHERE key = 'sync_joined') = '1'
-    BEGIN
-        INSERT OR REPLACE INTO sync_touched (source_id, dedup_key, kept, value, at)
-        VALUES (new.source_id, new.dedup_key, 0, new.is_read,
-                CAST(unixepoch('subsec') * 1000 AS INTEGER));
-    END;
-    CREATE TRIGGER sync_touch_kept AFTER UPDATE OF is_kept ON articles
-    WHEN old.is_kept <> new.is_kept
-        AND (SELECT value FROM settings WHERE key = 'sync_joined') = '1'
-    BEGIN
-        INSERT OR REPLACE INTO sync_touched (source_id, dedup_key, kept, value, at)
-        VALUES (new.source_id, new.dedup_key, 1, new.is_kept,
-                CAST(unixepoch('subsec') * 1000 AS INTEGER));
-    END;
-    "#,
+    // Versions 32 à 34 : synchronisation entre ordinateurs.
+    sync_migrations::V32,
+    sync_migrations::V33,
+    sync_migrations::V34,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

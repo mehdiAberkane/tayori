@@ -1,6 +1,6 @@
 //! Lectures et écritures pour l'import, l'export et la sauvegarde.
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Row, params};
 
 use super::articles::dedup_key;
 use super::{Database, DbResult, NewArticle};
@@ -18,6 +18,26 @@ pub struct SavedArticle {
     pub received_at: i64,
     pub is_read: bool,
     pub is_kept: bool,
+}
+
+pub(super) const SAVED_ARTICLES: &str =
+    "SELECT s.feed_url, a.guid, a.url, a.title, a.summary, a.published_at,
+            a.received_at, a.is_read, a.is_kept, a.id
+     FROM articles a JOIN sources s ON s.id = a.source_id";
+
+pub(super) fn saved_from_row(row: &Row<'_>) -> rusqlite::Result<SavedArticle> {
+    Ok(SavedArticle {
+        feed_url: row.get(0)?,
+        guid: row.get(1)?,
+        url: row.get(2)?,
+        title: row.get(3)?,
+        summary: row.get(4)?,
+        published_at: row.get(5)?,
+        received_at: row.get(6)?,
+        is_read: row.get(7)?,
+        is_kept: row.get(8)?,
+        id: row.get(9)?,
+    })
 }
 
 impl Database {
@@ -49,27 +69,10 @@ impl Database {
 
     /// Articles lus ou gardés, avec l'adresse du flux de leur source.
     pub fn saved_articles(&self) -> DbResult<Vec<SavedArticle>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT s.feed_url, a.guid, a.url, a.title, a.summary, a.published_at,
-                    a.received_at, a.is_read, a.is_kept, a.id
-             FROM articles a JOIN sources s ON s.id = a.source_id
-             WHERE a.is_read = 1 OR a.is_kept = 1
-             ORDER BY a.id",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(SavedArticle {
-                feed_url: row.get(0)?,
-                guid: row.get(1)?,
-                url: row.get(2)?,
-                title: row.get(3)?,
-                summary: row.get(4)?,
-                published_at: row.get(5)?,
-                received_at: row.get(6)?,
-                is_read: row.get(7)?,
-                is_kept: row.get(8)?,
-                id: row.get(9)?,
-            })
-        })?;
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "{SAVED_ARTICLES} WHERE a.is_read = 1 OR a.is_kept = 1 ORDER BY a.id"
+        ))?;
+        let rows = stmt.query_map([], saved_from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 

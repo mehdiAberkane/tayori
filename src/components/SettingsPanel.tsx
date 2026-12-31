@@ -25,10 +25,12 @@ interface Props {
   sources: Source[];
   onChanged: () => void;
   appearance: AppearanceControl;
+  /** Change quand un autre ordinateur a changé quelque chose. */
+  syncedKey?: number;
 }
 
 /** Réglages : actualisation, conservation des articles lus, import / export et sauvegarde. */
-export function SettingsPanel({ sources, onChanged, appearance }: Props) {
+export function SettingsPanel({ sources, onChanged, appearance, syncedKey = 0 }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -42,7 +44,7 @@ export function SettingsPanel({ sources, onChanged, appearance }: Props) {
     getDatabaseSize()
       .then(setSize)
       .catch(() => setSize(null));
-  }, []);
+  }, [syncedKey]);
 
   async function save(next: Settings) {
     setError(null);
@@ -187,11 +189,11 @@ export function SettingsPanel({ sources, onChanged, appearance }: Props) {
 
         <AiPanel />
 
-        <ProductsPanel onChanged={onChanged} />
+        <ProductsPanel key={`products-${syncedKey}`} onChanged={onChanged} />
 
-        <AlertsPanel sources={sources} onChanged={onChanged} />
+        <AlertsPanel key={`alerts-${syncedKey}`} sources={sources} onChanged={onChanged} />
 
-        <RulesPanel sources={sources} />
+        <RulesPanel key={`rules-${syncedKey}`} sources={sources} />
 
         <TransferPanel
           onChanged={() => {

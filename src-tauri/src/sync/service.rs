@@ -76,10 +76,12 @@ pub fn run<R: Runtime>(app: &AppHandle<R>, read_others: bool) -> Result<Outcome,
             let _ = db.sync_set(SyncKey::LastAt, &at.to_string());
         }
     }
-    if result.as_ref().is_ok_and(|o| o.changed) {
+    if let Ok(outcome) = &result
+        && outcome.changed
+    {
         // Les sources reçues sont lues tout de suite, et la fenêtre se met à jour.
         app.state::<AppScheduler>().0.wake();
-        let _ = app.emit("synced", ());
+        let _ = app.emit("synced", outcome.items);
     }
     result
 }

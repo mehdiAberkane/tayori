@@ -74,8 +74,10 @@ impl State {
             .collect();
         for id in gone {
             let row = self.items[&id].local_id.clone();
+            let named = [items::CATEGORY, items::SOURCE].contains(&id.0.as_str());
             let renamed_to = current
                 .iter()
+                .take_while(|_| named)
                 .find(|((kind, _), l)| *kind == id.0 && Some(&l.row) == row.as_ref())
                 .map(|((_, key), l)| match l.value.get("name") {
                     // La clé d'une catégorie a perdu ses majuscules.
