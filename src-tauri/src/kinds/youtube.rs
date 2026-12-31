@@ -104,6 +104,27 @@ pub fn lookup(input: &str) -> Lookup {
     }
 }
 
+/// Adresse d'une vidéo (`/watch`, `/shorts/…`, `/live/…`, `youtu.be/…`) : sa
+/// page n'a pas de texte à charger, elle se regarde dans le navigateur (TAY-77).
+pub fn is_video(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let mut segments = url
+        .path_segments()
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty());
+    let (first, second) = (segments.next(), segments.next());
+    match first {
+        Some(_) if host == "youtu.be" => true,
+        _ if !is_youtube_host(host) => false,
+        Some("watch") => url.query_pairs().any(|(k, v)| k == "v" && !v.is_empty()),
+        Some("shorts" | "live") => second.is_some(),
+        _ => false,
+    }
+}
+
 /// La page a été redirigée vers la demande de consentement aux cookies.
 pub fn is_consent_page(url: &Url) -> bool {
     url.host_str()

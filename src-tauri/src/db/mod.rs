@@ -45,7 +45,7 @@ pub use articles::{
 pub use categories::Category;
 pub use cves::{AffectedProduct, CveSheet, MAX_SHEET_ARTICLES};
 pub use digests::{Digest, DigestArticle, DigestTopic, KEEP_DAYS};
-pub use full_text::FullText;
+pub use full_text::{FullText, is_video};
 pub use health::{MOVE_CONFIRM_SECS, Publications};
 pub use highlights::{
     Highlight, HighlightEntry, MAX_HIGHLIGHT_CHARS, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PER_ARTICLE,

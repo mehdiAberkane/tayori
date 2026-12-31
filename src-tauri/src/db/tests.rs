@@ -2421,3 +2421,101 @@ fn l_image_d_un_article_est_gardee_en_https_seulement() {
     db.set_feed_cards(true).unwrap();
     assert!(db.feed_cards().unwrap());
 }
+
+// --- Vidéos YouTube (TAY-77) -------------------------------------------------------
+
+#[test]
+fn un_article_connu_sans_contenu_recoit_celui_du_flux_une_seule_fois() {
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let mut entry = article(Some("1"), Some("https://a.fr/1"), "Titre");
+    db.insert_articles(id, std::slice::from_ref(&entry), NOW)
+        .unwrap();
+    let read = |db: &Database| {
+        let a = db.list_articles(None, 10).unwrap().remove(0);
+        (db.article_content(a.id).unwrap().unwrap().0, a.summary)
+    };
+    assert_eq!(read(&db), (None, None));
+
+    entry.content = Some("<p>Description zébrée</p>".into());
+    entry.summary = Some("Description".into());
+    let report = db
+        .insert_articles(id, std::slice::from_ref(&entry), NOW)
+        .unwrap();
+    assert_eq!((report.inserted, report.already_known), (0, 1));
+    let filled = (
+        Some("<p>Description zébrée</p>".to_owned()),
+        Some("Description".to_owned()),
+    );
+    assert_eq!(read(&db), filled);
+    let search = ArticleQuery {
+        search: Some("zébrée".into()),
+        limit: 10,
+        ..ArticleQuery::default()
+    };
+    assert_eq!(db.list_articles_page(&search).unwrap().len(), 1);
+
+    // Un contenu déjà là n'est pas réécrit.
+    entry.content = Some("<p>Autre</p>".into());
+    entry.summary = Some("Autre".into());
+    db.insert_articles(id, &[entry], NOW).unwrap();
+    assert_eq!(read(&db), filled);
+}
+
+#[test]
+fn une_video_ne_se_charge_jamais_en_entier() {
+    let mut db = Database::open_in_memory().unwrap();
+    let id = db.insert_source(&source("https://a.fr/feed"), NOW).unwrap();
+    let video = article(
+        Some("1"),
+        Some("https://www.youtube.com/watch?v=a"),
+        "Vidéo",
+    );
+    let text = article(Some("2"), Some("https://a.fr/2"), "Texte");
+    db.insert_articles(id, &[video, text], NOW).unwrap();
+    db.set_source_load_full(id, true).unwrap();
+    for a in db.list_articles(None, 10).unwrap() {
+        let expected = if a.title == "Texte" {
+            FullText::Automatic
+        } else {
+            FullText::Unavailable
+        };
+        assert_eq!(db.full_text(a.id).unwrap(), expected, "{}", a.title);
+    }
+}
+
+#[test]
+fn la_version_31_retire_les_menus_de_youtube_et_fait_relire_ses_flux() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    migrations::migrate(&mut conn, &MIGRATIONS[..30]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO sources (id, feed_url, title, created_at, etag, body_hash) VALUES
+            (1, 'https://www.youtube.com/feeds/videos.xml?channel_id=x', 'Y', 1, 'e', 'h'),
+            (2, 'https://a.fr/', 'a', 1, 'e', 'h');
+         INSERT INTO articles (id, source_id, dedup_key, title, url, received_at, sort_at, is_full)
+         VALUES (1, 1, 'v', 'Vidéo', 'https://www.youtube.com/watch?v=v', 50, 40, 1),
+                (2, 2, 'a', 'Texte', 'https://a.fr/1', 50, 30, 1);
+         INSERT INTO article_contents VALUES (1, 'menus'), (2, 'texte');
+         INSERT INTO articles_fts (rowid, title, summary, body)
+         VALUES (1, 'Vidéo', '', 'menus'), (2, 'Texte', '', 'texte');",
+    )
+    .unwrap();
+    migrations::migrate(&mut conn, MIGRATIONS).unwrap();
+    let list = |sql: &str| -> Vec<i64> {
+        conn.prepare(sql)
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(list("SELECT article_id FROM article_contents"), [2]);
+    assert_eq!(list("SELECT id FROM articles WHERE is_full = 1"), [2]);
+    assert_eq!(
+        list("SELECT id FROM sources WHERE etag IS NOT NULL AND body_hash IS NOT NULL"),
+        [2]
+    );
+    let found = "SELECT rowid FROM articles_fts WHERE articles_fts MATCH ";
+    assert!(list(&format!("{found}'menus'")).is_empty());
+    assert_eq!(list(&format!("{found}'vidéo'")), [1]);
+}

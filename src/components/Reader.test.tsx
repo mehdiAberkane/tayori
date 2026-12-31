@@ -239,6 +239,26 @@ describe("Reader", () => {
     }
   });
 
+  it("une vidéo propose de la regarder sur YouTube, jamais de la charger en entier", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    setup(view([el("p", t("Description"))], { video: true, fullText: "unavailable" }));
+    expect(screen.getByText("Description")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ouvrir l'article d'origine" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Charger l'article entier" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Regarder sur YouTube" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("open_article", { id: 9 }));
+  });
+
+  it("une vidéo sans description le dit ; un article n'a pas le bouton YouTube", () => {
+    const empty = view([], { video: true, fullText: "unavailable" });
+    empty.article.summary = null;
+    setup(empty);
+    expect(screen.getByText("Cette vidéo n'a pas de description.")).toBeTruthy();
+    cleanup();
+    setup(view([el("p", t("Texte"))]));
+    expect(screen.queryByRole("button", { name: "Regarder sur YouTube" })).toBeNull();
+  });
+
   it("une balise hors liste blanche n'est jamais créée", () => {
     const { container } = setup(
       view([

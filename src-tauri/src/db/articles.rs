@@ -324,6 +324,7 @@ impl Database {
                 ])?;
                 if written == 0 {
                     report.already_known += 1;
+                    super::full_text::fill_missing(&tx, source_id, &key, article)?;
                     if article.advisory.is_some() {
                         rescore.execute(params![
                             source_id,

@@ -42,9 +42,11 @@ export function EmptyArticle({
   return (
     <div className="space-y-3">
       <p className="text-muted">
-        {sourceKind === "page"
-          ? "Cette source est une page suivie : elle ne donne que les titres et les liens, pas le texte des articles."
-          : "Le flux ne donne pas le contenu de cet article."}
+        {view.video
+          ? "Cette vidéo n'a pas de description."
+          : sourceKind === "page"
+            ? "Cette source est une page suivie : elle ne donne que les titres et les liens, pas le texte des articles."
+            : "Le flux ne donne pas le contenu de cet article."}
       </p>
       {onFullArticle && (automatic || view.fullText === "available") && (
         <>

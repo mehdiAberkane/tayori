@@ -379,6 +379,23 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE articles ADD COLUMN image_url TEXT
         CHECK (image_url IS NULL OR (length(image_url) <= 2048 AND image_url LIKE 'https://%'));
     "#,
+    // Version 31 : « Charger l'article entier » rangeait les menus de YouTube à la
+    // place du texte d'une vidéo. Ils sont retirés, et les flux de YouTube relus
+    // en entier pour donner leur description aux vidéos déjà là (TAY-77).
+    r#"
+    CREATE TEMP TABLE wrong_videos AS SELECT id FROM articles WHERE is_full = 1 AND (
+        url LIKE 'https://www.youtube.com/watch?%' OR url LIKE 'https://www.youtube.com/shorts/%'
+        OR url LIKE 'https://www.youtube.com/live/%' OR url LIKE 'https://youtu.be/%');
+    DELETE FROM article_contents WHERE article_id IN (SELECT id FROM wrong_videos);
+    DELETE FROM articles_fts WHERE rowid IN (SELECT id FROM wrong_videos);
+    INSERT INTO articles_fts (rowid, title, summary, body)
+        SELECT id, title, coalesce(summary, ''), '' FROM articles
+        WHERE id IN (SELECT id FROM wrong_videos);
+    UPDATE articles SET is_full = 0 WHERE id IN (SELECT id FROM wrong_videos);
+    DROP TABLE wrong_videos;
+    UPDATE sources SET body_hash = NULL, etag = NULL, last_modified = NULL
+        WHERE feed_url LIKE 'https://www.youtube.com/feeds/%';
+    "#,
 ];
 
 /// Version du schéma que cette version de l'application sait lire.

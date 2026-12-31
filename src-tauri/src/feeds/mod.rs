@@ -408,23 +408,28 @@ pub fn parse_articles(body: &[u8], feed_url: &Url) -> Result<Vec<NewArticle>, Fe
                         .ok()
                         .filter(|u| matches!(u.scheme(), "http" | "https"))
                 });
-            let summary_raw = entry
-                .summary
-                .as_ref()
-                .map(|t| t.content.as_str())
-                .or_else(|| entry.content.as_ref().and_then(|c| c.body.as_deref()));
             let content = entry
                 .content
                 .as_ref()
                 .and_then(|c| c.body.clone())
                 .or_else(|| entry.summary.as_ref().map(|t| t.content.clone()))
-                .map(|c| truncate_bytes(c, MAX_CONTENT_BYTES))
                 .and_then(non_empty);
             let image = image::entry_image(
                 &entry,
                 content.as_deref(),
                 link.as_ref().unwrap_or(feed_url),
             );
+            let content = content
+                .or_else(|| {
+                    let is_video = link.as_ref().is_some_and(youtube::is_video);
+                    media::description(&entry, image.as_deref().filter(|_| is_video))
+                })
+                .map(|c| truncate_bytes(c, MAX_CONTENT_BYTES));
+            let summary_raw = entry
+                .summary
+                .as_ref()
+                .map(|t| t.content.as_str())
+                .or(content.as_deref());
             NewArticle {
                 guid: non_empty(entry.id.trim().to_owned()),
                 url: link.map(String::from),
@@ -453,6 +458,7 @@ pub fn parse_articles(body: &[u8], feed_url: &Url) -> Result<Vec<NewArticle>, Fe
 }
 
 mod image;
+mod media;
 pub use image::MAX_IMAGE_URL_BYTES;
 
 #[cfg(test)]
