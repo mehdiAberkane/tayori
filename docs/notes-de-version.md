@@ -3,6 +3,19 @@
 Chaque section `## vX.Y.Z` est reprise telle quelle par la publication et
 affichée dans Tayori, comme du texte, avant d'installer la mise à jour.
 
+## v0.6.1
+
+Lecture
+- Article sans contenu : une page suivie explique maintenant qu'elle ne donne
+  que les titres et les liens. « Charger l'article entier » est proposé juste en
+  dessous. « Toujours charger les articles entiers de cette source » le fait
+  ensuite dès l'ouverture : le site voit alors votre adresse IP et l'heure de
+  lecture de chaque article ouvert.
+
+Sous le capot
+- Mise à jour des composants de l'application, dont la base de données et le
+  réseau. Le format de la base ne change pas.
+
 ## v0.6.0
 
 À savoir avant d'installer
