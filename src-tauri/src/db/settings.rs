@@ -96,6 +96,7 @@ const KEY_GENERIC_USER_AGENT: &str = "generic_user_agent";
 /// Notes internes, absentes de la sauvegarde.
 const KEY_WINDOW_AFTER_UPDATE: &str = "window_after_update";
 const KEY_AUTOSTART_UPGRADED: &str = "autostart_minimized";
+const KEY_WINDOW_PLACE: &str = "window_place";
 
 /// Ce qu'il faut à la planification pour une source.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -204,6 +205,15 @@ impl Database {
             self.set_window_after_update(false)?;
         }
         Ok(open)
+    }
+
+    /// Place de la fenêtre à sa dernière fermeture (`window::place`).
+    pub fn window_place(&self) -> DbResult<Option<String>> {
+        self.setting(KEY_WINDOW_PLACE)
+    }
+
+    pub fn save_window_place(&self, place: &str) -> DbResult<()> {
+        self.set_setting(KEY_WINDOW_PLACE, place)
     }
 
     /// Le lancement automatique a-t-il déjà été réécrit pour démarrer sans fenêtre ?

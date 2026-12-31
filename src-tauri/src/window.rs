@@ -4,20 +4,25 @@
 //! (`commands::reader::open_article_link`).
 //!
 //! La fermer la détruit, pour libérer la mémoire du moteur web ; elle est
-//! recréée à l'ouverture suivante, à la même place.
+//! recréée à l'ouverture suivante, à la même place, même après avoir quitté
+//! Tayori (`place`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, Url, WebviewWindow,
-    WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Manager, Runtime, Url, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
 };
 
-use crate::commands::{AppPending, AppScheduler};
+use crate::commands::{AppDb, AppPending, AppScheduler, lock};
 use crate::reader::images::ArticleImages;
 use crate::summary::Summarizer;
+
+mod place;
+pub use place::LastPlace;
+use place::Place;
 
 /// Nom de la seule fenêtre (`tauri.conf.json`).
 const MAIN: &str = "main";
@@ -117,10 +122,69 @@ pub fn on_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         return;
     }
     match event {
-        WindowEvent::CloseRequested { .. } => remember(window),
+        WindowEvent::CloseRequested { .. } => {
+            remember(window);
+            save_later(window.app_handle(), Duration::ZERO);
+        }
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            save_later(window.app_handle(), SETTLE);
+        }
         WindowEvent::Destroyed => release(window.app_handle()),
         _ => {}
     }
+}
+
+/// Sans mouvement pendant ce temps, la fenêtre est posée. Lue pendant un
+/// déplacement ou une animation, sa place serait fausse.
+const SETTLE: Duration = Duration::from_millis(500);
+
+/// Enregistre la place de la fenêtre une fois posée. Sans attendre la sortie :
+/// sous Windows, une mise à jour ferme l'application sans prévenir.
+fn save_later<R: Runtime>(app: &AppHandle<R>, wait: Duration) {
+    let Some(last) = app.try_state::<LastPlace>() else {
+        return;
+    };
+    // Une seule attente à la fois, que chaque mouvement prolonge.
+    if !last.moved() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let last = app.state::<LastPlace>();
+        loop {
+            let seen = last.moves();
+            tokio::time::sleep(wait).await;
+            if last.settled(seen) {
+                break;
+            }
+        }
+        if let Some(window) = app.get_webview_window(MAIN) {
+            remember(&window.as_ref().window());
+        }
+        save(&app);
+    });
+}
+
+/// Écrit la place retenue en base, si elle a changé.
+fn save<R: Runtime>(app: &AppHandle<R>) {
+    let (Some(last), Some(db)) = (app.try_state::<LastPlace>(), app.try_state::<AppDb>()) else {
+        return;
+    };
+    if let Some(place) = last.to_save()
+        && let Ok(db) = lock(&db)
+        && let Err(e) = db.save_window_place(&place.to_text())
+    {
+        eprintln!("place de la fenêtre non enregistrée : {e}");
+    }
+}
+
+/// À la sortie : une fenêtre déplacée juste avant n'a pas eu le temps d'être
+/// enregistrée.
+pub fn on_exit<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        remember(&window.as_ref().window());
+    }
+    save(app);
 }
 
 /// Retient la place de la fenêtre, pour l'y recréer.
@@ -137,76 +201,6 @@ pub fn release<R: Runtime>(app: &AppHandle<R>) {
     app.state::<ArticleImages>().close();
     app.state::<Summarizer>().cancel();
     app.state::<AppScheduler>().0.forget_online();
-}
-
-/// Place de la fenêtre, gardée tant que Tayori tourne.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Place {
-    position: PhysicalPosition<i32>,
-    size: PhysicalSize<u32>,
-    maximized: bool,
-}
-
-#[derive(Default)]
-pub struct LastPlace(Mutex<Option<Place>>);
-
-impl LastPlace {
-    fn get(&self) -> Option<Place> {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Agrandie, la fenêtre garde aussi la taille qu'elle avait avant.
-    fn set(&self, place: Place) {
-        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        *last = Some(match *last {
-            Some(before) if place.maximized => Place {
-                maximized: true,
-                ..before
-            },
-            _ => place,
-        });
-    }
-}
-
-impl Place {
-    /// `None` si la fenêtre est réduite : sa position ne veut alors rien dire.
-    fn of<R: Runtime>(window: &Window<R>) -> Option<Self> {
-        if window.is_minimized().unwrap_or(true) {
-            return None;
-        }
-        Some(Self {
-            position: window.outer_position().ok()?,
-            size: window.inner_size().ok()?,
-            maximized: window.is_maximized().ok()?,
-        })
-    }
-
-    fn restore<R: Runtime>(self, window: &WebviewWindow<R>) {
-        // Un écran débranché depuis : la fenêtre reste à sa place par défaut.
-        let on_screen = window.available_monitors().is_ok_and(|monitors| {
-            monitors
-                .iter()
-                .any(|m| self.starts_on(*m.position(), *m.size()))
-        });
-        if on_screen {
-            let _ = window.set_position(self.position);
-            let _ = window.set_size(self.size);
-        }
-        if self.maximized {
-            let _ = window.maximize();
-        }
-    }
-
-    /// Le haut de la fenêtre, par où on la déplace, est-il sur cet écran ?
-    fn starts_on(self, screen: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> bool {
-        const MARGIN: i64 = 50;
-        let inside = |at: i32, start: i32, length: u32| {
-            let offset = i64::from(at) - i64::from(start);
-            offset >= -MARGIN && offset + MARGIN < i64::from(length)
-        };
-        inside(self.position.x, screen.x, size.width)
-            && inside(self.position.y, screen.y, size.height)
-    }
 }
 
 #[cfg(test)]
@@ -276,40 +270,5 @@ mod tests {
             not_ours,
             ["core:event:allow-listen", "core:event:allow-unlisten"]
         );
-    }
-
-    fn place(x: i32, y: i32, width: u32, maximized: bool) -> Place {
-        Place {
-            position: PhysicalPosition::new(x, y),
-            size: PhysicalSize::new(width, 800),
-            maximized,
-        }
-    }
-
-    #[test]
-    fn la_fenetre_ne_revient_que_sur_un_ecran_present() {
-        let on = |x, y, left| {
-            place(x, y, 1200, false).starts_on(
-                PhysicalPosition::new(left, 0),
-                PhysicalSize::new(1920, 1080),
-            )
-        };
-        assert!(on(100, 100, 0));
-        assert!(on(-8, 0, 0), "bords invisibles de Windows");
-        assert!(on(-1800, 10, -1920), "écran de gauche");
-        assert!(!on(-1800, 10, 0), "écran débranché");
-        assert!(!on(1900, 10, 0));
-        assert!(!on(100, 1070, 0));
-        assert!(!on(i32::MIN, i32::MAX, 0));
-    }
-
-    #[test]
-    fn une_fenetre_agrandie_garde_sa_taille_d_avant() {
-        let last = LastPlace::default();
-        last.set(place(10, 10, 900, false));
-        last.set(place(-8, -8, 1936, true));
-        assert_eq!(last.get(), Some(place(10, 10, 900, true)));
-        last.set(place(20, 20, 1000, false));
-        assert_eq!(last.get(), Some(place(20, 20, 1000, false)));
     }
 }

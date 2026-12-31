@@ -809,6 +809,34 @@ fn la_fenetre_fermee_revient_et_les_autres_sont_ignorees() {
     assert_eq!(online(), net::has_route());
 }
 
+/// La fenêtre simulée est en 0, 0 avec une taille nulle : elle est enregistrée
+/// telle quelle, puis refusée à la relecture.
+#[test]
+fn la_place_de_la_fenetre_est_enregistree_et_absente_de_la_sauvegarde() {
+    let w = Window::open();
+    assert_eq!(w.db().window_place().unwrap(), None);
+    window::on_exit(w.app.handle());
+    let saved = w.db().window_place().unwrap().unwrap();
+    assert_eq!(saved.split(' ').count(), 5, "{saved}");
+    let backup = crate::transfer::build_backup(&w.db(), 20).unwrap();
+    assert!(!serde_json::to_string(&backup).unwrap().contains("window"));
+
+    // Un déplacement est enregistré une fois la fenêtre posée, sans quitter.
+    let w = Window::open();
+    let main = w.view.as_ref().window();
+    let moved = tauri::WindowEvent::Moved(tauri::PhysicalPosition::new(1, 1));
+    window::on_event(&main, &moved);
+    window::on_event(&main, &moved);
+    assert_eq!(w.db().window_place().unwrap(), None);
+    for _ in 0..500 {
+        if w.db().window_place().unwrap().is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("la place n'a pas été enregistrée");
+}
+
 #[test]
 fn en_developpement_le_lancement_automatique_n_est_pas_reecrit() {
     let w = Window::open();
