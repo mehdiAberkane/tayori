@@ -3,6 +3,37 @@
 Chaque section `## vX.Y.Z` est reprise telle quelle par la publication et
 affichée dans Tayori, comme du texte, avant d'installer la mise à jour.
 
+## v0.7.0
+
+À savoir avant d'installer
+- La base est convertie au premier lancement : les versions précédentes ne
+  pourront plus l'ouvrir. Faites une sauvegarde avant (Réglages,
+  « Sauvegarder… »).
+- Pour synchroniser, installez cette version sur tous vos ordinateurs.
+
+Synchronisation entre ordinateurs
+- Plusieurs ordinateurs peuvent partager leurs données par un dossier commun,
+  par exemple dans Google Drive. Elle est arrêtée au départ : Réglages,
+  « Synchronisation entre ordinateurs », puis le même dossier sur chacun. Une
+  copie de la base est faite avant la première fusion.
+- Sont partagés : sources et catégories, articles lus et gardés, surlignages et
+  notes, règles, mots-clés, rappels, produits et projets, suivi des avis de
+  sécurité, intervalle d'actualisation, conservation des articles lus et
+  chargement des images.
+- Une source supprimée sur un ordinateur l'est sur tous, avec ses articles, même
+  gardés.
+- Le thème, l'image de fond, les recherches enregistrées et la clé Claude restent
+  propres à chaque ordinateur. Un rappel s'affiche sur chaque ordinateur allumé.
+- Les fichiers du dossier ne sont pas chiffrés : le service qui l'héberge peut
+  lire vos sources, vos lectures et vos notes.
+
+Lecture
+- Vidéos YouTube : la description, la miniature et un bouton « Regarder sur
+  YouTube » s'affichent dans l'article.
+
+Fenêtre
+- Tayori rouvre sa fenêtre à l'endroit et à la taille où vous l'aviez laissée.
+
 ## v0.6.1
 
 Lecture
