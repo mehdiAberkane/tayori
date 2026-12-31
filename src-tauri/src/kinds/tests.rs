@@ -469,6 +469,26 @@ fn la_page_de_consentement_est_reconnue() {
     )));
 }
 
+#[test]
+fn une_video_se_reconnait_a_son_adresse() {
+    for (address, expected) in [
+        ("https://www.youtube.com/watch?v=abc", true),
+        ("https://m.youtube.com/watch?t=3&v=abc", true),
+        ("https://www.youtube.com/shorts/abc", true),
+        ("https://www.youtube.com/live/abc", true),
+        ("https://youtu.be/abc", true),
+        ("https://www.youtube.com/watch", false),
+        ("https://www.youtube.com/watch?v=", false),
+        ("https://www.youtube.com/shorts/", false),
+        ("https://www.youtube.com/@MaChaine", false),
+        ("https://youtu.be/", false),
+        ("https://exemple.fr/watch?v=abc", false),
+        ("https://www.youtube.com.exemple.fr/watch?v=abc", false),
+    ] {
+        assert_eq!(youtube::is_video(&url(address)), expected, "{address}");
+    }
+}
+
 // --- YouTube : recherche du flux -----------------------------------------------------
 
 /// Flux d'une chaîne YouTube enregistré (forme réduite).

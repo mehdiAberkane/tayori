@@ -399,7 +399,7 @@ export function Reader({
             {article.isKept ? "★ Gardé pour plus tard" : "☆ Lire plus tard"}
           </button>
         )}
-        {article.url && (
+        {article.url && !view.video && (
           <button
             type="button"
             onClick={openOriginal}
@@ -413,7 +413,7 @@ export function Reader({
           type="button"
           onClick={exportThis}
           title="Enregistre l'article dans un fichier Markdown"
-          className={`text-xs text-link hover:underline ${article.url ? "ml-3" : ""}`}
+          className={`text-xs text-link hover:underline ${article.url && !view.video ? "ml-3" : ""}`}
         >
           Exporter
         </button>
@@ -460,6 +460,16 @@ export function Reader({
         )}
       </header>
       <div ref={content} className="reader-content flex-1 overflow-y-auto px-6 py-4 text-[15px] leading-relaxed">
+        {view.video && (
+          <button
+            type="button"
+            onClick={openOriginal}
+            title={article.url ?? undefined}
+            className="mb-4 rounded bg-accent px-3 py-1.5 text-sm text-on-accent"
+          >
+            Regarder sur YouTube
+          </button>
+        )}
         {view.content.length > 0 ? (
           render(view.content, {
             articleId: article.id,

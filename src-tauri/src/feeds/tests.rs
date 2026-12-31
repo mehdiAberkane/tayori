@@ -523,3 +523,66 @@ fn une_piece_jointe_atom_image_sert_d_image() {
     let articles = parse_articles(atom.as_bytes(), &url("https://a.fr/feed")).unwrap();
     assert_eq!(articles[0].image.as_deref(), Some("https://cdn.a.fr/a.jpg"));
 }
+
+// --- Description d'une vidéo (TAY-77) ---------------------------------------------
+
+fn media_feed(entry: &str) -> NewArticle {
+    let atom = format!(
+        r#"<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+<title>T</title><id>t</id><updated>2026-12-01T00:00:00Z</updated>
+<entry><title>A</title><id>a</id><updated>2026-12-01T00:00:00Z</updated>{entry}</entry></feed>"#
+    );
+    parse_articles(atom.as_bytes(), &url("https://a.fr/feed"))
+        .unwrap()
+        .remove(0)
+}
+
+#[test]
+fn une_video_youtube_a_sa_miniature_et_sa_description() {
+    let video = media_feed(
+        r#"<link rel="alternate" href="https://www.youtube.com/watch?v=abc"/>
+<media:group><media:title>A</media:title>
+<media:thumbnail url="https://i4.ytimg.com/vi/abc/hqdefault.jpg"/>
+<media:description>Chaîne : https://exemple.fr/a?b=1&amp;c=2.
+Jeu &lt;script&gt;alert(1)&lt;/script&gt; javascript:alert(1)
+
+Merci !</media:description></media:group>"#,
+    );
+    assert_eq!(
+        video.content.as_deref(),
+        Some(
+            "<p><img src=\"https://i4.ytimg.com/vi/abc/hqdefault.jpg\" alt=\"Miniature\"></p>\
+             <p>Chaîne : <a href=\"https://exemple.fr/a?b=1&amp;c=2\">https://exemple.fr/a?b=1&amp;c=2</a>.\
+             <br>Jeu &lt;script&gt;alert(1)&lt;/script&gt; javascript:alert(1)<br><br>Merci !</p>"
+        )
+    );
+    let summary = video.summary.unwrap();
+    assert!(
+        summary.starts_with("Chaîne : https://exemple.fr/a?b=1&c=2."),
+        "{summary}"
+    );
+    assert!(summary.ends_with("Merci !"), "{summary}");
+
+    // Sans description, il reste la miniature.
+    let mute = media_feed(
+        r#"<link rel="alternate" href="https://www.youtube.com/shorts/abc"/>
+<media:group><media:thumbnail url="https://i4.ytimg.com/a.jpg"/></media:group>"#,
+    );
+    assert_eq!(
+        mute.content.as_deref(),
+        Some("<p><img src=\"https://i4.ytimg.com/a.jpg\" alt=\"Miniature\"></p>")
+    );
+    assert_eq!(mute.summary, None);
+}
+
+#[test]
+fn la_description_media_ne_remplace_pas_le_texte_du_flux() {
+    let group = r#"<link rel="alternate" href="https://a.fr/1"/><media:group>
+<media:thumbnail url="https://a.fr/v.jpg"/><media:description>Média</media:description></media:group>"#;
+    let with_text = media_feed(&format!("<summary>Résumé</summary>{group}"));
+    assert_eq!(with_text.content.as_deref(), Some("Résumé"));
+    let without = media_feed(group);
+    assert_eq!(without.content.as_deref(), Some("<p>Média</p>"));
+    assert_eq!(without.summary.as_deref(), Some("Média"));
+}

@@ -58,6 +58,8 @@ pub struct ArticleView {
     /// Modèle prêt à résumer l'article, s'il y en a un.
     pub summarizer: Option<AiProvider>,
     pub full_text: FullText,
+    /// Vidéo YouTube : elle se regarde dans le navigateur (TAY-77).
+    pub video: bool,
     /// CVE citées par l'article, pour ouvrir leur fiche (TAY-67).
     pub cves: Vec<String>,
     /// Passages surlignés et notes (TAY-69).
@@ -110,6 +112,7 @@ impl Stored {
             .map_err(e)?
             .ok_or_else(|| "cet article n'existe plus".to_owned())?;
         let view = ArticleView {
+            video: crate::db::is_video(raw.url.as_deref()),
             article,
             content: Vec::new(),
             load_images: db.settings().map_err(e)?.load_images,
